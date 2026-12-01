@@ -36,13 +36,14 @@ INTRO = """
 """
 
 SETTINGS = """
-#@title ① 填链接
+#@title ① 选视频与参数
+视频预设 = "鬼畜 · 哈基米：我无怨无悔 (BV1JjZsYHEHE)"  #@param ["鬼畜 · 哈基米：我无怨无悔 (BV1JjZsYHEHE)", "萌宠手工 · 给猫做房子 (BV1614y197xJ)", "自然动物 · 在山上放一盆水 (BV1YNZvYzELw)", "自定义链接（填下方视频链接）"]
 视频链接 = "https://www.bilibili.com/video/BV1JjZsYHEHE"  #@param {type:"string"}
 每段秒数 = 5  #@param {type:"integer"}
 标注方式 = "小模型（免费，需 GPU）"  #@param ["小模型（免费，需 GPU）", "词表（最快）", "API（需要 key）"]
-模型 = "Qwen/Qwen2.5-1.5B-Instruct"  #@param ["Qwen/Qwen2.5-1.5B-Instruct", "Qwen/Qwen2.5-7B-Instruct", "Qwen/Qwen2.5-14B-Instruct", "Qwen/Qwen2.5-32B-Instruct", "Qwen/Qwen2.5-0.5B-Instruct"]
-纵轴模式 = "弹幕条数"  #@param ["弹幕条数", "情绪占比"]
-显示无感基线 = False  #@param {type:"boolean"}
+模型 = "Qwen/Qwen2.5-14B-Instruct"  #@param ["Qwen/Qwen2.5-14B-Instruct", "Qwen/Qwen2.5-7B-Instruct", "Qwen/Qwen2.5-1.5B-Instruct", "Qwen/Qwen2.5-32B-Instruct", "Qwen/Qwen2.5-0.5B-Instruct"]
+纵轴模式 = "情绪占比"  #@param ["情绪占比", "弹幕条数"]
+显示无感基线 = True  #@param {type:"boolean"}
 """
 
 API = """
@@ -65,14 +66,15 @@ from curve import plot
 from danmaku import bvid_from_url, fetch_xml, parse_xml
 from label import LABELS, label_all, write_csv
 
+目标链接 = 视频链接 if 视频预设.startswith("自定义") else 视频预设
 try:
-    bv = bvid_from_url(视频链接)
+    bv = bvid_from_url(目标链接)
 except ValueError:
     bv = "video"
 
 # 1. 抓弹幕；抓不到就让你上传 XML
 try:
-    标题, xml_text = fetch_xml(视频链接)
+    标题, xml_text = fetch_xml(目标链接)
     print("抓到了：", 标题)
 except Exception as e:
     print(f"直接抓不到弹幕（{type(e).__name__}: {e}）")

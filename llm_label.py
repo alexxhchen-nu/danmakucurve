@@ -51,7 +51,10 @@ class LLMLabeler:
         if self.tok.pad_token is None:
             self.tok.pad_token = self.tok.eos_token
         dtype = torch.float16 if self.device == "cuda" else torch.float32
-        self.model = AutoModelForCausalLM.from_pretrained(model_name, torch_dtype=dtype).to(self.device).eval()
+        try:
+            self.model = AutoModelForCausalLM.from_pretrained(model_name, dtype=dtype).to(self.device).eval()
+        except TypeError:
+            self.model = AutoModelForCausalLM.from_pretrained(model_name, torch_dtype=dtype).to(self.device).eval()
         # 每个标签的第一个 token；5 个必须互不相同
         self.first_ids = [self.tok.encode(lab, add_special_tokens=False)[0] for lab in LABELS]
         if len(set(self.first_ids)) != len(LABELS):

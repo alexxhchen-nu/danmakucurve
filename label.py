@@ -84,10 +84,13 @@ def _dutir(text):
     if _emotion is None:
         try:
             import logging
-            import jieba
-            jieba.setLogLevel(logging.WARNING)
-            from cnsenti import Emotion
-            _emotion = Emotion()
+            import warnings
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                import jieba
+                jieba.setLogLevel(logging.WARNING)
+                from cnsenti import Emotion
+                _emotion = Emotion()
         except Exception:
             _emotion = False
             return None
