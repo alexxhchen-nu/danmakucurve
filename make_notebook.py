@@ -40,7 +40,7 @@ SETTINGS = """
 视频链接 = "https://www.bilibili.com/video/BV1JjZsYHEHE"  #@param {type:"string"}
 每段秒数 = 5  #@param {type:"integer"}
 标注方式 = "小模型（免费，需 GPU）"  #@param ["小模型（免费，需 GPU）", "词表（最快）", "API（需要 key）"]
-模型 = "Qwen/Qwen2.5-1.5B-Instruct"  #@param ["Qwen/Qwen2.5-1.5B-Instruct", "Qwen/Qwen2.5-0.5B-Instruct"]
+模型 = "Qwen/Qwen2.5-1.5B-Instruct"  #@param ["Qwen/Qwen2.5-1.5B-Instruct", "Qwen/Qwen2.5-7B-Instruct", "Qwen/Qwen2.5-14B-Instruct", "Qwen/Qwen2.5-32B-Instruct", "Qwen/Qwen2.5-0.5B-Instruct"]
 纵轴模式 = "弹幕条数"  #@param ["弹幕条数", "情绪占比"]
 显示无感基线 = False  #@param {type:"boolean"}
 """
