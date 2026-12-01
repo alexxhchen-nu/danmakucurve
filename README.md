@@ -68,6 +68,7 @@ Without a GPU it falls back to the word list. If fetching fails, you can upload 
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python run.py --xml data/sample_BV1614y197xJ.xml
 .venv/bin/python run.py --url https://www.bilibili.com/video/BV1JjZsYHEHE --bin 5
+.venv/bin/python run.py --batch data/sample_BV1JjZsYHEHE.xml data/sample_BV1614y197xJ.xml --proportion --show-neutral
 ```
 
 This writes `output/curve.png` and `output/labels.csv` (one row per comment). Options: `--bin` seconds per bin, `--title` chart title, `--llm` score with local Qwen and export 5-class softmax probabilities, `--proportion` plot per-bin proportions instead of raw counts, `--show-neutral` show the Neutral baseline curve, `--include-meta` retain bucketed send timestamps (`--meta-bucket-sec`, default 3600) and double-salted anonymized sender IDs (`--meta-salt`).
@@ -89,6 +90,15 @@ plot(labeled, "curve.png", bin_sec=5, proportion=True, show_neutral=True)
 ```
 
 🧪 Tests (offline): `.venv/bin/pip install pytest && .venv/bin/python -m pytest tests`
+
+**🌐 Web UI (Gradio, local or Hugging Face Spaces)**
+
+```bash
+.venv/bin/pip install -e ".[web]"
+.venv/bin/python app.py
+```
+
+Open `http://127.0.0.1:7860` to try bundled sample XMLs offline, paste a Bilibili URL, or upload an XML file, toggle proportion / neutral baseline / anonymized metadata, and download the PNG and CSV directly.
 
 **📐 Cross-genre validation (`validate.py`)**
 
@@ -126,7 +136,7 @@ Optional: the notebook can call any OpenAI-compatible API. The key lives in Cola
 - The rules were tuned on three sample videos; other genres will be less accurate.
 - The public endpoint returns only about 1,000–1,200 comments per video (not all of them), first part only.
 - Some networks can't reach Bilibili. Save the XML and use `--xml`.
-- Not yet: emotion-contagion stats, multi-video comparison, web UI.
+- Not yet: emotion-contagion stats.
 
 ### 🎯 Scope
 
@@ -156,6 +166,7 @@ Please use it only on non-political videos (entertainment, daily life, animals, 
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python run.py --xml data/sample_BV1614y197xJ.xml
 .venv/bin/python run.py --url https://www.bilibili.com/video/BV1JjZsYHEHE --bin 5
+.venv/bin/python run.py --batch data/sample_BV1JjZsYHEHE.xml data/sample_BV1614y197xJ.xml --proportion --show-neutral
 ```
 
 输出 `output/curve.png`（曲线）和 `output/labels.csv`（每条弹幕 + 情绪）。可选参数：`--bin` 每段秒数，`--title` 图标题，`--llm` 使用本地 Qwen 标注并导出 5 类 softmax 概率，`--proportion` 纵轴改用情绪占比，`--show-neutral` 显示无感基线，`--include-meta` 导出分桶发送时间（`--meta-bucket-sec`，默认 3600）与双盐脱敏发送者 ID（`--meta-salt`）。
@@ -163,6 +174,15 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 `run.py` 默认只用词表，不需要 GPU。本地想用 Qwen 标注：先 `pip install torch transformers`，再加 `--llm` 参数或使用上面英文部分的 Python 代码。
 
 🧪 测试（不联网）：`.venv/bin/pip install pytest && .venv/bin/python -m pytest tests`
+
+**🌐 轻量网页界面（Gradio，本地或 Hugging Face Spaces）**
+
+```bash
+.venv/bin/pip install -e ".[web]"
+.venv/bin/python app.py
+```
+
+浏览器打开 `http://127.0.0.1:7860`，可直接选内置样例离线体验、贴 B 站链接或上传 XML，一键切换情绪占比、无感基线与脱敏元数据并下载 PNG 与 CSV。
 
 **📐 跨垂类抽样与人工标注一致性评估（`validate.py`）**
 
@@ -200,7 +220,7 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 - 词表是对着 3 个样例视频调的，换类型的视频准确率会低一些。
 - 公开接口每个视频只返回一千多条弹幕（不是全部），只取第 1 P。
 - 有些网络连不上 B 站，`--url` 会失败，可以先存 XML 再用 `--xml`。
-- 还没做：情绪传染统计、多视频对比、网页界面。
+- 还没做：情绪传染统计。
 
 ### 🎯 使用范围
 
@@ -226,6 +246,9 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 | `curve.py` | binning, proportions, and plotting · 分段计数/占比 + 画图 |
 | `validate.py` | cross-genre sampling, IAA (kappa/alpha), and metrics · 抽样、信度与精确率/召回率 |
 | `run.py` | CLI · 命令行入口 |
+| `batch.py` | multi-video concurrent fetch & summary · 多视频并发批量处理与汇总 |
+| `app.py` | Gradio web UI · 轻量网页界面 |
+| `pyproject.toml` | package metadata & entry points · 打包配置与命令行入口 |
 | `DanmakuCurve.ipynb` | Colab notebook · Colab 笔记本 |
 | `make_notebook.py` | rebuild the notebook after code changes · 改完代码后重新生成笔记本 |
 | `docs/css-implications-en.md` | CSS implications (English) · 计算社会科学启示（英文） |

@@ -6,7 +6,7 @@ import os
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WORKDIR = "/content/danmakucurve"
-MODULES = ["danmaku.py", "label.py", "curve.py", "llm_label.py"]
+MODULES = ["danmaku.py", "label.py", "curve.py", "llm_label.py", "batch.py"]
 
 
 def md(text):
@@ -37,7 +37,7 @@ INTRO = """
 
 SETTINGS = """
 #@title ① 选视频与参数
-视频预设 = "鬼畜 · 哈基米：我无怨无悔 (BV1JjZsYHEHE)"  #@param ["鬼畜 · 哈基米：我无怨无悔 (BV1JjZsYHEHE)", "萌宠手工 · 给猫做房子 (BV1614y197xJ)", "自然动物 · 在山上放一盆水 (BV1YNZvYzELw)", "自定义链接（填下方视频链接）"]
+视频预设 = "批量对比 · 全部 3 个内置样例"  #@param ["批量对比 · 全部 3 个内置样例", "鬼畜 · 哈基米：我无怨无悔 (BV1JjZsYHEHE)", "萌宠手工 · 给猫做房子 (BV1614y197xJ)", "自然动物 · 在山上放一盆水 (BV1YNZvYzELw)", "自定义链接（单条或多条用逗号分隔）"]
 视频链接 = "https://www.bilibili.com/video/BV1JjZsYHEHE"  #@param {type:"string"}
 每段秒数 = 5  #@param {type:"integer"}
 标注方式 = "小模型（免费，需 GPU）"  #@param ["小模型（免费，需 GPU）", "词表（最快）", "API（需要 key）"]
@@ -62,132 +62,184 @@ import sys
 sys.path.insert(0, WORKDIR)
 from IPython.display import Image, display
 
+from batch import parse_targets, run_batch
 from curve import plot
 from danmaku import bvid_from_url, fetch_xml, parse_xml
 from label import LABELS, label_all, write_csv
 
-目标链接 = 视频链接 if 视频预设.startswith("自定义") else 视频预设
-try:
-    bv = bvid_from_url(目标链接)
-except ValueError:
-    bv = "video"
 
-# 1. 抓弹幕；抓不到就让你上传 XML
-try:
-    标题, xml_text = fetch_xml(目标链接)
-    print("抓到了：", 标题)
-except Exception as e:
-    print(f"直接抓不到弹幕（{type(e).__name__}: {e}）")
-    print("可以手动存一份弹幕 XML 再上传：")
-    print(f"  1) 浏览器打开 https://api.bilibili.com/x/player/pagelist?bvid={bv} ，找到 cid 后面的数字")
-    print("  2) 打开 https://api.bilibili.com/x/v1/dm/list.so?oid=那个数字 ，另存为 .xml")
-    print("  3) 点下面的「选择文件」上传")
-    from google.colab import files
-    up = files.upload()
-    name = next(iter(up))
-    xml_text, 标题 = up[name].decode("utf-8"), os.path.splitext(name)[0]
-
-rows = parse_xml(xml_text)
-print(len(rows), "条弹幕")
-
-# 2. 标情绪
-用了 = "词表"
-probs = None
-if 标注方式.startswith("小模型"):
+def _get_gpu_labeler():
     import gc
     import torch
-    if torch.cuda.is_available():
+
+    if not torch.cuda.is_available():
+        print("现在没有 GPU，先用词表。想用小模型：代码执行程序 → 更改运行时类型 → T4/L4/A100 GPU，再全部运行。")
+        return None, "词表"
+
+    from llm_label import LLMLabeler
+    props = torch.cuda.get_device_properties(0)
+    vram_gb = props.total_memory / (1024 ** 3)
+    ram_msg = ""
+    if hasattr(os, "sysconf") and "SC_PHYS_PAGES" in os.sysconf_names:
+        ram_gb = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / (1024 ** 3)
+        ram_msg = f"，系统内存 {ram_gb:.1f} GB"
+    print(f"当前 GPU：{props.name}（显存 {vram_gb:.1f} GB{ram_msg}）")
+
+    _MIN_VRAM = {
+        "Qwen/Qwen2.5-0.5B-Instruct": 2,
+        "Qwen/Qwen2.5-1.5B-Instruct": 4,
+        "Qwen/Qwen2.5-7B-Instruct": 17,
+        "Qwen/Qwen2.5-14B-Instruct": 32,
+        "Qwen/Qwen2.5-32B-Instruct": 68,
+    }
+    def _pick_safe(gb):
+        if gb >= 36:
+            return "Qwen/Qwen2.5-14B-Instruct"
+        if gb >= 20:
+            return "Qwen/Qwen2.5-7B-Instruct"
+        return "Qwen/Qwen2.5-1.5B-Instruct"
+
+    实选模型 = _pick_safe(vram_gb) if 模型.startswith("自动") else 模型
+    need_gb = _MIN_VRAM.get(实选模型, 0)
+    if need_gb and vram_gb < need_gb:
+        降级 = _pick_safe(vram_gb)
+        print(f"显存约 {vram_gb:.1f} GB，装不下 {实选模型}（约需 {need_gb} GB），自动改用 {降级}。")
+        实选模型 = 降级
+
+    _cache = globals().setdefault("_LABELER_CACHE", {})
+    if 实选模型 in _cache:
+        print("复用已加载模型：", 实选模型)
+        labeler = _cache[实选模型]
+    else:
+        if _cache:
+            _cache.clear()
+            gc.collect()
+            torch.cuda.empty_cache()
+        print(f"下载并加载模型 {实选模型}（低内存直载 GPU）……")
+        labeler = LLMLabeler(实选模型)
+        _cache[实选模型] = labeler
+    return labeler, 实选模型.split("/")[-1] + "+笑类词表"
+
+
+if 视频预设.startswith("批量对比"):
+    目标列表 = ["BV1JjZsYHEHE", "BV1614y197xJ", "BV1YNZvYzELw"]
+elif 视频预设.startswith("自定义"):
+    目标列表 = parse_targets(视频链接) or [视频链接]
+else:
+    目标列表 = [视频预设]
+
+if len(目标列表) > 1:
+    print(f"批量模式：共 {len(目标列表)} 个视频（并发抓取 + 单模跨视频去重批量推理）")
+    labeler, 用了 = (None, "词表")
+    if 标注方式.startswith("小模型"):
         try:
-            from llm_label import LLMLabeler, label_all_llm
-            props = torch.cuda.get_device_properties(0)
-            vram_gb = props.total_memory / (1024 ** 3)
-            ram_msg = ""
-            if hasattr(os, "sysconf") and "SC_PHYS_PAGES" in os.sysconf_names:
-                ram_gb = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / (1024 ** 3)
-                ram_msg = f"，系统内存 {ram_gb:.1f} GB"
-            print(f"当前 GPU：{props.name}（显存 {vram_gb:.1f} GB{ram_msg}）")
+            labeler, 用了 = _get_gpu_labeler()
+        except Exception as e:
+            print(f"\\n小模型出错（{type(e).__name__}: {e}），改用词表。")
+            labeler, 用了 = (None, "词表")
+    report = run_batch(
+        目标列表,
+        out_dir="batch_output",
+        bin_sec=每段秒数,
+        proportion=(纵轴模式 == "情绪占比"),
+        show_neutral=显示无感基线,
+        labeler=labeler,
+        backend_name=用了,
+        max_workers=3,
+        progress=lambda a, b: print(f"\\r跨视频批量标注 {a}/{b}", end=""),
+    )
+    print()
+    print(f"批量完成：成功 {len(report['results'])} 个，失败 {len(report['errors'])} 个")
+    for err in report["errors"]:
+        print(f"  失败 {err['target']}: {err['error']}")
+    for r in report["results"]:
+        print(f"\\n《{r['title']}》{r['count']} 条 | 峰值 {r['peak_sec']}s（{r['peak_volume']} 条）")
+        display(Image(r["png"]))
+    print("汇总表已保存：", report["summary_csv"])
+    try:
+        from google.colab import files
+        files.download(report["summary_csv"])
+    except Exception:
+        pass
+else:
+    目标链接 = 目标列表[0]
+    try:
+        bv = bvid_from_url(目标链接)
+    except ValueError:
+        bv = "video"
 
-            _MIN_VRAM = {
-                "Qwen/Qwen2.5-0.5B-Instruct": 2,
-                "Qwen/Qwen2.5-1.5B-Instruct": 4,
-                "Qwen/Qwen2.5-7B-Instruct": 17,
-                "Qwen/Qwen2.5-14B-Instruct": 32,
-                "Qwen/Qwen2.5-32B-Instruct": 68,
-            }
-            def _pick_safe(gb):
-                if gb >= 36:
-                    return "Qwen/Qwen2.5-14B-Instruct"
-                if gb >= 20:
-                    return "Qwen/Qwen2.5-7B-Instruct"
-                return "Qwen/Qwen2.5-1.5B-Instruct"
+    # 1. 抓弹幕；抓不到就让你上传 XML
+    try:
+        标题, xml_text = fetch_xml(目标链接)
+        print("抓到了：", 标题)
+    except Exception as e:
+        print(f"直接抓不到弹幕（{type(e).__name__}: {e}）")
+        print("可以手动存一份弹幕 XML 再上传：")
+        print(f"  1) 浏览器打开 https://api.bilibili.com/x/player/pagelist?bvid={bv} ，找到 cid 后面的数字")
+        print("  2) 打开 https://api.bilibili.com/x/v1/dm/list.so?oid=那个数字 ，另存为 .xml")
+        print("  3) 点下面的「选择文件」上传")
+        from google.colab import files
+        up = files.upload()
+        name = next(iter(up))
+        xml_text, 标题 = up[name].decode("utf-8"), os.path.splitext(name)[0]
 
-            实选模型 = _pick_safe(vram_gb) if 模型.startswith("自动") else 模型
-            need_gb = _MIN_VRAM.get(实选模型, 0)
-            if need_gb and vram_gb < need_gb:
-                降级 = _pick_safe(vram_gb)
-                print(f"显存约 {vram_gb:.1f} GB，装不下 {实选模型}（约需 {need_gb} GB），自动改用 {降级}。")
-                实选模型 = 降级
+    rows = parse_xml(xml_text)
+    print(len(rows), "条弹幕")
 
-            _cache = globals().setdefault("_LABELER_CACHE", {})
-            if 实选模型 in _cache:
-                print("复用已加载模型：", 实选模型)
-                labeler = _cache[实选模型]
+    # 2. 标情绪
+    用了 = "词表"
+    probs = None
+    if 标注方式.startswith("小模型"):
+        try:
+            labeler, 用了 = _get_gpu_labeler()
+            if labeler is not None:
+                from llm_label import label_all_llm
+                scored = label_all_llm(rows, labeler, return_probs=True, progress=lambda a, b: print(f"\\r标注 {a}/{b}", end=""))
+                labeled = [(t, txt, lab) for t, txt, lab, _ in scored]
+                probs = [p for _, _, _, p in scored]
+                print()
             else:
-                if _cache:
-                    _cache.clear()
-                    gc.collect()
-                    torch.cuda.empty_cache()
-                print(f"下载并加载模型 {实选模型}（低内存直载 GPU）……")
-                labeler = LLMLabeler(实选模型)
-                _cache[实选模型] = labeler
-
-            scored = label_all_llm(rows, labeler, return_probs=True, progress=lambda a, b: print(f"\\r标注 {a}/{b}", end=""))
-            labeled = [(t, txt, lab) for t, txt, lab, _ in scored]
-            probs = [p for _, _, _, p in scored]
-            print()
-            用了 = 实选模型.split("/")[-1] + "+笑类词表"
+                labeled = label_all(rows)
         except Exception as e:
             print(f"\\n小模型出错（{type(e).__name__}: {e}），改用词表。")
             labeled = label_all(rows)
+            用了 = "词表"
+    elif 标注方式.startswith("API"):
+        from google.colab import userdata
+        from llm_label import label_all_api
+        try:
+            key = userdata.get("LLM_API_KEY")
+        except Exception:
+            raise SystemExit("没找到密钥 LLM_API_KEY。左边栏钥匙图标里新建它，并打开笔记本访问权限。")
+        labeled = label_all_api(rows, key, API地址, API模型)
+        用了 = API模型
     else:
-        print("现在没有 GPU，先用词表。想用小模型：代码执行程序 → 更改运行时类型 → T4 GPU，再全部运行。")
         labeled = label_all(rows)
-elif 标注方式.startswith("API"):
-    from google.colab import userdata
-    from llm_label import label_all_api
+
+    # 3. 对比词表、画图、存文件
+    词表 = collections.Counter(l for _, _, l in label_all(rows))
+    这次 = collections.Counter(l for _, _, l in labeled)
+    print(f"各情绪条数（{用了} / 词表）：")
+    for lab in LABELS:
+        print(f"  {lab}: {这次[lab]} / {词表[lab]}")
+
+    png, csv_path = f"curve_{bv}.png", f"labels_{bv}.csv"
+    write_csv(csv_path, labeled, probs=probs)
+    plot(
+        labeled,
+        png,
+        title=f"《{标题}》{len(rows)} 条弹幕（{用了}）",
+        bin_sec=每段秒数,
+        show_neutral=显示无感基线,
+        proportion=(纵轴模式 == "情绪占比"),
+    )
+    display(Image(png))
     try:
-        key = userdata.get("LLM_API_KEY")
+        from google.colab import files
+        files.download(png)
+        files.download(csv_path)
     except Exception:
-        raise SystemExit("没找到密钥 LLM_API_KEY。左边栏钥匙图标里新建它，并打开笔记本访问权限。")
-    labeled = label_all_api(rows, key, API地址, API模型)
-    用了 = API模型
-else:
-    labeled = label_all(rows)
-
-# 3. 对比词表、画图、存文件
-词表 = collections.Counter(l for _, _, l in label_all(rows))
-这次 = collections.Counter(l for _, _, l in labeled)
-print(f"各情绪条数（{用了} / 词表）：")
-for lab in LABELS:
-    print(f"  {lab}: {这次[lab]} / {词表[lab]}")
-
-png, csv_path = f"curve_{bv}.png", f"labels_{bv}.csv"
-write_csv(csv_path, labeled, probs=probs)
-plot(
-    labeled,
-    png,
-    title=f"《{标题}》{len(rows)} 条弹幕（{用了}）",
-    bin_sec=每段秒数,
-    show_neutral=显示无感基线,
-    proportion=(纵轴模式 == "情绪占比"),
-)
-display(Image(png))
-try:
-    from google.colab import files
-    files.download(png)
-    files.download(csv_path)
-except Exception:
-    print("已保存：", png, csv_path)
+        print("已保存：", png, csv_path)
 """
 
 

@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "danmakucurve"
+version = "0.2.0"
+description = "Turn Bilibili video danmaku into a time-aligned emotion curve with soft probabilities and CSS validation tooling."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.9"
+dependencies = [
+    "matplotlib",
+    "requests",
+    "jieba",
+    "cnsenti",
+]
+
+[project.optional-dependencies]
+web = [
+    "gradio>=4.0",
+]
+llm = [
+    "torch",
+    "transformers",
+    "accelerate",
+]
+dev = [
+    "pytest",
+]
+
+[project.scripts]
+danmakucurve = "run:main"
+danmakucurve-validate = "validate:main"
+danmakucurve-web = "app:main"
+
+[tool.setuptools]
+py-modules = [
+    "danmaku",
+    "label",
+    "llm_label",
+    "curve",
+    "run",
+    "batch",
+    "validate",
+    "app",
+]
