@@ -70,9 +70,9 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python run.py --url https://www.bilibili.com/video/BV1JjZsYHEHE --bin 5
 ```
 
-This writes `output/curve.png` and `output/labels.csv` (one row per comment). Options: `--bin` seconds per bin, `--title` chart title.
+This writes `output/curve.png` and `output/labels.csv` (one row per comment). Options: `--bin` seconds per bin, `--title` chart title, `--llm` score with local Qwen and export 5-class softmax probabilities, `--proportion` plot per-bin proportions instead of raw counts, `--show-neutral` show the Neutral baseline curve, `--include-meta` retain bucketed send timestamps (`--meta-bucket-sec`, default 3600) and double-salted anonymized sender IDs (`--meta-salt`).
 
-`run.py` uses the word list only (no GPU needed). To label with Qwen locally:
+`run.py` uses the word list by default (no GPU needed). To label with Qwen locally (or pass `--llm` to `run.py`):
 
 ```bash
 .venv/bin/pip install torch transformers
@@ -84,11 +84,20 @@ from llm_label import LLMLabeler, label_all_llm
 from curve import plot
 
 rows = parse_xml(open("data/sample_BV1JjZsYHEHE.xml", encoding="utf-8").read())
-labeled = label_all_llm(rows, LLMLabeler())  # Qwen/Qwen2.5-1.5B-Instruct
-plot(labeled, "curve.png", bin_sec=5)
+labeled = label_all_llm(rows, LLMLabeler())  # Qwen/Qwen2.5-1.5B-Instruct (pass return_probs=True for 5-class probabilities)
+plot(labeled, "curve.png", bin_sec=5, proportion=True, show_neutral=True)
 ```
 
 🧪 Tests (offline): `.venv/bin/pip install pytest && .venv/bin/python -m pytest tests`
+
+**📐 Cross-genre validation (`validate.py`)**
+
+```bash
+.venv/bin/python validate.py sample --inputs data/sample_BV1614y197xJ.xml data/sample_BV1JjZsYHEHE.xml --genres house meme --n-per-video 50 --out output/annotation_template.csv
+.venv/bin/python validate.py evaluate --csv output/annotation_completed.csv
+```
+
+📚 Methodology & limitations: [Computational Social Science Implications](docs/css-implications-en.md)
 
 ### 🏷️ Five labels
 
@@ -149,11 +158,20 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python run.py --url https://www.bilibili.com/video/BV1JjZsYHEHE --bin 5
 ```
 
-输出 `output/curve.png`（曲线）和 `output/labels.csv`（每条弹幕 + 情绪）。可选参数：`--bin` 每段秒数，`--title` 图标题。
+输出 `output/curve.png`（曲线）和 `output/labels.csv`（每条弹幕 + 情绪）。可选参数：`--bin` 每段秒数，`--title` 图标题，`--llm` 使用本地 Qwen 标注并导出 5 类 softmax 概率，`--proportion` 纵轴改用情绪占比，`--show-neutral` 显示无感基线，`--include-meta` 导出分桶发送时间（`--meta-bucket-sec`，默认 3600）与双盐脱敏发送者 ID（`--meta-salt`）。
 
-`run.py` 只用词表，不需要 GPU。本地想用 Qwen 标注：先 `pip install torch transformers`，再用上面英文部分的 Python 代码。
+`run.py` 默认只用词表，不需要 GPU。本地想用 Qwen 标注：先 `pip install torch transformers`，再加 `--llm` 参数或使用上面英文部分的 Python 代码。
 
 🧪 测试（不联网）：`.venv/bin/pip install pytest && .venv/bin/python -m pytest tests`
+
+**📐 跨垂类抽样与人工标注一致性评估（`validate.py`）**
+
+```bash
+.venv/bin/python validate.py sample --inputs data/sample_BV1614y197xJ.xml data/sample_BV1JjZsYHEHE.xml --genres house meme --n-per-video 50 --out output/annotation_template.csv
+.venv/bin/python validate.py evaluate --csv output/annotation_completed.csv
+```
+
+📚 方法论与研究局限：[计算社会科学启示](docs/css-implications.md)
 
 ### 🏷️ 5 种标签
 
@@ -202,13 +220,16 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 
 | File 文件 | Purpose 用途 |
 |---|---|
-| `danmaku.py` | fetch and parse · 抓弹幕 + 解析 XML |
-| `label.py` | rules and word list · 规则和词表 |
-| `llm_label.py` | Qwen or API labeling · Qwen 或 API 标注 |
-| `curve.py` | binning and plotting · 分段计数 + 画图 |
+| `danmaku.py` | fetch, parse, and anonymize metadata · 抓弹幕 + 解析 XML + 匿名元数据 |
+| `label.py` | rules, word list, and CSV writer · 规则、词表与 CSV 导出 |
+| `llm_label.py` | Qwen (with 5-class probs) or API labeling · Qwen（含 5 类概率）或 API 标注 |
+| `curve.py` | binning, proportions, and plotting · 分段计数/占比 + 画图 |
+| `validate.py` | cross-genre sampling, IAA (kappa/alpha), and metrics · 抽样、信度与精确率/召回率 |
 | `run.py` | CLI · 命令行入口 |
 | `DanmakuCurve.ipynb` | Colab notebook · Colab 笔记本 |
 | `make_notebook.py` | rebuild the notebook after code changes · 改完代码后重新生成笔记本 |
+| `docs/css-implications-en.md` | CSS implications (English) · 计算社会科学启示（英文） |
+| `docs/css-implications.md` | CSS implications (Chinese) · 计算社会科学启示（中文） |
 
 ## 📜 License
 

@@ -5,6 +5,8 @@
 所以输出一定是 5 类之一，不会胡写。
 广告和模板刷屏先判成无感；没绷住、难绷、笑死这类笑的说法先判成开心（词表优先），都不进模型。
 """
+import math
+
 from label import LABELS, LAUGH, SPAM
 
 DEFAULT_MODEL = "Qwen/Qwen2.5-1.5B-Instruct"
@@ -59,28 +61,60 @@ class LLMLabeler:
         msgs = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": f"弹幕：{text}"}]
         return self.tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
 
+    def label_texts_with_probs(self, texts, batch_size=32, progress=None):
+        """[文本] -> [(情绪, {情绪: 概率})]，键顺序与 LABELS 一致。重复弹幕只算一次。"""
+        fixed = _fixed(texts)
+        out = {
+            t: (lab, {l: (1.0 if l == lab else 0.0) for l in LABELS})
+            for t, lab in fixed.items()
+        }
+        uniq = [t for t in dict.fromkeys(texts) if t not in out]
+        if uniq:
+            ids = self.torch.tensor(self.first_ids, device=self.device)
+            for i in range(0, len(uniq), batch_size):
+                chunk = uniq[i:i + batch_size]
+                enc = self.tok([self._prompt(t) for t in chunk], return_tensors="pt", padding=True).to(self.device)
+                with self.torch.no_grad():
+                    logits = self.model(**enc).logits[:, -1, :]  # 左侧补齐，最后一位就是下一个字
+                selected = logits.index_select(1, ids).float()
+                if hasattr(self.torch, "isfinite"):
+                    finite_mask = self.torch.isfinite(selected).all()
+                    is_finite = bool(finite_mask.item() if hasattr(finite_mask, "item") else finite_mask)
+                else:
+                    is_finite = all(math.isfinite(v) for row in selected.tolist() for v in row)
+                if not is_finite:
+                    raise ValueError("模型输出的 logits 包含非有限值（NaN/Inf）")
+                probs_batch = self.torch.softmax(selected, dim=1).tolist()
+                for t, probs_row in zip(chunk, probs_batch):
+                    if not all(math.isfinite(p) for p in probs_row):
+                        raise ValueError("模型输出的 softmax 概率包含非有限值（NaN/Inf）")
+                    best_idx = max(range(len(LABELS)), key=lambda k: probs_row[k])
+                    out[t] = (LABELS[best_idx], {lab: float(p) for lab, p in zip(LABELS, probs_row)})
+                if progress:
+                    progress(min(i + batch_size, len(uniq)), len(uniq))
+        fallback_probs = {l: (1.0 if l == "无感" else 0.0) for l in LABELS}
+        results = []
+        for t in texts:
+            if t in out:
+                lab, probs = out[t]
+                results.append((lab, dict(probs)))
+            else:
+                results.append(("无感", dict(fallback_probs)))
+        return results
+
     def label_texts(self, texts, batch_size=32, progress=None):
         """[文本] -> [情绪]。重复的弹幕只算一次。"""
-        out = _fixed(texts)
-        uniq = [t for t in dict.fromkeys(texts) if t not in out]
-        ids = self.torch.tensor(self.first_ids, device=self.device)
-        for i in range(0, len(uniq), batch_size):
-            chunk = uniq[i:i + batch_size]
-            enc = self.tok([self._prompt(t) for t in chunk], return_tensors="pt", padding=True).to(self.device)
-            with self.torch.no_grad():
-                logits = self.model(**enc).logits[:, -1, :]  # 左侧补齐，最后一位就是下一个字
-            best = logits.index_select(1, ids).argmax(dim=1).tolist()
-            for t, b in zip(chunk, best):
-                out[t] = LABELS[b]
-            if progress:
-                progress(min(i + batch_size, len(uniq)), len(uniq))
-        return [out.get(t, "无感") for t in texts]
+        return [lab for lab, _ in self.label_texts_with_probs(texts, batch_size=batch_size, progress=progress)]
 
 
-def label_all_llm(rows, labeler, **kw):
-    """[(t, text)] -> [(t, text, 情绪)]"""
-    labs = labeler.label_texts([txt for _, txt in rows], **kw)
-    return [(t, txt, lab) for (t, txt), lab in zip(rows, labs)]
+def label_all_llm(rows, labeler, return_probs=False, **kw):
+    """[(t, text)] -> [(t, text, 情绪)] 或 [(t, text, 情绪, 概率字典)]"""
+    texts = [row[1] for row in rows]
+    if return_probs:
+        pairs = labeler.label_texts_with_probs(texts, **kw)
+        return [(row[0], row[1], lab, probs) for row, (lab, probs) in zip(rows, pairs)]
+    labs = labeler.label_texts(texts, **kw)
+    return [(row[0], row[1], lab) for row, lab in zip(rows, labs)]
 
 
 def label_all_api(rows, api_key, base_url, model, batch_size=40):

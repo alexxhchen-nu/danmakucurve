@@ -41,6 +41,8 @@ SETTINGS = """
 每段秒数 = 5  #@param {type:"integer"}
 标注方式 = "小模型（免费，需 GPU）"  #@param ["小模型（免费，需 GPU）", "词表（最快）", "API（需要 key）"]
 模型 = "Qwen/Qwen2.5-1.5B-Instruct"  #@param ["Qwen/Qwen2.5-1.5B-Instruct", "Qwen/Qwen2.5-0.5B-Instruct"]
+纵轴模式 = "弹幕条数"  #@param ["弹幕条数", "情绪占比"]
+显示无感基线 = False  #@param {type:"boolean"}
 """
 
 API = """
@@ -61,7 +63,7 @@ from IPython.display import Image, display
 
 from curve import plot
 from danmaku import bvid_from_url, fetch_xml, parse_xml
-from label import LABELS, label_all
+from label import LABELS, label_all, write_csv
 
 try:
     bv = bvid_from_url(视频链接)
@@ -88,6 +90,7 @@ print(len(rows), "条弹幕")
 
 # 2. 标情绪
 用了 = "词表"
+probs = None
 if 标注方式.startswith("小模型"):
     import torch
     if torch.cuda.is_available():
@@ -95,7 +98,9 @@ if 标注方式.startswith("小模型"):
             from llm_label import LLMLabeler, label_all_llm
             print("下载并加载模型（第一次约 1–2 分钟）……")
             labeler = LLMLabeler(模型)
-            labeled = label_all_llm(rows, labeler, progress=lambda a, b: print(f"\\r标注 {a}/{b}", end=""))
+            scored = label_all_llm(rows, labeler, return_probs=True, progress=lambda a, b: print(f"\\r标注 {a}/{b}", end=""))
+            labeled = [(t, txt, lab) for t, txt, lab, _ in scored]
+            probs = [p for _, _, _, p in scored]
             print()
             用了 = 模型.split("/")[-1] + "+笑类词表"
         except Exception as e:
@@ -124,12 +129,15 @@ for lab in LABELS:
     print(f"  {lab}: {这次[lab]} / {词表[lab]}")
 
 png, csv_path = f"curve_{bv}.png", f"labels_{bv}.csv"
-import csv
-with open(csv_path, "w", newline="", encoding="utf-8-sig") as f:
-    w = csv.writer(f)
-    w.writerow(["秒", "弹幕", "情绪"])
-    w.writerows((f"{t:.1f}", txt, lab) for t, txt, lab in labeled)
-plot(labeled, png, title=f"《{标题}》{len(rows)} 条弹幕（{用了}）", bin_sec=每段秒数)
+write_csv(csv_path, labeled, probs=probs)
+plot(
+    labeled,
+    png,
+    title=f"《{标题}》{len(rows)} 条弹幕（{用了}）",
+    bin_sec=每段秒数,
+    show_neutral=显示无感基线,
+    proportion=(纵轴模式 == "情绪占比"),
+)
 display(Image(png))
 try:
     from google.colab import files

@@ -7,6 +7,8 @@
 
 以后想换成 LLM，只要写一个同样签名的 label(text) -> str 函数替换即可。
 """
+import csv
+import os
 import re
 
 LABELS = ["开心", "惊讶", "感动", "愤怒", "无感"]
@@ -121,4 +123,56 @@ def label(text):
 
 def label_all(rows):
     """[(t, text)] -> [(t, text, 情绪)]"""
-    return [(t, txt, label(txt)) for t, txt in rows]
+    return [(row[0], row[1], label(row[1])) for row in rows]
+
+
+def write_csv(path, labeled, probs=None, metadata=None):
+    """写出 utf-8-sig CSV：基础列 ["秒", "弹幕", "情绪"]，可选 5 类概率列与匿名元数据列。"""
+    if labeled:
+        lengths = {len(row) for row in labeled}
+        if min(lengths) < 3:
+            raise ValueError("labeled 每行至少需要包含 (秒, 弹幕, 情绪) 3 个元素")
+        if probs is None:
+            has_prob = [len(row) >= 4 and isinstance(row[3], dict) for row in labeled]
+            if any(has_prob) and not all(has_prob):
+                raise ValueError("labeled 行结构不一致：部分行包含概率字典而部分行缺失")
+            if len(lengths) > 1:
+                raise ValueError(f"labeled 行长度不一致: {sorted(lengths)}")
+            if all(has_prob):
+                probs = [row[3] for row in labeled]
+    if probs is not None and len(probs) != len(labeled):
+        raise ValueError(f"probs 长度 ({len(probs)}) 与 labeled ({len(labeled)}) 不一致")
+    if metadata is not None and len(metadata) != len(labeled):
+        raise ValueError(f"metadata 长度 ({len(metadata)}) 与 labeled ({len(labeled)}) 不一致")
+
+    parent = os.path.dirname(os.path.abspath(path))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+
+    header = ["秒", "弹幕", "情绪"]
+    if probs is not None:
+        header.extend(f"概率_{lab}" for lab in LABELS)
+    if metadata is not None:
+        header.extend(["发送时间桶", "匿名发送者"])
+
+    with open(path, "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.writer(f)
+        w.writerow(header)
+        for idx, row in enumerate(labeled):
+            t, txt, lab = row[0], row[1], row[2]
+            out_row = [f"{t:.1f}", txt, lab]
+            if probs is not None:
+                p_dict = probs[idx]
+                out_row.extend(f"{float(p_dict.get(k, 0.0)):.6f}" for k in LABELS)
+            if metadata is not None:
+                meta = metadata[idx]
+                if isinstance(meta, dict):
+                    tb = meta.get("send_time_bucket")
+                    anon = meta.get("sender_anon")
+                elif len(meta) >= 4:
+                    tb, anon = meta[2], meta[3]
+                else:
+                    tb, anon = meta[0], meta[1]
+                out_row.extend(["" if tb is None else str(tb), "" if anon is None else str(anon)])
+            w.writerow(out_row)
+    return path

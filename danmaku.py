@@ -4,8 +4,12 @@ B 站公开接口，不用登录：
   1. https://api.bilibili.com/x/player/pagelist?bvid=BV...      -> 拿 cid
   2. https://api.bilibili.com/x/v1/dm/list.so?oid=<cid>         -> 弹幕 XML（最多约 1000 条）
 """
+import hashlib
+import math
 import re
+import secrets
 import xml.etree.ElementTree as ET
+from datetime import datetime, timezone
 
 UA = "Mozilla/5.0 (DanmakuCurve research script)"
 
@@ -85,5 +89,76 @@ def parse_xml(xml_text):
         if not p or not text:
             continue
         rows.append((float(p.split(",")[0]), text))
+    rows.sort(key=lambda r: r[0])
+    return rows
+
+
+def _validate_bucket_sec(bucket_sec):
+    if isinstance(bucket_sec, bool) or not isinstance(bucket_sec, int) or bucket_sec <= 1:
+        raise ValueError(f"bucket_sec 必须是大于 1 的整数，当前为: {bucket_sec!r}")
+
+
+def bucket_timestamp(raw_ts, bucket_sec=3600):
+    """将原始 Unix 发送秒数向下取整为 UTC ISO-8601 时间桶；缺失、非法或负数返回 None。"""
+    _validate_bucket_sec(bucket_sec)
+    if raw_ts is None:
+        return None
+    if isinstance(raw_ts, bool):
+        return None
+    if isinstance(raw_ts, str):
+        raw_ts = raw_ts.strip()
+        if not raw_ts:
+            return None
+    try:
+        ts_val = float(raw_ts)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(ts_val) or ts_val < 0:
+        return None
+    bucket_start = (int(ts_val) // bucket_sec) * bucket_sec
+    try:
+        dt = datetime.fromtimestamp(bucket_start, tz=timezone.utc)
+    except (OverflowError, OSError, ValueError):
+        return None
+    return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def anonymize_sender(raw_hash, primary_salt, secondary_salt):
+    """对发送者哈希做二次加盐 SHA-256 脱敏；空值或缺失返回 None。"""
+    if raw_hash is None:
+        return None
+    cleaned = str(raw_hash).strip()
+    if not cleaned:
+        return None
+    h1 = hashlib.sha256(f"{primary_salt}:{cleaned}".encode("utf-8")).hexdigest()
+    return hashlib.sha256(f"{secondary_salt}:{h1}".encode("utf-8")).hexdigest()[:16]
+
+
+def parse_xml_with_metadata(xml_text, bucket_sec=3600, primary_salt=None, secondary_salt=None):
+    """弹幕 XML -> [(视频秒数, 文本, 发送时间桶, 匿名发送者)]，按时间排序。
+
+    绝不返回原始 p[4] 时间戳、原始 p[6] 发送者哈希或盐值。
+    """
+    _validate_bucket_sec(bucket_sec)
+    s1 = primary_salt if (primary_salt is not None and primary_salt != "") else secrets.token_hex(16)
+    s2 = secondary_salt if (secondary_salt is not None and secondary_salt != "") else secrets.token_hex(16)
+
+    root = ET.fromstring(xml_text.encode("utf-8") if isinstance(xml_text, str) else xml_text)
+    rows = []
+    for d in root.iter("d"):
+        p = d.get("p", "")
+        text = (d.text or "").strip()
+        if not p or not text:
+            continue
+        parts = p.split(",")
+        video_sec = float(parts[0])
+        raw_ts = parts[4] if len(parts) > 4 else None
+        raw_sender = parts[6] if len(parts) > 6 else None
+        rows.append((
+            video_sec,
+            text,
+            bucket_timestamp(raw_ts, bucket_sec=bucket_sec),
+            anonymize_sender(raw_sender, s1, s2),
+        ))
     rows.sort(key=lambda r: r[0])
     return rows
