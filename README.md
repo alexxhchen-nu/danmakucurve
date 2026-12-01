@@ -107,7 +107,7 @@ Open `http://127.0.0.1:7860` to try bundled sample XMLs offline, paste a Bilibil
 .venv/bin/python validate.py evaluate --csv output/annotation_completed.csv
 ```
 
-📚 Methodology & limitations: [Computational Social Science Implications](docs/css-implications-en.md)
+📚 Methodology & limitations: [Computational Social Science Implications](docs/css-implications-en.md) · [Scaling & General Research Toolkit Roadmap](docs/scaling-roadmap.md)
 
 ### 🏷️ Five labels
 
@@ -191,7 +191,7 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python validate.py evaluate --csv output/annotation_completed.csv
 ```
 
-📚 方法论与研究局限：[计算社会科学启示](docs/css-implications.md)
+📚 方法论与研究局限：[计算社会科学启示](docs/css-implications.md) · [通用研究工具与规模化路线](docs/scaling-roadmap.md)
 
 ### 🏷️ 5 种标签
 
@@ -253,6 +253,8 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 | `make_notebook.py` | rebuild the notebook after code changes · 改完代码后重新生成笔记本 |
 | `docs/css-implications-en.md` | CSS implications (English) · 计算社会科学启示（英文） |
 | `docs/css-implications.md` | CSS implications (Chinese) · 计算社会科学启示（中文） |
+| `docs/scaling-roadmap.md` | scaling, RQs & non-technical UX roadmap · 规模化、研究问题与零门槛路线 |
+| `CITATION.cff` | academic citation metadata · 学术引用元数据 |
 
 ## 📜 License
 
