@@ -41,7 +41,7 @@ SETTINGS = """
 视频链接 = "https://www.bilibili.com/video/BV1JjZsYHEHE"  #@param {type:"string"}
 每段秒数 = 5  #@param {type:"integer"}
 标注方式 = "小模型（免费，需 GPU）"  #@param ["小模型（免费，需 GPU）", "词表（最快）", "API（需要 key）"]
-模型 = "Qwen/Qwen2.5-14B-Instruct"  #@param ["Qwen/Qwen2.5-14B-Instruct", "Qwen/Qwen2.5-7B-Instruct", "Qwen/Qwen2.5-1.5B-Instruct", "Qwen/Qwen2.5-32B-Instruct", "Qwen/Qwen2.5-0.5B-Instruct"]
+模型 = "自动（按当前 GPU 选稳妥模型）"  #@param ["自动（按当前 GPU 选稳妥模型）", "Qwen/Qwen2.5-7B-Instruct", "Qwen/Qwen2.5-14B-Instruct", "Qwen/Qwen2.5-1.5B-Instruct", "Qwen/Qwen2.5-32B-Instruct", "Qwen/Qwen2.5-0.5B-Instruct"]
 纵轴模式 = "情绪占比"  #@param ["情绪占比", "弹幕条数"]
 显示无感基线 = True  #@param {type:"boolean"}
 """
@@ -94,17 +94,58 @@ print(len(rows), "条弹幕")
 用了 = "词表"
 probs = None
 if 标注方式.startswith("小模型"):
+    import gc
     import torch
     if torch.cuda.is_available():
         try:
             from llm_label import LLMLabeler, label_all_llm
-            print("下载并加载模型（第一次约 1–2 分钟）……")
-            labeler = LLMLabeler(模型)
+            props = torch.cuda.get_device_properties(0)
+            vram_gb = props.total_memory / (1024 ** 3)
+            ram_msg = ""
+            if hasattr(os, "sysconf") and "SC_PHYS_PAGES" in os.sysconf_names:
+                ram_gb = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / (1024 ** 3)
+                ram_msg = f"，系统内存 {ram_gb:.1f} GB"
+            print(f"当前 GPU：{props.name}（显存 {vram_gb:.1f} GB{ram_msg}）")
+
+            _MIN_VRAM = {
+                "Qwen/Qwen2.5-0.5B-Instruct": 2,
+                "Qwen/Qwen2.5-1.5B-Instruct": 4,
+                "Qwen/Qwen2.5-7B-Instruct": 17,
+                "Qwen/Qwen2.5-14B-Instruct": 32,
+                "Qwen/Qwen2.5-32B-Instruct": 68,
+            }
+            def _pick_safe(gb):
+                if gb >= 36:
+                    return "Qwen/Qwen2.5-14B-Instruct"
+                if gb >= 20:
+                    return "Qwen/Qwen2.5-7B-Instruct"
+                return "Qwen/Qwen2.5-1.5B-Instruct"
+
+            实选模型 = _pick_safe(vram_gb) if 模型.startswith("自动") else 模型
+            need_gb = _MIN_VRAM.get(实选模型, 0)
+            if need_gb and vram_gb < need_gb:
+                降级 = _pick_safe(vram_gb)
+                print(f"显存约 {vram_gb:.1f} GB，装不下 {实选模型}（约需 {need_gb} GB），自动改用 {降级}。")
+                实选模型 = 降级
+
+            _cache = globals().setdefault("_LABELER_CACHE", {})
+            if 实选模型 in _cache:
+                print("复用已加载模型：", 实选模型)
+                labeler = _cache[实选模型]
+            else:
+                if _cache:
+                    _cache.clear()
+                    gc.collect()
+                    torch.cuda.empty_cache()
+                print(f"下载并加载模型 {实选模型}（低内存直载 GPU）……")
+                labeler = LLMLabeler(实选模型)
+                _cache[实选模型] = labeler
+
             scored = label_all_llm(rows, labeler, return_probs=True, progress=lambda a, b: print(f"\\r标注 {a}/{b}", end=""))
             labeled = [(t, txt, lab) for t, txt, lab, _ in scored]
             probs = [p for _, _, _, p in scored]
             print()
-            用了 = 模型.split("/")[-1] + "+笑类词表"
+            用了 = 实选模型.split("/")[-1] + "+笑类词表"
         except Exception as e:
             print(f"\\n小模型出错（{type(e).__name__}: {e}），改用词表。")
             labeled = label_all(rows)

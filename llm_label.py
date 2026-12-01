@@ -51,10 +51,22 @@ class LLMLabeler:
         if self.tok.pad_token is None:
             self.tok.pad_token = self.tok.eos_token
         dtype = torch.float16 if self.device == "cuda" else torch.float32
+        load_kw = {"low_cpu_mem_usage": True}
+        use_device_map = False
+        if self.device == "cuda":
+            try:
+                import accelerate  # noqa: F401
+                load_kw["device_map"] = {"": self.device}
+                use_device_map = True
+            except ImportError:
+                pass
         try:
-            self.model = AutoModelForCausalLM.from_pretrained(model_name, dtype=dtype).to(self.device).eval()
+            self.model = AutoModelForCausalLM.from_pretrained(model_name, dtype=dtype, **load_kw)
         except TypeError:
-            self.model = AutoModelForCausalLM.from_pretrained(model_name, torch_dtype=dtype).to(self.device).eval()
+            self.model = AutoModelForCausalLM.from_pretrained(model_name, torch_dtype=dtype, **load_kw)
+        if not use_device_map:
+            self.model = self.model.to(self.device)
+        self.model = self.model.eval()
         # 每个标签的第一个 token；5 个必须互不相同
         self.first_ids = [self.tok.encode(lab, add_special_tokens=False)[0] for lab in LABELS]
         if len(set(self.first_ids)) != len(LABELS):
