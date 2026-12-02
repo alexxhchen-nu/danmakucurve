@@ -303,7 +303,7 @@ def setup_cell():
         "",
     ]
     for rel_path in list(MODULES) + _list_taxonomy_files():
-        raw = open(os.path.join(HERE, rel_path), "rb").read()
+        raw = open(os.path.join(HERE, rel_path), "rb").read().replace(b"\r\n", b"\n")
         b64 = base64.b64encode(raw).decode("ascii")
         lines.append(f"_write_bundled({rel_path!r}, {b64!r})")
     lines.append('print("准备好了")')
