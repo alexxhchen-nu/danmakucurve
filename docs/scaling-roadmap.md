@@ -6,8 +6,8 @@
 
 ## 1. 当前项目状态与实测视频基线
 
-- **已具备能力**：单视频与多视频批量并发处理（`run.py`、`batch.py`）、5 类 softmax 软概率导出（`llm_label.py`）、情绪占比与无感基线双轴图（`curve.py`）、脱敏结构元数据保留（`danmaku.py`）、跨垂类抽样与信度评测（`validate.py`）、Gradio 轻量网页版与标准打包（`app.py`、`pyproject.toml`）、Colab 自动显存选型与模型缓存笔记本（`DanmakuCurve.ipynb`）。
-- **离线测试覆盖**：33 项 `pytest` 全量通过。
+- **已具备能力（v1.0.0）**：平台无关语料导入（`importers.py`，支持 B 站 XML、通用 CSV 与 JSONL）、外部 YAML 标签体系与三套内置模板（`taxonomy.py`、`taxonomies/*.yaml`）、按时长自适应分箱 / 0%–100% 相对进度轴 / 稀疏度告警 / 白话峰值摘要（`curve.py`）、自动生成实验复现清单 `run_manifest.json`（`manifest.py`）、本地 SQLite 抓取与文本软概率缓存（`cache.py`）、批量并发与 `--resume` 断点续跑（`batch.py`）、5 类及自定义标签 softmax 软概率导出（`llm_label.py`）、脱敏元数据保留（`danmaku.py`）、跨垂类抽样与信度评测（`validate.py`）、Gradio 零代码网页版与标准打包（`app.py`、`pyproject.toml`）、Colab 自动显存选型笔记本（`DanmakuCurve.ipynb`）。
+- **离线测试覆盖**：70 项 `pytest` 全量通过。
 
 ### 已验证视频时长与弹幕密度对照
 
@@ -70,6 +70,6 @@
 
 | 阶段 | 目标人群与规模 | 优先落地项 |
 |---|---|---|
-| **v1.0 最小通用闭环（Stage 1）** | 任意领域研究者与非技术用户（10–100 视频） | 通用 CSV/JSONL 导入器、YAML 标签体系 + 网页端模板下拉、按时长自适应分箱与 0%–100% 进度轴、白话峰值摘要、`run_manifest.json`、SQLite 缓存与 `--resume` |
+| **v1.0 最小通用闭环（Stage 1，已落地）** | 任意领域研究者与非技术用户（10–100 视频） | 通用 CSV/JSONL 导入器、YAML 标签体系 + 网页端模板下拉与导出、按时长自适应分箱与 0%–100% 进度轴、白话峰值摘要、`run_manifest.json`、SQLite 缓存与 `--resume` |
 | **Stage 2（论文级批量）** | 跨垂类学术团队（100–2,000 视频） | vLLM 前缀缓存推理、多垂类人工双标校验集（`validate.py`）、软概率比例校准与置信区间、轻量视频语境提示 |
 | **Stage 3（公开托管与万级规模）** | 公开社区与跨平台研究（10,000+ 视频） | 教师模型蒸馏轻量分类器、YouTube/Twitch/Niconico 适配器、Hugging Face Spaces / 异步云端托管部署、PyPI 正式发布 |

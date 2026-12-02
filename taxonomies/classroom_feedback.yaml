@@ -1,0 +1,48 @@
+name: classroom_feedback
+description: 课堂与讲座实时互动反馈分类（理解/困惑/提问/互动/无感）
+default_label: Neutral
+use_dutir: false
+labels:
+  - name: Confused
+    description: 没听懂、跟不上、卡壳、请求再讲一遍
+    examples: [没听懂, 听不懂, confused, lost, wait what, 再讲一遍]
+    color: "#d97706"
+  - name: Insight
+    description: 恍然大悟、理解通透、觉得讲得很清楚
+    examples: [懂了, 明白了, 原来如此, makes sense, aha, clear]
+    color: "#7c3aed"
+  - name: Question
+    description: 提出具体问题、追问边界条件或例子
+    examples: [请问, 为什么, 怎么, why, how does, question]
+    color: "#0891b2"
+  - name: Engagement
+    description: 积极回应、附和、鼓励、点赞互动
+    examples: [太棒了, 讲得好, 感谢老师, great point, agree, thanks]
+    color: "#db2777"
+  - name: Neutral
+    description: 签到、测试麦、无明确学习反馈的常规发言
+    examples: [打卡, 签到, 来了, ok, here]
+    color: "#a1a1aa"
+priority: [Confused, Question, Insight, Engagement]
+spam_pattern: '^(打卡|签到|来了|here|present|1|111)$'
+system_prompt: |
+  You are a classroom interaction annotator for live lecture comments.
+  For each student comment, reply with ONLY one word from: Confused, Insight, Question, Engagement, Neutral.
+  - Confused: student is lost, did not understand, asks to slow down or repeat.
+  - Insight: student had an aha moment, understood clearly, connects concepts.
+  - Question: student asks a specific question about the material.
+  - Engagement: positive encouragement, agreement, appreciation, active response.
+  - Neutral: attendance check-in or off-topic remark without clear learning signal.
+keyword_rules:
+  Confused:
+    - '没听懂|听不懂|不明白|看不懂|跟不上|太快了|再讲一遍|懵了|卡住了'
+    - '\b(confused|lost|dont understand|don''t understand|too fast|repeat|unclear)\b'
+  Insight:
+    - '懂了|明白了|原来如此|豁然开朗|通透|清晰|清楚了|涨知识|学到了'
+    - '\b(makes sense|got it|aha|now i see|crystal clear|insightful)\b'
+  Question:
+    - '请问|为什么|为啥|怎么|能否|是不是|区别是|[？?]$'
+    - '\b(why|how|what if|could you|question|does this)\b'
+  Engagement:
+    - '讲得好|太棒了|感谢老师|谢谢老师|赞同|同意|厉害|好评'
+    - '\b(great point|good point|agree|thanks|thank you|awesome|helpful)\b'

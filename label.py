@@ -101,36 +101,80 @@ def _dutir(text):
     return _pick(scores)
 
 
-def _pick(scores):
+def _pick(scores, priority=PRIORITY):
     best = max(scores.values(), default=0)
     if best <= 0:
         return None
-    for lab in PRIORITY:
+    for lab in priority:
         if scores.get(lab, 0) == best:
+            return lab
+    for lab, val in scores.items():
+        if val == best:
             return lab
     return None
 
 
-def label(text):
-    if SPAM.search(text):
-        return "无感"
-    scores = {lab: sum(1 for p in pats if p.search(text)) for lab, pats in _COMPILED.items()}
-    # 带“笑”的句子（如“什么玩意，给我笑炸了”）是在笑，不算愤怒
-    if "笑" in text and scores.get("开心"):
-        scores["愤怒"] = 0
-    # 带玩笑标记（bushi、doge、狗头）的不算感动，如“功德+3（bushi）”
-    if re.search(r"bushi|doge|狗头", text, re.I):
-        scores["感动"] = 0
-    return _pick(scores) or _dutir(text) or "无感"
+_TAXONOMY_CACHE = {}
 
 
-def label_all(rows):
+def _get_compiled_taxonomy(taxonomy):
+    key = taxonomy.config_hash
+    cached = _TAXONOMY_CACHE.get(key)
+    if cached is None:
+        cached = (
+            taxonomy.compiled_spam(),
+            taxonomy.compiled_fixed_rules(),
+            taxonomy.compiled_keyword_rules(),
+        )
+        _TAXONOMY_CACHE[key] = cached
+    return cached
+
+
+def label(text, taxonomy=None):
+    if taxonomy is None:
+        if SPAM.search(text):
+            return "无感"
+        scores = {lab: sum(1 for p in pats if p.search(text)) for lab, pats in _COMPILED.items()}
+        # 带“笑”的句子（如“什么玩意，给我笑炸了”）是在笑，不算愤怒
+        if "笑" in text and scores.get("开心"):
+            scores["愤怒"] = 0
+        # 带玩笑标记（bushi、doge、狗头）的不算感动，如“功德+3（bushi）”
+        if re.search(r"bushi|doge|狗头", text, re.I):
+            scores["感动"] = 0
+        return _pick(scores) or _dutir(text) or "无感"
+
+    spam_re, fixed_rules, kw_rules = _get_compiled_taxonomy(taxonomy)
+    if spam_re and spam_re.search(text):
+        return taxonomy.default_label
+
+    scores = {lab: sum(1 for p in pats if p.search(text)) for lab, pats in kw_rules.items()}
+    if taxonomy.name == "zh_danmaku_5":
+        if "笑" in text and scores.get("开心"):
+            scores["愤怒"] = 0
+        if re.search(r"bushi|doge|狗头", text, re.I):
+            scores["感动"] = 0
+    picked = _pick(scores, priority=taxonomy.priority)
+    if picked:
+        return picked
+    if taxonomy.name != "zh_danmaku_5":
+        for flab, fre in fixed_rules:
+            if fre.search(text):
+                return flab
+    if taxonomy.use_dutir:
+        dutir_lab = _dutir(text)
+        if dutir_lab and dutir_lab in taxonomy.labels:
+            return dutir_lab
+    return taxonomy.default_label
+
+
+def label_all(rows, taxonomy=None):
     """[(t, text)] -> [(t, text, 情绪)]"""
-    return [(row[0], row[1], label(row[1])) for row in rows]
+    return [(row[0], row[1], label(row[1], taxonomy=taxonomy)) for row in rows]
 
 
-def write_csv(path, labeled, probs=None, metadata=None):
-    """写出 utf-8-sig CSV：基础列 ["秒", "弹幕", "情绪"]，可选 5 类概率列与匿名元数据列。"""
+def write_csv(path, labeled, probs=None, metadata=None, taxonomy=None):
+    """写出 utf-8-sig CSV：基础列 ["秒", "弹幕", "情绪"]，可选各标签概率列与匿名元数据列。"""
+    labels = list(taxonomy.labels) if taxonomy is not None else LABELS
     if labeled:
         lengths = {len(row) for row in labeled}
         if min(lengths) < 3:
@@ -154,7 +198,7 @@ def write_csv(path, labeled, probs=None, metadata=None):
 
     header = ["秒", "弹幕", "情绪"]
     if probs is not None:
-        header.extend(f"概率_{lab}" for lab in LABELS)
+        header.extend(f"概率_{lab}" for lab in labels)
     if metadata is not None:
         header.extend(["发送时间桶", "匿名发送者"])
 
@@ -166,7 +210,7 @@ def write_csv(path, labeled, probs=None, metadata=None):
             out_row = [f"{t:.1f}", txt, lab]
             if probs is not None:
                 p_dict = probs[idx]
-                out_row.extend(f"{float(p_dict.get(k, 0.0)):.6f}" for k in LABELS)
+                out_row.extend(f"{float(p_dict.get(k, 0.0)):.6f}" for k in labels)
             if metadata is not None:
                 meta = metadata[idx]
                 if isinstance(meta, dict):

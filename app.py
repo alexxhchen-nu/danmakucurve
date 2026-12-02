@@ -9,10 +9,14 @@ import argparse
 from collections import Counter
 import os
 import tempfile
+import time
 
-from curve import plot
-from danmaku import fetch_xml, parse_xml, parse_xml_with_metadata
+from curve import plot, resolve_bin_sec, summarize_peaks
+from danmaku import fetch_xml
+from importers import detect_format, load_corpus
 from label import LABELS, label_all, write_csv
+from manifest import build_single_manifest, sha256_text, write_manifest
+from taxonomy import build_taxonomy_from_rows, load_taxonomy
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.path.join(HERE, "data")
@@ -21,6 +25,13 @@ SAMPLE_PRESETS = {
     "鬼畜 · 哈基米：我无怨无悔 (BV1JjZsYHEHE)": os.path.join(DATA_DIR, "sample_BV1JjZsYHEHE.xml"),
     "萌宠手工 · 给猫做房子 (BV1614y197xJ)": os.path.join(DATA_DIR, "sample_BV1614y197xJ.xml"),
     "自然动物 · 在山上放一盆水 (BV1YNZvYzELw)": os.path.join(DATA_DIR, "sample_BV1YNZvYzELw.xml"),
+}
+
+TAXONOMY_PRESETS = {
+    "中文弹幕五情绪（默认）": "zh_danmaku_5",
+    "英文直播情绪（en_stream_emotions）": "en_stream_emotions",
+    "课堂互动反馈（classroom_feedback）": "classroom_feedback",
+    "自定义分类（使用下方表格）": "__custom__",
 }
 
 MODEL_CHOICES = [
@@ -33,17 +44,18 @@ MODEL_CHOICES = [
 _LABELER_CACHE = {}
 
 
-def _read_xml_input(xml_file):
-    """兼容文件路径字符串、bytes 或带 .name 属性的文件对象。"""
-    if xml_file is None:
-        raise ValueError("请先上传一个弹幕 XML 文件")
-    if isinstance(xml_file, (bytes, bytearray)):
-        return xml_file.decode("utf-8"), "uploaded.xml"
-    path = xml_file.name if hasattr(xml_file, "name") else str(xml_file)
+def _read_uploaded_input(uploaded_file):
+    """兼容文件路径字符串、bytes 或带 .name 属性的文件对象，支持 XML/CSV/JSONL。"""
+    if uploaded_file is None:
+        raise ValueError("请先上传一个语料文件（.xml / .csv / .jsonl）")
+    if isinstance(uploaded_file, (bytes, bytearray)):
+        text = uploaded_file.decode("utf-8-sig")
+        return text, "uploaded", detect_format(text)
+    path = uploaded_file.name if hasattr(uploaded_file, "name") else str(uploaded_file)
     if not path or not os.path.isfile(path):
-        raise ValueError(f"找不到上传的 XML 文件: {path}")
-    with open(path, encoding="utf-8") as f:
-        return f.read(), os.path.basename(path)
+        raise ValueError(f"找不到上传的语料文件: {path}")
+    with open(path, encoding="utf-8-sig") as f:
+        return f.read(), os.path.basename(path), detect_format(path)
 
 
 def _get_cached_labeler(model_name):
@@ -55,7 +67,54 @@ def _get_cached_labeler(model_name):
     return _LABELER_CACHE[model_name]
 
 
-def _format_summary(title, total, counts, backend_desc, include_meta):
+def taxonomy_to_table_rows(taxonomy_choice=None):
+    """把内置标签模板转为网页端可编辑表格行 [[标签名, 说明, 示例词, 颜色], ...]。"""
+    key = TAXONOMY_PRESETS.get(taxonomy_choice, taxonomy_choice)
+    if not key or key == "__custom__":
+        key = "zh_danmaku_5"
+    tax = load_taxonomy(key)
+    return [
+        [
+            lab,
+            tax.descriptions.get(lab, ""),
+            ", ".join(tax.examples.get(lab, ())),
+            tax.colors.get(lab, "#a1a1aa"),
+        ]
+        for lab in tax.labels
+    ]
+
+
+def _normalize_table_rows(custom_rows):
+    if custom_rows is None:
+        return []
+    if hasattr(custom_rows, "values"):
+        return custom_rows.values.tolist()
+    return list(custom_rows)
+
+
+def resolve_web_taxonomy(taxonomy_choice=None, custom_rows=None, custom_name="custom_taxonomy"):
+    """解析网页端选择的标签体系（支持内置模板名、显示名、YAML 路径或简易表格自定义）。"""
+    if not taxonomy_choice:
+        return load_taxonomy("zh_danmaku_5")
+    mapped = TAXONOMY_PRESETS.get(taxonomy_choice, taxonomy_choice)
+    if mapped == "__custom__":
+        return build_taxonomy_from_rows(custom_name, _normalize_table_rows(custom_rows))
+    return load_taxonomy(mapped)
+
+
+def export_taxonomy_yaml(taxonomy_choice=None, custom_rows=None, custom_name="custom_taxonomy", out_dir=None):
+    """将当前网页端标签体系导出为标准 YAML 文件，返回文件路径。"""
+    tax = resolve_web_taxonomy(taxonomy_choice, custom_rows=custom_rows, custom_name=custom_name)
+    work_dir = out_dir or tempfile.mkdtemp(prefix="danmakucurve_tax_")
+    os.makedirs(work_dir, exist_ok=True)
+    yaml_path = os.path.join(work_dir, f"{tax.name}.yaml")
+    with open(yaml_path, "w", encoding="utf-8") as f:
+        f.write(tax.to_yaml())
+    return yaml_path
+
+
+def _format_summary(title, total, counts, backend_desc, include_meta, labels=None):
+    active_labels = list(labels) if labels is not None else LABELS
     lines = [
         f"### {title}",
         f"- 弹幕总数：**{total}** 条 | 标注方式：`{backend_desc}`"
@@ -64,7 +123,7 @@ def _format_summary(title, total, counts, backend_desc, include_meta):
         "| 情绪 | 条数 | 占比 |",
         "|---|---:|---:|",
     ]
-    for lab in LABELS:
+    for lab in active_labels:
         c = counts.get(lab, 0)
         pct = (c / total * 100.0) if total else 0.0
         lines.append(f"| {lab} | {c} | {pct:.1f}% |")
@@ -83,14 +142,20 @@ def analyze_danmaku(
     backend="词表（离线/最快）",
     model_name="Qwen/Qwen2.5-1.5B-Instruct",
     out_dir=None,
+    col_map=None,
+    taxonomy_name=None,
+    custom_taxonomy_rows=None,
+    auto_bin=False,
+    relative_progress=False,
 ):
     """核心分析入口，与 Gradio 解耦以便离线单元测试。
 
     返回 (png_path, csv_path, summary_markdown, preview_rows)。
     """
-    if isinstance(bin_sec, bool) or not isinstance(bin_sec, (int, float)) or bin_sec <= 0:
-        raise ValueError(f"分段秒数必须大于 0，当前为: {bin_sec!r}")
-    bin_sec = int(bin_sec) if float(bin_sec).is_integer() else float(bin_sec)
+    if not auto_bin:
+        if isinstance(bin_sec, bool) or not isinstance(bin_sec, (int, float)) or bin_sec <= 0:
+            raise ValueError(f"分段秒数必须大于 0，当前为: {bin_sec!r}")
+        bin_sec = int(bin_sec) if float(bin_sec).is_integer() else float(bin_sec)
 
     if source_mode == "内置样例":
         preset_key = preset_name or next(iter(SAMPLE_PRESETS))
@@ -99,59 +164,100 @@ def analyze_danmaku(
         xml_path = SAMPLE_PRESETS[preset_key]
         if not os.path.isfile(xml_path):
             raise ValueError(f"找不到内置样例文件: {xml_path}")
-        with open(xml_path, encoding="utf-8") as f:
-            xml_text = f.read()
+        with open(xml_path, encoding="utf-8-sig") as f:
+            raw_text = f.read()
+        fmt = "xml"
         title = preset_key
     elif source_mode == "B 站链接":
         target = (url_or_bvid or "").strip()
         if not target:
             raise ValueError("请输入 B 站视频链接或 BV 号")
-        title, xml_text = fetch_xml(target)
-    elif source_mode == "上传 XML":
-        xml_text, title = _read_xml_input(xml_file)
+        title, raw_text = fetch_xml(target)
+        fmt = "xml"
+    elif source_mode in ("上传 XML", "上传文件", "上传文件（XML / CSV / JSONL）"):
+        raw_text, title, fmt = _read_uploaded_input(xml_file)
     else:
         raise ValueError(f"未知输入来源: {source_mode}")
 
-    if include_meta:
-        meta_rows = parse_xml_with_metadata(xml_text, bucket_sec=3600)
-        rows = [(t, txt) for t, txt, _, _ in meta_rows]
-    else:
-        meta_rows = None
-        rows = parse_xml(xml_text)
+    rows, metadata = load_corpus(
+        raw_text,
+        fmt=fmt,
+        col_map=col_map,
+        include_meta=bool(include_meta),
+        bucket_sec=3600,
+    )
 
-    if not rows:
-        raise ValueError("XML 中没有解析到有效弹幕")
+    tax = resolve_web_taxonomy(taxonomy_name, custom_rows=custom_taxonomy_rows)
+    active_labels = list(tax.labels)
 
     probs = None
     if str(backend).startswith("Qwen"):
         from llm_label import label_all_llm
 
         labeler = _get_cached_labeler(model_name)
-        scored = label_all_llm(rows, labeler, return_probs=True)
+        scored = label_all_llm(rows, labeler, return_probs=True, taxonomy=tax)
         labeled = [(t, txt, lab) for t, txt, lab, _ in scored]
         probs = [p for _, _, _, p in scored]
-        backend_desc = f"{model_name.split('/')[-1]}+笑类词表"
+        backend_desc = f"{model_name.split('/')[-1]}+规则"
     else:
-        labeled = label_all(rows)
-        backend_desc = "规则+词表"
+        labeled = label_all(rows, taxonomy=tax)
+        backend_desc = f"规则+词表（{tax.name}）" if tax.name != "zh_danmaku_5" else "规则+词表"
 
     work_dir = out_dir or tempfile.mkdtemp(prefix="danmakucurve_")
     os.makedirs(work_dir, exist_ok=True)
     png_path = os.path.join(work_dir, "curve.png")
     csv_path = os.path.join(work_dir, "labels.csv")
 
-    write_csv(csv_path, labeled, probs=probs, metadata=meta_rows)
+    actual_bin_sec, is_auto_bin = resolve_bin_sec(
+        labeled, bin_sec=("auto" if auto_bin else bin_sec)
+    )
+    write_csv(csv_path, labeled, probs=probs, metadata=metadata, taxonomy=tax)
     plot(
         labeled,
         png_path,
         title=f"{title}（{len(labeled)} 条 · {backend_desc}）",
-        bin_sec=bin_sec,
+        bin_sec=actual_bin_sec,
         show_neutral=bool(show_neutral),
         proportion=bool(proportion),
+        taxonomy=tax,
+        relative_progress=bool(relative_progress),
+        auto_bin=is_auto_bin,
     )
 
     counts = Counter(lab for _, _, lab in labeled)
-    summary_md = _format_summary(title, len(labeled), counts, backend_desc, bool(include_meta))
+    peak_summary = summarize_peaks(
+        labeled,
+        bin_sec=("auto" if is_auto_bin else actual_bin_sec),
+        taxonomy=tax,
+        relative_progress=bool(relative_progress),
+    )
+    write_manifest(
+        work_dir,
+        build_single_manifest(
+            input_source=title,
+            input_format=fmt,
+            input_sha256=sha256_text(raw_text),
+            backend_name=backend_desc,
+            model_id=(model_name if str(backend).startswith("Qwen") else None),
+            taxonomy=tax,
+            bin_sec=actual_bin_sec,
+            auto_bin=is_auto_bin,
+            relative_progress=bool(relative_progress),
+            include_meta=bool(include_meta),
+            meta_bucket_sec=3600,
+            custom_salt_provided=False,
+            total_records=len(labeled),
+            label_counts=dict(counts),
+            duration_sec=peak_summary["duration_sec"],
+            sparsity=peak_summary["sparsity"],
+            outputs={"png": "curve.png", "csv": "labels.csv"},
+        ),
+    )
+    summary_md = (
+        _format_summary(title, len(labeled), counts, backend_desc, bool(include_meta), labels=active_labels)
+        + "\n\n"
+        + peak_summary["markdown"]
+    )
     preview_rows = [[f"{t:.1f}", txt, lab] for t, txt, lab in labeled[:25]]
     return png_path, csv_path, summary_md, preview_rows
 
@@ -172,7 +278,7 @@ def build_app():
         with gr.Row():
             with gr.Column(scale=1):
                 source_mode = gr.Radio(
-                    choices=["内置样例", "B 站链接", "上传 XML"],
+                    choices=["内置样例", "B 站链接", "上传文件（XML / CSV / JSONL）"],
                     value="内置样例",
                     label="数据来源",
                 )
@@ -186,10 +292,28 @@ def build_app():
                     label="B 站视频链接或 BV 号（选择「B 站链接」时使用）",
                 )
                 xml_file = gr.File(
-                    file_types=[".xml"],
-                    label="上传弹幕 XML（选择「上传 XML」时使用）",
+                    file_types=[".xml", ".csv", ".jsonl", ".ndjson"],
+                    label="上传语料文件（支持 .xml / .csv / .jsonl）",
                 )
-                bin_sec = gr.Slider(minimum=2, maximum=60, value=5, step=1, label="时间分段（秒）")
+                taxonomy_choice = gr.Dropdown(
+                    choices=list(TAXONOMY_PRESETS.keys()),
+                    value="中文弹幕五情绪（默认）",
+                    label="标签体系模板",
+                )
+                with gr.Accordion("自定义分类（免写 YAML，支持一键导出）", open=False):
+                    custom_tax_table = gr.Dataframe(
+                        headers=["标签名", "说明", "示例词", "颜色"],
+                        value=taxonomy_to_table_rows("zh_danmaku_5"),
+                        interactive=True,
+                        label="选择「自定义分类（使用下方表格）」时生效",
+                    )
+                    with gr.Row():
+                        export_yaml_btn = gr.Button("一键导出 YAML 配置")
+                        export_yaml_file = gr.File(label="下载 YAML 配置")
+                with gr.Row():
+                    auto_bin = gr.Checkbox(value=False, label="自动分段（按时长推荐）")
+                    relative_progress = gr.Checkbox(value=False, label="0%–100% 相对进度横轴")
+                bin_sec = gr.Slider(minimum=2, maximum=60, value=5, step=1, label="时间分段（秒，未开自动分段时生效）")
                 backend = gr.Radio(
                     choices=["词表（离线/最快）", "Qwen 小模型（需 GPU）"],
                     value="词表（离线/最快）",
@@ -218,9 +342,50 @@ def build_app():
                     interactive=False,
                 )
 
-        def _on_run(*args):
-            png_path, csv_path, summary_md, preview = analyze_danmaku(*args)
+        def _on_run(
+            src_mode,
+            p_name,
+            u_bvid,
+            x_file,
+            b_sec,
+            prop,
+            s_neu,
+            inc_meta,
+            bk,
+            m_name,
+            tax_choice,
+            custom_rows,
+            use_auto_bin,
+            use_rel_prog,
+        ):
+            png_path, csv_path, summary_md, preview = analyze_danmaku(
+                source_mode=src_mode,
+                preset_name=p_name,
+                url_or_bvid=u_bvid,
+                xml_file=x_file,
+                bin_sec=b_sec,
+                proportion=prop,
+                show_neutral=s_neu,
+                include_meta=inc_meta,
+                backend=bk,
+                model_name=m_name,
+                taxonomy_name=tax_choice,
+                custom_taxonomy_rows=custom_rows,
+                auto_bin=use_auto_bin,
+                relative_progress=use_rel_prog,
+            )
             return png_path, summary_md, png_path, csv_path, preview
+
+        taxonomy_choice.change(
+            fn=taxonomy_to_table_rows,
+            inputs=[taxonomy_choice],
+            outputs=[custom_tax_table],
+        )
+        export_yaml_btn.click(
+            fn=export_taxonomy_yaml,
+            inputs=[taxonomy_choice, custom_tax_table],
+            outputs=[export_yaml_file],
+        )
 
         run_btn.click(
             fn=_on_run,
@@ -235,6 +400,10 @@ def build_app():
                 include_meta,
                 backend,
                 model_name,
+                taxonomy_choice,
+                custom_tax_table,
+                auto_bin,
+                relative_progress,
             ],
             outputs=[out_img, out_summary, out_png_file, out_csv_file, out_preview],
         )

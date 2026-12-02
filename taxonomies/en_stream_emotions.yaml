@@ -1,0 +1,52 @@
+name: en_stream_emotions
+description: English livestream / YouTube / Twitch chat emotions (5 classes)
+default_label: Neutral
+use_dutir: false
+labels:
+  - name: Joy
+    description: Laughter, amusement, hype, praise, affection
+    examples: [lol, lmao, haha, pog, love this, wholesome]
+    color: "#7c3aed"
+  - name: Surprise
+    description: Shock, disbelief, amazement, impressive skill
+    examples: [omg, wtf, no way, insane, woah]
+    color: "#0891b2"
+  - name: Moved
+    description: Emotional, heartwarming, gratitude, nostalgia, tears
+    examples: [crying, heartwarming, respect, thank you, nostalgic]
+    color: "#db2777"
+  - name: Anger
+    description: Frustration, criticism, annoyance, hostility
+    examples: [terrible, worst, scam, hate, trash]
+    color: "#d97706"
+  - name: Neutral
+    description: Plain factual comment, question, or greeting without clear emotion
+    examples: [first, hello, what song is this]
+    color: "#a1a1aa"
+priority: [Moved, Anger, Surprise, Joy]
+spam_pattern: '^(first|here|hi|hello|test|\.+)$'
+fixed_rules:
+  - label: Joy
+    pattern: '\b(lol+|lmao+|lmfao+|rofl+|haha+|hehe+)\b|[😂🤣]'
+system_prompt: |
+  You are a livestream chat emotion annotator.
+  For each message, reply with ONLY one word from: Joy, Surprise, Moved, Anger, Neutral.
+  - Joy: laughter, amusement, excitement, liking, cute, praise.
+  - Surprise: shock, disbelief, amazement, impressed.
+  - Moved: heartwarming, emotional, crying, gratitude, respect.
+  - Anger: frustration, outrage, insults, complaints.
+  - Neutral: plain statement, question, or spam with no clear emotion.
+keyword_rules:
+  Joy:
+    - '\b(lol+|lmao+|haha+|hehe+|pog+|poggers|awesome|love|cute|hilarious|funny|wholesome|yay|nice)\b'
+    - '[😂🤣😆😄😁😊🥰😍❤👍]'
+  Surprise:
+    - '\b(omg|wtf|whoa|woah|insane|unbelievable|no way|shocked|crazy|mind blown|genius)\b'
+    - '[😱😮😲🤯😳]'
+    - '[?!]{2,}'
+  Moved:
+    - '\b(crying|tears|heartwarming|touching|moved|respect|thank you|grateful|nostalgic|wholesome tears)\b'
+    - '[😭🥺]'
+  Anger:
+    - '\b(angry|mad|furious|hate|trash|garbage|terrible|worst|scam|annoying|ridiculous|disgusting)\b'
+    - '[😡🤬💢]'

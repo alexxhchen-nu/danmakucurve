@@ -11,6 +11,7 @@ venv/
 
 # Run outputs (curves and CSVs you generate)
 output/
+.danmakucurve_cache.sqlite*
 
 # OS / editor
 .DS_Store

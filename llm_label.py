@@ -28,22 +28,67 @@ SYSTEM = (
 )
 
 
-def _fixed(texts):
-    """不用问模型的弹幕：刷屏 -> 无感，笑类说法 -> 开心。"""
+def _fixed(texts, taxonomy=None):
+    """不用问模型的弹幕：默认刷屏 -> 无感，笑类说法 -> 开心；自定义 taxonomy 时按其规则。"""
     out = {}
+    if taxonomy is None:
+        for t in texts:
+            if SPAM.search(t):
+                out[t] = "无感"
+            elif LAUGH.search(t):
+                out[t] = "开心"
+        return out
+
+    spam_re = taxonomy.compiled_spam()
+    fixed_rules = taxonomy.compiled_fixed_rules()
     for t in texts:
-        if SPAM.search(t):
-            out[t] = "无感"
-        elif LAUGH.search(t):
-            out[t] = "开心"
+        if spam_re and spam_re.search(t):
+            out[t] = taxonomy.default_label
+            continue
+        for flab, fre in fixed_rules:
+            if fre.search(t):
+                out[t] = flab
+                break
     return out
 
 
+def validate_first_tokens(tok, labels):
+    """校验所有标签在当前分词器下的首字 token 互不相同，返回 first_ids 列表。
+
+    若存在冲突，明确列出冲突标签对与改名建议，拒绝静默误标。
+    """
+    first_ids = []
+    by_id = {}
+    for lab in labels:
+        ids = tok.encode(lab, add_special_tokens=False)
+        if not ids:
+            raise RuntimeError(f"标签 {lab!r} 在当前模型分词器下编码为空，无法用于首字 logits 评分")
+        fid = ids[0]
+        first_ids.append(fid)
+        by_id.setdefault(fid, []).append(lab)
+
+    conflicts = []
+    for fid, group in by_id.items():
+        if len(group) > 1:
+            for i in range(len(group)):
+                for j in range(i + 1, len(group)):
+                    conflicts.append(f"({group[i]!r} vs {group[j]!r}, token_id={fid})")
+    if conflicts:
+        joined = "、".join(conflicts)
+        raise RuntimeError(
+            f"标签首字 token 冲突，拒绝静默误标：{joined}。"
+            f"请修改其中一个冲突标签的首字（或更换模型）以保证各标签首字 token 唯一。"
+        )
+    return first_ids
+
+
 class LLMLabeler:
-    def __init__(self, model_name=DEFAULT_MODEL, device=None):
+    def __init__(self, model_name=DEFAULT_MODEL, device=None, taxonomy=None):
         import torch
         from transformers import AutoModelForCausalLM, AutoTokenizer
 
+        self.model_name = model_name
+        self.taxonomy = taxonomy
         self.torch = torch
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         self.tok = AutoTokenizer.from_pretrained(model_name)
@@ -67,28 +112,51 @@ class LLMLabeler:
         if not use_device_map:
             self.model = self.model.to(self.device)
         self.model = self.model.eval()
-        # 每个标签的第一个 token；5 个必须互不相同
-        self.first_ids = [self.tok.encode(lab, add_special_tokens=False)[0] for lab in LABELS]
-        if len(set(self.first_ids)) != len(LABELS):
-            raise RuntimeError("这个模型的分词把两个标签开头切成一样了，换个模型试试")
+        labels = list(taxonomy.labels) if taxonomy is not None else LABELS
+        self.first_ids = validate_first_tokens(self.tok, labels)
 
-    def _prompt(self, text):
-        msgs = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": f"弹幕：{text}"}]
+    def _prompt(self, text, taxonomy=None):
+        tax = taxonomy if taxonomy is not None else getattr(self, "taxonomy", None)
+        sys_prompt = tax.system_prompt if tax is not None else SYSTEM
+        msgs = [{"role": "system", "content": sys_prompt}, {"role": "user", "content": f"弹幕：{text}"}]
         return self.tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
 
-    def label_texts_with_probs(self, texts, batch_size=32, progress=None):
-        """[文本] -> [(情绪, {情绪: 概率})]，键顺序与 LABELS 一致。重复弹幕只算一次。"""
-        fixed = _fixed(texts)
+    def label_texts_with_probs(self, texts, batch_size=32, progress=None, taxonomy=None, cache=None, cache_stats=None):
+        """[文本] -> [(情绪, {情绪: 概率})]，键顺序与当前标签体系一致。重复弹幕只算一次。"""
+        tax = taxonomy if taxonomy is not None else getattr(self, "taxonomy", None)
+        labels = list(tax.labels) if tax is not None else LABELS
+        default_label = tax.default_label if tax is not None else "无感"
+        first_ids = (
+            validate_first_tokens(self.tok, labels)
+            if tax is not None and tax is not getattr(self, "taxonomy", None)
+            else self.first_ids
+        )
+
+        fixed = _fixed(texts, taxonomy=tax)
         out = {
-            t: (lab, {l: (1.0 if l == lab else 0.0) for l in LABELS})
+            t: (lab, {l: (1.0 if l == lab else 0.0) for l in labels})
             for t, lab in fixed.items()
         }
         uniq = [t for t in dict.fromkeys(texts) if t not in out]
+
+        backend_id = getattr(self, "model_name", DEFAULT_MODEL)
+        tax_hash = tax.config_hash if tax is not None else "zh_danmaku_5_default"
+        if cache is not None and uniq:
+            cached = cache.get_labels_bulk(backend_id, tax_hash, uniq)
+            for t, val in cached.items():
+                out[t] = val
+            if cache_stats is not None:
+                cache_stats["label_hits"] = cache_stats.get("label_hits", 0) + len(cached)
+            uniq = [t for t in uniq if t not in cached]
+            if cache_stats is not None:
+                cache_stats["label_misses"] = cache_stats.get("label_misses", 0) + len(uniq)
+
+        newly_scored = []
         if uniq:
-            ids = self.torch.tensor(self.first_ids, device=self.device)
+            ids = self.torch.tensor(first_ids, device=self.device)
             for i in range(0, len(uniq), batch_size):
                 chunk = uniq[i:i + batch_size]
-                enc = self.tok([self._prompt(t) for t in chunk], return_tensors="pt", padding=True).to(self.device)
+                enc = self.tok([self._prompt(t, taxonomy=tax) for t in chunk], return_tensors="pt", padding=True).to(self.device)
                 with self.torch.no_grad():
                     logits = self.model(**enc).logits[:, -1, :]  # 左侧补齐，最后一位就是下一个字
                 selected = logits.index_select(1, ids).float()
@@ -103,23 +171,32 @@ class LLMLabeler:
                 for t, probs_row in zip(chunk, probs_batch):
                     if not all(math.isfinite(p) for p in probs_row):
                         raise ValueError("模型输出的 softmax 概率包含非有限值（NaN/Inf）")
-                    best_idx = max(range(len(LABELS)), key=lambda k: probs_row[k])
-                    out[t] = (LABELS[best_idx], {lab: float(p) for lab, p in zip(LABELS, probs_row)})
+                    best_idx = max(range(len(labels)), key=lambda k: probs_row[k])
+                    prob_dict = {lab: float(p) for lab, p in zip(labels, probs_row)}
+                    out[t] = (labels[best_idx], prob_dict)
+                    newly_scored.append((t, labels[best_idx], prob_dict))
                 if progress:
                     progress(min(i + batch_size, len(uniq)), len(uniq))
-        fallback_probs = {l: (1.0 if l == "无感" else 0.0) for l in LABELS}
+            if cache is not None and newly_scored:
+                cache.put_labels_bulk(backend_id, tax_hash, newly_scored)
+        fallback_probs = {l: (1.0 if l == default_label else 0.0) for l in labels}
         results = []
         for t in texts:
             if t in out:
                 lab, probs = out[t]
                 results.append((lab, dict(probs)))
             else:
-                results.append(("无感", dict(fallback_probs)))
+                results.append((default_label, dict(fallback_probs)))
         return results
 
-    def label_texts(self, texts, batch_size=32, progress=None):
+    def label_texts(self, texts, batch_size=32, progress=None, taxonomy=None):
         """[文本] -> [情绪]。重复的弹幕只算一次。"""
-        return [lab for lab, _ in self.label_texts_with_probs(texts, batch_size=batch_size, progress=progress)]
+        return [
+            lab
+            for lab, _ in self.label_texts_with_probs(
+                texts, batch_size=batch_size, progress=progress, taxonomy=taxonomy
+            )
+        ]
 
 
 def label_all_llm(rows, labeler, return_probs=False, **kw):

@@ -105,6 +105,65 @@ class TestWebAppAndPackaging(unittest.TestCase):
         with self.assertRaises(ValueError):
             app.analyze_danmaku(source_mode="内置样例", bin_sec=0)
 
+    def test_web_taxonomy_switch_custom_rows_and_yaml_export(self):
+        from taxonomy import parse_taxonomy_yaml
+
+        with tempfile.TemporaryDirectory() as d:
+            csv_in = os.path.join(d, "class.csv")
+            with open(csv_in, "w", encoding="utf-8") as f:
+                f.write("video_sec,text\n2.0,没听懂能再讲一遍吗\n8.0,原来如此懂了\n12.0,签到\n")
+
+            # 1. Switch built-in template to classroom_feedback
+            png, csv_path, summary, preview = app.analyze_danmaku(
+                source_mode="上传文件",
+                xml_file=csv_in,
+                bin_sec=5,
+                taxonomy_name="课堂互动反馈（classroom_feedback）",
+                out_dir=os.path.join(d, "cls"),
+            )
+            self.assertTrue(os.path.isfile(png))
+            self.assertIn("Confused", summary)
+            self.assertIn("Insight", summary)
+            self.assertEqual([r[2] for r in preview], ["Confused", "Insight", "Neutral"])
+
+            # 2. Export YAML for built-in template
+            yaml_path = app.export_taxonomy_yaml(
+                taxonomy_choice="课堂互动反馈（classroom_feedback）",
+                out_dir=os.path.join(d, "export_cls"),
+            )
+            self.assertTrue(os.path.isfile(yaml_path))
+            reloaded = parse_taxonomy_yaml(open(yaml_path, encoding="utf-8").read())
+            self.assertEqual(reloaded.name, "classroom_feedback")
+
+            # 3. Custom table taxonomy without hand-writing YAML
+            custom_rows = [
+                ["赞同", "表示同意或支持", "同意, 支持, 说得对", "#7c3aed"],
+                ["反对", "表示不同意或质疑", "反对, 不对, 错", "#d97706"],
+                ["中立", "其他", "", "#a1a1aa"],
+            ]
+            csv_stance = os.path.join(d, "stance.csv")
+            with open(csv_stance, "w", encoding="utf-8") as f:
+                f.write("video_sec,text\n1.0,完全同意这个观点\n6.0,我反对这个说法\n11.0,路过看看\n")
+            png2, csv_path2, summary2, preview2 = app.analyze_danmaku(
+                source_mode="上传文件",
+                xml_file=csv_stance,
+                bin_sec=5,
+                taxonomy_name="自定义分类（使用下方表格）",
+                custom_taxonomy_rows=custom_rows,
+                out_dir=os.path.join(d, "custom"),
+            )
+            self.assertTrue(os.path.isfile(png2))
+            self.assertEqual([r[2] for r in preview2], ["赞同", "反对", "中立"])
+            self.assertIn("赞同", summary2)
+
+            yaml_custom = app.export_taxonomy_yaml(
+                taxonomy_choice="自定义分类（使用下方表格）",
+                custom_rows=custom_rows,
+                out_dir=os.path.join(d, "export_custom"),
+            )
+            reloaded_custom = parse_taxonomy_yaml(open(yaml_custom, encoding="utf-8").read())
+            self.assertEqual(reloaded_custom.labels, ("赞同", "反对", "中立"))
+
 
 if __name__ == "__main__":
     unittest.main()

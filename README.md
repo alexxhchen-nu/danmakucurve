@@ -66,12 +66,13 @@ Without a GPU it falls back to the word list. If fetching fails, you can upload 
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-.venv/bin/python run.py --xml data/sample_BV1614y197xJ.xml
+.venv/bin/python run.py --xml data/sample_BV1614y197xJ.xml --bin auto
+.venv/bin/python run.py --input data/sample_BV1JjZsYHEHE.xml --bin auto --relative-progress
 .venv/bin/python run.py --url https://www.bilibili.com/video/BV1JjZsYHEHE --bin 5
-.venv/bin/python run.py --batch data/sample_BV1JjZsYHEHE.xml data/sample_BV1614y197xJ.xml --proportion --show-neutral
+.venv/bin/python run.py --batch data/sample_BV1JjZsYHEHE.xml data/sample_BV1614y197xJ.xml --proportion --show-neutral --resume
 ```
 
-This writes `output/curve.png` and `output/labels.csv` (one row per comment). Options: `--bin` seconds per bin, `--title` chart title, `--llm` score with local Qwen and export 5-class softmax probabilities, `--proportion` plot per-bin proportions instead of raw counts, `--show-neutral` show the Neutral baseline curve, `--include-meta` retain bucketed send timestamps (`--meta-bucket-sec`, default 3600) and double-salted anonymized sender IDs (`--meta-salt`).
+This writes `output/curve.png`, `output/labels.csv` (UTF-8 with BOM for Excel), and `output/run_manifest.json` (reproducible run metadata). Key options: `--input` platform-agnostic XML/CSV/JSONL (with optional `--time-col` / `--text-col`), `--taxonomy` built-in template (`zh_danmaku_5`, `en_stream_emotions`, `classroom_feedback`) or custom YAML path, `--bin` seconds per bin or `auto` (duration-adaptive), `--relative-progress` 0%–100% progress axis, `--llm` local Qwen soft-probability scoring, `--proportion` per-bin proportions, `--show-neutral` default/neutral baseline, `--include-meta` bucketed timestamps and double-salted anonymized sender IDs, `--cache-db` / `--no-cache` SQLite cache, and `--resume` batch checkpoint resume.
 
 `run.py` uses the word list by default (no GPU needed). To label with Qwen locally (or pass `--llm` to `run.py`):
 
@@ -164,12 +165,13 @@ Please use it only on non-political videos (entertainment, daily life, animals, 
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-.venv/bin/python run.py --xml data/sample_BV1614y197xJ.xml
+.venv/bin/python run.py --xml data/sample_BV1614y197xJ.xml --bin auto
+.venv/bin/python run.py --input data/sample_BV1JjZsYHEHE.xml --bin auto --relative-progress
 .venv/bin/python run.py --url https://www.bilibili.com/video/BV1JjZsYHEHE --bin 5
-.venv/bin/python run.py --batch data/sample_BV1JjZsYHEHE.xml data/sample_BV1614y197xJ.xml --proportion --show-neutral
+.venv/bin/python run.py --batch data/sample_BV1JjZsYHEHE.xml data/sample_BV1614y197xJ.xml --proportion --show-neutral --resume
 ```
 
-输出 `output/curve.png`（曲线）和 `output/labels.csv`（每条弹幕 + 情绪）。可选参数：`--bin` 每段秒数，`--title` 图标题，`--llm` 使用本地 Qwen 标注并导出 5 类 softmax 概率，`--proportion` 纵轴改用情绪占比，`--show-neutral` 显示无感基线，`--include-meta` 导出分桶发送时间（`--meta-bucket-sec`，默认 3600）与双盐脱敏发送者 ID（`--meta-salt`）。
+输出 `output/curve.png`（曲线）、`output/labels.csv`（带 UTF-8 BOM，Excel 双击不乱码）和 `output/run_manifest.json`（期刊级可复现清单），并在终端打印白话峰值摘要。常用参数：`--input` 导入平台无关 XML/CSV/JSONL（可配 `--time-col`/`--text-col`），`--taxonomy` 切换内置模板（`zh_danmaku_5` / `en_stream_emotions` / `classroom_feedback`）或自定义 YAML，`--bin auto` 按视频时长自适应分段，`--relative-progress` 切换 0%–100% 相对进度横轴，`--llm` 本地 Qwen 软概率标注，`--proportion` 情绪占比视图，`--show-neutral` 显示兜底基线，`--include-meta` 导出脱敏元数据，`--cache-db` / `--no-cache` 控制本地 SQLite 缓存，`--resume` 批量断点续跑。
 
 `run.py` 默认只用词表，不需要 GPU。本地想用 Qwen 标注：先 `pip install torch transformers`，再加 `--llm` 参数或使用上面英文部分的 Python 代码。
 
@@ -241,12 +243,16 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 | File 文件 | Purpose 用途 |
 |---|---|
 | `danmaku.py` | fetch, parse, and anonymize metadata · 抓弹幕 + 解析 XML + 匿名元数据 |
+| `importers.py` | platform-agnostic XML/CSV/JSONL corpus loader · 平台无关语料导入层 |
+| `taxonomy.py` & `taxonomies/` | external YAML taxonomy loader & built-in templates · 外部 YAML 标签体系与内置模板 |
 | `label.py` | rules, word list, and CSV writer · 规则、词表与 CSV 导出 |
-| `llm_label.py` | Qwen (with 5-class probs) or API labeling · Qwen（含 5 类概率）或 API 标注 |
-| `curve.py` | binning, proportions, and plotting · 分段计数/占比 + 画图 |
+| `llm_label.py` | Qwen (with soft probs & first-token check) or API labeling · Qwen 软概率或 API 标注 |
+| `curve.py` | adaptive binning, relative progress, sparsity, peak summary & plotting · 自适应分箱、相对进度、峰值摘要与画图 |
+| `cache.py` | SQLite WAL fetch & label cache · 本地 SQLite 抓取与文本软概率缓存 |
+| `manifest.py` | reproducible `run_manifest.json` writer · 可复现实验清单写出 |
 | `validate.py` | cross-genre sampling, IAA (kappa/alpha), and metrics · 抽样、信度与精确率/召回率 |
 | `run.py` | CLI · 命令行入口 |
-| `batch.py` | multi-video concurrent fetch & summary · 多视频并发批量处理与汇总 |
+| `batch.py` | multi-video concurrent fetch, cache, `--resume` & summary · 多视频并发批量处理、断点续跑与汇总 |
 | `app.py` | Gradio web UI · 轻量网页界面 |
 | `pyproject.toml` | package metadata & entry points · 打包配置与命令行入口 |
 | `DanmakuCurve.ipynb` | Colab notebook · Colab 笔记本 |

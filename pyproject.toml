@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "danmakucurve"
-version = "0.2.0"
+version = "1.0.0"
 description = "Turn Bilibili video danmaku into a time-aligned emotion curve with soft probabilities and CSS validation tooling."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -14,6 +14,7 @@ dependencies = [
     "requests",
     "jieba",
     "cnsenti",
+    "PyYAML>=6.0",
 ]
 
 [project.optional-dependencies]
@@ -37,11 +38,19 @@ danmakucurve-web = "app:main"
 [tool.setuptools]
 py-modules = [
     "danmaku",
+    "importers",
+    "taxonomy",
     "label",
     "llm_label",
     "curve",
+    "cache",
+    "manifest",
     "run",
     "batch",
     "validate",
     "app",
 ]
+packages = ["taxonomies"]
+
+[tool.setuptools.package-data]
+taxonomies = ["*.yaml"]

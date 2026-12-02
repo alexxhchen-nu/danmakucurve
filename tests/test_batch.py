@@ -109,6 +109,86 @@ class TestBatchMode(unittest.TestCase):
             ])
             self.assertEqual(len(report["results"]), 2)
             self.assertTrue(os.path.isfile(os.path.join(d, "batch_summary.csv")))
+            self.assertTrue(os.path.isfile(os.path.join(d, "run_manifest.json")))
+
+    def test_batch_resume_skips_completed_reruns_corrupted_and_warns_taxonomy_mismatch(self):
+        xml_a = '<?xml version="1.0" encoding="UTF-8"?><i><d p="1.0,1,25,16777215">哈哈哈</d></i>'
+        xml_b = '<?xml version="1.0" encoding="UTF-8"?><i><d p="2.0,1,25,16777215">泪目了</d></i>'
+        xml_c = '<?xml version="1.0" encoding="UTF-8"?><i><d p="3.0,1,25,16777215">卧槽绝了</d></i>'
+
+        fetch_calls = []
+        fail_c = {"flag": True}
+
+        def fake_fetch(target):
+            fetch_calls.append(target)
+            if target == "BV1aaaaaaaaaa":
+                return "A", xml_a
+            if target == "BV1bbbbbbbbbb":
+                return "B", xml_b
+            if target == "BV1cccccccccc":
+                if fail_c["flag"]:
+                    raise RuntimeError("transient network error")
+                return "C", xml_c
+            raise RuntimeError("unknown")
+
+        with tempfile.TemporaryDirectory() as d:
+            cache_db = os.path.join(d, "cache.sqlite")
+            # Round 1: A and B succeed, C fails
+            r1 = run_batch(
+                ["BV1aaaaaaaaaa", "BV1bbbbbbbbbb", "BV1cccccccccc"],
+                out_dir=d,
+                bin_sec=5,
+                fetcher=fake_fetch,
+                cache_db=cache_db,
+            )
+            self.assertEqual(len(r1["results"]), 2)
+            self.assertEqual(len(r1["errors"]), 1)
+            self.assertEqual(fetch_calls, ["BV1aaaaaaaaaa", "BV1bbbbbbbbbb", "BV1cccccccccc"])
+
+            # Round 2: C recovers, resume skips A and B without re-fetching them
+            fetch_calls.clear()
+            fail_c["flag"] = False
+            r2 = run_batch(
+                ["BV1aaaaaaaaaa", "BV1bbbbbbbbbb", "BV1cccccccccc"],
+                out_dir=d,
+                bin_sec=5,
+                fetcher=fake_fetch,
+                cache_db=cache_db,
+                resume=True,
+            )
+            self.assertEqual(r2["resumed_skipped"], 2)
+            self.assertEqual(fetch_calls, ["BV1cccccccccc"])
+            self.assertEqual(len(r2["results"]), 3)
+            self.assertEqual(r2["errors"], [])
+            with open(r2["summary_csv"], encoding="utf-8-sig") as f:
+                summary_rows = list(csv.DictReader(f))
+            self.assertEqual(len(summary_rows), 3)
+
+            # Round 3: Delete B's PNG to simulate corrupted/incomplete output -> only B reruns
+            os.remove(r2["results"][1]["png"])
+            fetch_calls.clear()
+            r3 = run_batch(
+                ["BV1aaaaaaaaaa", "BV1bbbbbbbbbb", "BV1cccccccccc"],
+                out_dir=d,
+                bin_sec=5,
+                fetcher=fake_fetch,
+                no_cache=True,
+                resume=True,
+            )
+            self.assertEqual(r3["resumed_skipped"], 2)
+            self.assertEqual(fetch_calls, ["BV1bbbbbbbbbb"])
+            self.assertTrue(os.path.isfile(r3["results"][1]["png"]))
+
+            # Round 4: Switching taxonomy on --resume emits taxonomy_hash mismatch warning
+            r4 = run_batch(
+                ["BV1aaaaaaaaaa"],
+                out_dir=d,
+                bin_sec=5,
+                taxonomy="classroom_feedback",
+                fetcher=fake_fetch,
+                resume=True,
+            )
+            self.assertTrue(any("taxonomy_hash" in w for w in r4["warnings"]))
 
 
 if __name__ == "__main__":

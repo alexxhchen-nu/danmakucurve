@@ -2,3 +2,5 @@ matplotlib
 requests
 jieba
 cnsenti
+PyYAML
+

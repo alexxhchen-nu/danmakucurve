@@ -46,9 +46,227 @@ def _validate_bin_sec(bin_sec):
         raise ValueError(f"bin_sec 必须是大于 0 的有限数值，当前为: {bin_sec!r}")
 
 
-def bin_counts(labeled, bin_sec=10, duration=None):
+def recommend_bin_sec(duration):
+    """按视频总时长（秒）自适应推荐分段秒数：<=180s->5s, <=900s->15s, <=2700s->30s, >2700s->60s。"""
+    if (
+        isinstance(duration, bool)
+        or not isinstance(duration, (int, float))
+        or not math.isfinite(duration)
+        or duration < 0
+    ):
+        raise ValueError(f"duration 必须是非负有限数值，当前为: {duration!r}")
+    if duration <= 180:
+        return 5
+    if duration <= 900:
+        return 15
+    if duration <= 2700:
+        return 30
+    return 60
+
+
+def resolve_bin_sec(labeled, bin_sec=10, duration=None):
+    """解析 bin_sec（支持正数或 'auto'），返回 (实际秒数, 是否自动分箱)。"""
+    if bin_sec is None or (isinstance(bin_sec, str) and bin_sec.strip().lower() == "auto"):
+        max_t = duration if duration is not None else (max((r[0] for r in labeled), default=0.0))
+        return recommend_bin_sec(max_t), True
+    if isinstance(bin_sec, str):
+        try:
+            fval = float(bin_sec.strip())
+            bin_sec = int(fval) if fval.is_integer() else fval
+        except ValueError as e:
+            raise ValueError(f"bin_sec 必须是正数或 'auto'，当前为: {bin_sec!r}") from e
+    _validate_bin_sec(bin_sec)
+    return bin_sec, False
+
+
+def _fmt_mmss(sec):
+    s = max(0, int(round(sec)))
+    m, r = divmod(s, 60)
+    return f"{m:02d}:{r:02d}"
+
+
+def bin_relative_progress(labeled, n_bins=20, taxonomy=None):
+    """将语料映射到 0%–100% 相对进度桶（默认 20 桶，每桶 5%），安全处理零时长语料。"""
+    if isinstance(n_bins, bool) or not isinstance(n_bins, int) or n_bins < 1:
+        raise ValueError(f"n_bins 必须是正整数，当前为: {n_bins!r}")
+    labels, _, _ = _resolve_taxonomy_meta(taxonomy)
+    for row in labeled:
+        t = row[0]
+        if isinstance(t, bool) or not isinstance(t, (int, float)) or not math.isfinite(t) or t < 0:
+            raise ValueError(f"弹幕视频时间戳必须是非负有限数值，当前为: {t!r}")
+    max_t = max((row[0] for row in labeled), default=0.0)
+    counts = {lab: [0] * n_bins for lab in labels}
+    for row in labeled:
+        t, lab = row[0], row[2]
+        if lab not in counts:
+            counts[lab] = [0] * n_bins
+        if max_t <= 0:
+            idx = 0
+        else:
+            idx = min(int((t / max_t) * n_bins), n_bins - 1)
+        counts[lab][idx] += 1
+    step = 100.0 / n_bins
+    return [i * step for i in range(n_bins)], counts
+
+
+def assess_sparsity(counts, labels=None):
+    """评估分箱样本稀疏度：平均每段 < 5 条或非空分段占比 < 50% 时返回告警。"""
+    active_labels = list(labels) if labels is not None else list(counts.keys())
+    n_bins = len(next(iter(counts.values()), []))
+    totals = [sum(counts.get(lab, [0] * n_bins)[i] for lab in active_labels) for i in range(n_bins)]
+    total_items = sum(totals)
+    non_empty = sum(1 for v in totals if v > 0)
+    mean_per_bin = (total_items / n_bins) if n_bins > 0 else 0.0
+    non_empty_ratio = (non_empty / n_bins) if n_bins > 0 else 0.0
+
+    warnings = []
+    if n_bins > 0 and mean_per_bin < 5.0:
+        warnings.append(
+            f"样本偏稀疏：平均每段仅 {mean_per_bin:.1f} 条（低于 5 条建议阈值），建议增大分箱秒数或启用自动分段，并谨慎解读占比波动。"
+        )
+    if n_bins > 0 and non_empty_ratio < 0.5:
+        warnings.append(
+            f"空段偏多：仅 {non_empty_ratio * 100:.1f}% 的分段包含数据（低于 50%），建议增大分箱秒数以平滑曲线。"
+        )
+    return {
+        "n_bins": n_bins,
+        "total_items": total_items,
+        "mean_per_bin": round(mean_per_bin, 3),
+        "non_empty_ratio": round(non_empty_ratio, 4),
+        "is_sparse": bool(warnings),
+        "warnings": warnings,
+    }
+
+
+def summarize_peaks(
+    labeled,
+    bin_sec=10,
+    taxonomy=None,
+    top_k=3,
+    max_quotes=3,
+    relative_progress=False,
+    n_bins=20,
+):
+    """生成结构化峰值信息与面向非技术研究者的白话 Markdown 摘要。"""
+    labels, default_label, _ = _resolve_taxonomy_meta(taxonomy)
+    non_default = [l for l in labels if l != default_label]
+    duration_sec = max((r[0] for r in labeled), default=0.0)
+    actual_bin_sec, is_auto = resolve_bin_sec(labeled, bin_sec=bin_sec, duration=duration_sec)
+
+    if relative_progress:
+        starts, counts = bin_relative_progress(labeled, n_bins=n_bins, taxonomy=taxonomy)
+        n = len(starts)
+        step = 100.0 / n_bins
+        buckets = [[] for _ in range(n)]
+        for row in labeled:
+            idx = 0 if duration_sec <= 0 else min(int((row[0] / duration_sec) * n_bins), n_bins - 1)
+            buckets[idx].append(row)
+    else:
+        starts, counts = bin_counts(labeled, bin_sec=actual_bin_sec, taxonomy=taxonomy)
+        n = len(starts)
+        buckets = [[] for _ in range(n)]
+        for row in labeled:
+            idx = min(int(row[0] // actual_bin_sec), n - 1)
+            buckets[idx].append(row)
+
+    sparsity = assess_sparsity(counts, labels=labels)
+    totals = [sum(counts[l][i] for l in labels) for i in range(n)]
+    non_default_totals = [sum(counts[l][i] for l in non_default) for i in range(n)]
+    use_non_default = any(v > 0 for v in non_default_totals)
+
+    candidates = [i for i in range(n) if totals[i] > 0]
+    candidates.sort(
+        key=lambda i: (non_default_totals[i] if use_non_default else totals[i], totals[i], -i),
+        reverse=True,
+    )
+
+    peaks = []
+    for idx in candidates[:top_k]:
+        if use_non_default and non_default_totals[idx] > 0:
+            dom = max(non_default, key=lambda l: counts[l][idx])
+        else:
+            dom = max(labels, key=lambda l: counts[l][idx])
+
+        # 选取最多 max_quotes 条代表性不重复原句（优先主导情绪）
+        seen_txt = set()
+        quotes = []
+        ordered_rows = sorted(
+            buckets[idx],
+            key=lambda r: (0 if r[2] == dom else (1 if r[2] != default_label else 2)),
+        )
+        for r in ordered_rows:
+            txt = r[1]
+            if txt not in seen_txt:
+                seen_txt.add(txt)
+                quotes.append(txt)
+            if len(quotes) >= max_quotes:
+                break
+
+        if relative_progress:
+            p_start = starts[idx]
+            p_end = min(100.0, p_start + (100.0 / n_bins))
+            time_label = f"{p_start:.0f}%–{p_end:.0f}%"
+            start_sec = duration_sec * (p_start / 100.0)
+        else:
+            start_sec = starts[idx]
+            time_label = f"{_fmt_mmss(start_sec)}–{_fmt_mmss(start_sec + actual_bin_sec)}"
+
+        peaks.append({
+            "bin_index": idx,
+            "time_label": time_label,
+            "start_sec": round(float(start_sec), 1),
+            "dominant_label": dom,
+            "dominant_count": counts[dom][idx],
+            "total_count": totals[idx],
+            "quotes": quotes,
+        })
+
+    # 拼装白话 Markdown 摘要
+    bin_desc = (
+        f"相对进度 0%–100%（共 {n_bins} 段，每段 {100.0 / n_bins:.0f}%）"
+        if relative_progress
+        else f"每 {actual_bin_sec} 秒一段" + ("（自动分段）" if is_auto else "")
+    )
+    md_lines = [
+        "#### 峰值解读摘要",
+        f"- 共分析 **{len(labeled)}** 条记录，覆盖时长 **{_fmt_mmss(duration_sec)}**（{duration_sec:.1f} 秒），分箱策略：{bin_desc}。",
+    ]
+    if peaks:
+        md_lines.append(f"- 前 {len(peaks)} 个情绪峰值区间：")
+        for rank, pk in enumerate(peaks, start=1):
+            quote_str = " / ".join(f"「{q}」" for q in pk["quotes"]) if pk["quotes"] else "无"
+            md_lines.append(
+                f"  {rank}. **{pk['time_label']}** — 主导分类 **{pk['dominant_label']}**（{pk['dominant_count']}/{pk['total_count']} 条），代表性原句：{quote_str}"
+            )
+    else:
+        md_lines.append("- 未检测到有效峰值区间。")
+
+    if sparsity["warnings"]:
+        for w in sparsity["warnings"]:
+            md_lines.append(f"- ⚠️ 稀疏度提醒：{w}")
+
+    return {
+        "total": len(labeled),
+        "duration_sec": round(float(duration_sec), 2),
+        "bin_sec": actual_bin_sec,
+        "auto_bin": is_auto,
+        "relative_progress": bool(relative_progress),
+        "sparsity": sparsity,
+        "peaks": peaks,
+        "markdown": "\n".join(md_lines),
+    }
+
+
+def _resolve_taxonomy_meta(taxonomy=None):
+    if taxonomy is None:
+        return list(LABELS), "无感", dict(COLORS)
+    return list(taxonomy.labels), taxonomy.default_label, dict(taxonomy.colors)
+
+
+def bin_counts(labeled, bin_sec=10, duration=None, taxonomy=None):
     """-> (起点秒数列表, {情绪: [每段条数]})"""
     _validate_bin_sec(bin_sec)
+    labels, _, _ = _resolve_taxonomy_meta(taxonomy)
     if duration is not None:
         if (
             isinstance(duration, bool)
@@ -63,41 +281,70 @@ def bin_counts(labeled, bin_sec=10, duration=None):
             raise ValueError(f"弹幕视频时间戳必须是非负有限数值，当前为: {t!r}")
     end = duration if duration else (max(row[0] for row in labeled) if labeled else 0)
     n = int(end // bin_sec) + 1
-    counts = {lab: [0] * n for lab in LABELS}
+    counts = {lab: [0] * n for lab in labels}
     for row in labeled:
         t, lab = row[0], row[2]
+        if lab not in counts:
+            counts[lab] = [0] * n
         i = min(int(t // bin_sec), n - 1)
         counts[lab][i] += 1
     return [i * bin_sec for i in range(n)], counts
 
 
-def bin_proportions(labeled, bin_sec=10, duration=None):
-    """-> (起点秒数列表, {情绪: [每段占比]})；分母为 5 类弹幕总数，空段返回 0.0。"""
-    starts, counts = bin_counts(labeled, bin_sec=bin_sec, duration=duration)
+def bin_proportions(labeled, bin_sec=10, duration=None, taxonomy=None):
+    """-> (起点秒数列表, {情绪: [每段占比]})；分母为各类总数，空段返回 0.0。"""
+    labels, _, _ = _resolve_taxonomy_meta(taxonomy)
+    starts, counts = bin_counts(labeled, bin_sec=bin_sec, duration=duration, taxonomy=taxonomy)
     n = len(starts)
-    totals = [sum(counts[lab][i] for lab in LABELS) for i in range(n)]
+    totals = [sum(counts[lab][i] for lab in labels) for i in range(n)]
     props = {
         lab: [counts[lab][i] / totals[i] if totals[i] > 0 else 0.0 for i in range(n)]
-        for lab in LABELS
+        for lab in labels
     }
     return starts, props
 
 
-def plot(labeled, out_png, title="", bin_sec=10, show_neutral=False, proportion=False):
-    _validate_bin_sec(bin_sec)
-    starts, counts = bin_counts(labeled, bin_sec=bin_sec)
-    total = [sum(counts[l][i] for l in LABELS) for i in range(len(starts))]
+def plot(
+    labeled,
+    out_png,
+    title="",
+    bin_sec=10,
+    show_neutral=False,
+    proportion=False,
+    taxonomy=None,
+    relative_progress=False,
+    n_bins=20,
+    auto_bin=False,
+):
+    labels, default_label, colors = _resolve_taxonomy_meta(taxonomy)
+    if relative_progress:
+        starts, counts = bin_relative_progress(labeled, n_bins=n_bins, taxonomy=taxonomy)
+        bar_width = (100.0 / n_bins) * 0.9
+        actual_bin_sec = None
+        is_auto = False
+    else:
+        actual_bin_sec, resolved_auto = resolve_bin_sec(
+            labeled, bin_sec=("auto" if auto_bin else bin_sec)
+        )
+        is_auto = bool(auto_bin or resolved_auto)
+        starts, counts = bin_counts(labeled, bin_sec=actual_bin_sec, taxonomy=taxonomy)
+        bar_width = actual_bin_sec * 0.9
+
+    total = [sum(counts[l][i] for l in labels) for i in range(len(starts))]
     _set_cjk_font()
     fig, ax = plt.subplots(figsize=(11, 4.5), dpi=150)
-    labs = [l for l in LABELS if show_neutral or l != "无感"]
+    labs = [l for l in labels if show_neutral or l != default_label]
     if proportion:
-        _, props = bin_proportions(labeled, bin_sec=bin_sec)
+        props = {
+            lab: [counts[lab][i] / total[i] if total[i] > 0 else 0.0 for i in range(len(starts))]
+            for lab in labels
+        }
         for lab in labs:
-            ax.plot(starts, props[lab], marker="o", ms=3, lw=2, color=COLORS[lab], label=lab)
+            ax.plot(starts, props[lab], marker="o", ms=3, lw=2, color=colors.get(lab, "#6b7280"), label=lab)
         ax.set_ylim(0, 1.05)
         ax.set_ylabel("情绪占比")
         ax2 = ax.twinx()
-        ax2.bar(starts, total, width=bin_sec * 0.9, align="edge", color=BAR,
+        ax2.bar(starts, total, width=bar_width, align="edge", color=BAR,
                 alpha=0.65, label="全部弹幕", zorder=0)
         ax2.set_ylabel("全部弹幕条数")
         ax.set_zorder(ax2.get_zorder() + 1)
@@ -106,16 +353,26 @@ def plot(labeled, out_png, title="", bin_sec=10, show_neutral=False, proportion=
         ax2.spines["top"].set_visible(False)
         h1, l1 = ax.get_legend_handles_labels()
         h2, l2 = ax2.get_legend_handles_labels()
-        ax.legend(h1 + h2, l1 + l2, ncol=6, loc="upper right", frameon=False, fontsize=9)
+        ax.legend(h1 + h2, l1 + l2, ncol=min(len(labs) + 1, 6), loc="upper right", frameon=False, fontsize=9)
     else:
         for lab in labs:
-            ax.plot(starts, counts[lab], marker="o", ms=3, lw=2, color=COLORS[lab], label=lab)
-        ax.bar(starts, total, width=bin_sec * 0.9, align="edge", color=BAR,
+            ax.plot(starts, counts[lab], marker="o", ms=3, lw=2, color=colors.get(lab, "#6b7280"), label=lab)
+        ax.bar(starts, total, width=bar_width, align="edge", color=BAR,
                label="全部弹幕", zorder=0)
         ax.set_ylabel("弹幕条数")
-        ax.legend(ncol=6, loc="upper right", frameon=False, fontsize=9)
+        ax.legend(ncol=min(len(labs) + 1, 6), loc="upper right", frameon=False, fontsize=9)
         ax.spines[["top", "right"]].set_visible(False)
-    ax.set_xlabel(f"视频时间（秒，每 {bin_sec} 秒一段）")
+
+    if relative_progress:
+        ax.set_xlim(0, 100)
+        ax.set_xticks([0, 20, 40, 60, 80, 100])
+        ax.set_xticklabels(["0%", "20%", "40%", "60%", "80%", "100%"])
+        ax.set_xlabel(f"视频相对进度（0%–100%，每 {100.0 / n_bins:.0f}% 一段）")
+    elif is_auto:
+        ax.set_xlabel(f"视频时间（秒，自动每 {actual_bin_sec} 秒一段）")
+    else:
+        ax.set_xlabel(f"视频时间（秒，每 {actual_bin_sec} 秒一段）")
+
     ax.set_title(title or "弹幕情绪曲线")
     fig.tight_layout()
     parent = os.path.dirname(os.path.abspath(out_png))
