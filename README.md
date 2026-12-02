@@ -8,6 +8,7 @@
 **💬 → 📈 Turn one Bilibili video's danmaku into a time-aligned emotion curve.**<br>
 **💬 → 📈 把一个 B 站视频的弹幕标成 5 种情绪，按视频时间画成情绪曲线。**
 
+![pypi](https://img.shields.io/pypi/v/danmakucurve?color=7c3aed&style=flat-square)
 ![license](https://img.shields.io/badge/license-MIT-7c3aed?style=flat-square)
 ![python](https://img.shields.io/badge/python-3-7c3aed?style=flat-square&logo=python&logoColor=white)
 ![colab](https://img.shields.io/badge/Colab-T4%20GPU-7c3aed?style=flat-square&logo=googlecolab&logoColor=white)
@@ -53,6 +54,20 @@ flowchart LR
 ## 🌍 English
 
 ### 🚀 Quick start
+
+**⚡ One-line launch via `uv` / PyPI (no clone needed)**
+
+```bash
+# Launch the local web UI directly (zero setup)
+uvx --from "danmakucurve[web]" danmakucurve-web
+
+# Run CLI directly without installing
+uvx danmakucurve --help
+
+# Or install permanently in an isolated tool environment (or with pip)
+uv tool install "danmakucurve[web]"
+# pip install danmakucurve
+```
 
 **☁️ Colab (recommended, nothing to install)**
 
@@ -152,6 +167,20 @@ Please use it only on non-political videos (entertainment, daily life, animals, 
 ## 🌏 简体中文
 
 ### 🚀 快速开始
+
+**⚡ 通过 `uv` / PyPI 一行启动（不用克隆仓库）**
+
+```bash
+# 零配置直接启动本地网页界面
+uvx --from "danmakucurve[web]" danmakucurve-web
+
+# 零安装直接运行命令行
+uvx danmakucurve --help
+
+# 或装进独立隔离环境随处调用（也支持 pip）
+uv tool install "danmakucurve[web]"
+# pip install danmakucurve
+```
 
 **☁️ Colab（推荐，不用装东西）**
 
