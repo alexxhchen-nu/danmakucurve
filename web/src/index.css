@@ -1,0 +1,269 @@
+@import "tailwindcss";
+
+:root {
+  --font-cal: "Cal Sans", "Noto Sans SC", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-body: "Inter", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+
+  /* oil-motion-effect physics spring tokens */
+  --spring-snap: linear(0, 0.0543, 0.1756, 0.3201, 0.4626, 0.59, 0.697, 0.7828, 0.8491, 0.8987, 0.9346, 0.9598, 0.977, 0.9883, 1);
+  --spring-snap-duration: 229ms;
+  --spring-glide: linear(0, 0.0246, 0.0841, 0.1626, 0.2493, 0.3371, 0.4216, 0.5002, 0.5716, 0.6352, 0.6912, 0.7399, 0.7819, 0.8178, 0.8483, 0.8741, 0.8958, 0.9139, 0.9291, 0.9417, 0.9521, 0.9608, 0.9679, 0.9738, 0.9786, 0.9826, 0.9858, 0.9885, 0.9906, 0.9924, 0.9939, 1);
+  --spring-glide-duration: 497ms;
+  --spring-flow: linear(0, 0.0177, 0.0621, 0.123, 0.1927, 0.2662, 0.3397, 0.4107, 0.4778, 0.54, 0.5969, 0.6483, 0.6943, 0.7353, 0.7714, 0.8032, 0.831, 0.8552, 0.8762, 0.8943, 0.91, 0.9234, 0.935, 0.9448, 0.9533, 0.9605, 0.9666, 0.9718, 0.9762, 0.9799, 0.9831, 0.9858, 0.9881, 0.99, 0.9916, 0.9929, 0.9941, 1);
+  --spring-flow-duration: 592ms;
+  --spring-pop: linear(0, 0.0424, 0.1461, 0.2814, 0.4268, 0.5671, 0.6931, 0.7997, 0.8852, 0.9501, 0.9965, 1.027, 1.0449, 1.0529, 1.054, 1.0504, 1.0441, 1.0365, 1.0286, 1.0212, 1.0147, 1.0092, 1);
+  --spring-pop-duration: 351ms;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-exit: cubic-bezier(0.55, 0, 1, 0.45);
+
+  /* Light Mode — Warm Alabaster, Deep Espresso & Coral-Terracotta */
+  --bg-canvas: #f6f2f0;
+  --bg-surface: #ffffff;
+  --bg-subtle: #efe9e6;
+  --border-hairline: #e5dbd6;
+  --border-strong: #d3c2ba;
+  --text-primary: #1a1615;
+  --text-secondary: #574c48;
+  --text-muted: #82736d;
+  --accent-primary: #d96045;
+  --accent-hover: #bf4d34;
+  --accent-soft: rgba(217, 96, 69, 0.11);
+  --hero-bg: #d96045;
+  --hero-ink: #ffffff;
+  --hero-muted: rgba(255, 255, 255, 0.84);
+}
+
+.dark {
+  /* Dark Mode — Deep Espresso Charcoal & Luminous Coral */
+  --bg-canvas: #151211;
+  --bg-surface: #1e1917;
+  --bg-subtle: #28211e;
+  --border-hairline: #352b27;
+  --border-strong: #4a3b35;
+  --text-primary: #f6f2f0;
+  --text-secondary: #b8a9a3;
+  --text-muted: #8a7a74;
+  --accent-primary: #e46e53;
+  --accent-hover: #d96045;
+  --accent-soft: rgba(228, 110, 83, 0.16);
+  --hero-bg: #b94a32;
+  --hero-ink: #ffffff;
+  --hero-muted: rgba(255, 255, 255, 0.84);
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  transition: background-color 220ms var(--ease-out), color 220ms var(--ease-out);
+}
+
+.font-display {
+  font-family: var(--font-cal);
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.font-mono-num {
+  font-family: var(--font-body);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+::selection {
+  background: rgba(217, 96, 69, 0.22);
+  color: inherit;
+}
+
+input,
+textarea,
+select {
+  caret-color: var(--accent-primary);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+/* Tactile press feedback (oil-motion-effect: active scale ~0.97, explicit props only) */
+.pressable {
+  transition:
+    transform 110ms var(--ease-out),
+    background-color 160ms var(--ease-out),
+    border-color 160ms var(--ease-out),
+    color 160ms var(--ease-out),
+    box-shadow 180ms var(--ease-out);
+}
+
+.pressable:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Subtle 2px hover lift for interactive cards (never >4px, never >1.03 scale) */
+.card-lift {
+  transition:
+    transform var(--spring-snap-duration) var(--spring-snap),
+    background-color 180ms var(--ease-out),
+    border-color 180ms var(--ease-out),
+    box-shadow 180ms var(--ease-out);
+}
+
+.card-lift:hover {
+  transform: translateY(-2px);
+}
+
+.card-lift:active {
+  transform: translateY(0) scale(0.985);
+}
+
+/* Single-shot hero & stage entrance (< 650ms total) */
+@keyframes stage-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-stage-enter {
+  animation: stage-enter 440ms var(--ease-out) both;
+}
+
+.animate-stage-delay-1 {
+  animation: stage-enter 440ms var(--ease-out) 60ms both;
+}
+
+.animate-stage-delay-2 {
+  animation: stage-enter 440ms var(--ease-out) 120ms both;
+}
+
+/* Small badge / locked-bin chip pop */
+@keyframes chip-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-chip-pop {
+  animation: chip-pop var(--spring-pop-duration) var(--spring-pop) both;
+}
+
+/* Modal enter (from 0.96, glide) & faster exit (~65% duration, ease-exit) */
+.modal-backdrop {
+  opacity: 0;
+  transition: opacity 220ms var(--ease-out);
+}
+
+.modal-backdrop[data-state="open"] {
+  opacity: 1;
+}
+
+.modal-backdrop[data-state="closing"] {
+  opacity: 0;
+  transition: opacity 150ms var(--ease-exit);
+}
+
+.modal-panel {
+  opacity: 0;
+  transform: scale(0.96) translateY(8px);
+  transform-origin: center top;
+  transition:
+    transform var(--spring-glide-duration) var(--spring-glide),
+    opacity 220ms var(--ease-out);
+}
+
+.modal-panel[data-state="open"] {
+  opacity: 1;
+  transform: scale(1) translateY(0);
+}
+
+.modal-panel[data-state="closing"] {
+  opacity: 0;
+  transform: scale(0.97) translateY(4px);
+  transition:
+    transform 160ms var(--ease-exit),
+    opacity 150ms var(--ease-exit);
+}
+
+/* Sun <-> Moon theme icon micro-delight */
+.theme-icon-wrap {
+  display: inline-flex;
+  transition: transform var(--spring-pop-duration) var(--spring-pop);
+}
+
+.theme-icon-wrap[data-dark="true"] {
+  transform: rotate(-28deg);
+}
+
+.theme-icon-wrap[data-dark="false"] {
+  transform: rotate(0deg);
+}
+
+/* Stacked emotion share segments interpolate cleanly */
+.share-segment {
+  transition: width var(--spring-glide-duration) var(--spring-glide);
+}
+
+/* Subtle custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+
+/* Accessibility: respect prefers-reduced-motion (flatten transforms/springs, keep gentle opacity) */
+@media (prefers-reduced-motion: reduce) {
+  .pressable,
+  .card-lift,
+  .modal-panel,
+  .theme-icon-wrap,
+  .share-segment {
+    transition-duration: 0.01ms !important;
+    transform: none !important;
+  }
+
+  .animate-stage-enter,
+  .animate-stage-delay-1,
+  .animate-stage-delay-2,
+  .animate-chip-pop {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}

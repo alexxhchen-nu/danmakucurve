@@ -20,6 +20,6 @@ jobs:
       - name: Install core & dev dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt pytest
+          pip install -r requirements.txt pytest fastapi uvicorn python-multipart httpx
       - name: Run offline pytest suite
         run: python -m pytest tests -v

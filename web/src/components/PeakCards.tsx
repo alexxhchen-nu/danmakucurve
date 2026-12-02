@@ -1,0 +1,97 @@
+import { AlertTriangle, Flame, MessageSquareQuote } from "lucide-react";
+import type { AnalyzeResponse, Lang } from "../types";
+import { getCopy, localizeLabel } from "../i18n";
+
+interface PeakCardsProps {
+  result: AnalyzeResponse;
+  lang: Lang;
+  selectedBin: number | null;
+  onSelectBin: (binIndex: number) => void;
+}
+
+export function PeakCards({ result, lang, selectedBin, onSelectBin }: PeakCardsProps) {
+  const t = getCopy(lang);
+  const colors = result.meta.taxonomy.colors;
+
+  return (
+    <section className="space-y-3">
+      {result.sparsity.is_sparse && result.sparsity.warnings.length > 0 && (
+        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 flex items-start gap-3">
+          <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+          <div className="text-xs leading-relaxed text-amber-900 dark:text-amber-200">
+            <div className="font-semibold mb-0.5">{t.sparsityTitle}</div>
+            {result.sparsity.warnings.map((w, i) => (
+              <p key={i}>{w}</p>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="flex items-baseline justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Flame className="w-4 h-4 text-[var(--accent-primary)]" />
+          <h3 className="text-sm font-semibold text-[var(--text-primary)]">{t.peaksTitle}</h3>
+        </div>
+        <span className="text-xs text-[var(--text-muted)]">{t.peaksSubtitle}</span>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        {result.peaks.map((peak, idx) => {
+          const isSelected = selectedBin === peak.bin_index;
+          const badgeColor = colors[peak.dominant_label] || "#7c3aed";
+          const pct =
+            peak.total_count > 0 ? Math.round((peak.dominant_count / peak.total_count) * 100) : 0;
+
+          return (
+            <button
+              key={`${peak.bin_index}-${idx}`}
+              type="button"
+              onClick={() => onSelectBin(peak.bin_index)}
+              className={`card-lift text-left rounded-xl border p-4 cursor-pointer ${
+                isSelected
+                  ? "border-[var(--accent-primary)] bg-[var(--accent-soft)] ring-1 ring-[var(--accent-primary)]"
+                  : "border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)]"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <span className="font-mono-num text-xs font-semibold px-2 py-0.5 rounded-md bg-[var(--bg-subtle)] text-[var(--text-primary)]">
+                  #{idx + 1} · {peak.time_label}
+                </span>
+                <span
+                  className="text-xs font-medium px-2 py-0.5 rounded-full text-white"
+                  style={{ backgroundColor: badgeColor }}
+                >
+                  {localizeLabel(peak.dominant_label, lang)}
+                </span>
+              </div>
+
+              <p className="text-xs text-[var(--text-secondary)] leading-relaxed mb-3">
+                {t.takeawayPrefix(
+                  peak.time_label,
+                  localizeLabel(peak.dominant_label, lang),
+                  peak.dominant_count,
+                  peak.total_count
+                )}{" "}
+                <span className="font-mono-num text-[var(--text-muted)]">({pct}%)</span>
+              </p>
+
+              {peak.quotes.length > 0 && (
+                <div className="space-y-1.5 pt-2.5 border-t border-[var(--border-hairline)]">
+                  {peak.quotes.slice(0, 2).map((q, qi) => (
+                    <div
+                      key={qi}
+                      className="flex items-start gap-1.5 text-xs text-[var(--text-primary)]"
+                    >
+                      <MessageSquareQuote className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0 mt-0.5" />
+                      <span className="line-clamp-1">{q}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}

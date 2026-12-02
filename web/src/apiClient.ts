@@ -1,0 +1,69 @@
+import type { AnalyzeResponse, HealthResponse, PresetsResponse } from "./types";
+
+const STORAGE_KEY = "danmakucurve_api_base";
+
+export function getStoredApiBase(): string {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved !== null) return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return (import.meta.env.VITE_API_BASE as string | undefined) || "";
+}
+
+export function setStoredApiBase(url: string): void {
+  const cleaned = url.trim().replace(/\/+$/, "");
+  try {
+    localStorage.setItem(STORAGE_KEY, cleaned);
+  } catch {
+    // ignore
+  }
+}
+
+function buildUrl(base: string, path: string): string {
+  const cleanBase = base.trim().replace(/\/+$/, "");
+  return cleanBase ? `${cleanBase}${path}` : path;
+}
+
+export async function fetchHealth(base: string): Promise<{ data: HealthResponse; latencyMs: number }> {
+  const t0 = performance.now();
+  const res = await fetch(buildUrl(base, "/api/health"), {
+    method: "GET",
+    headers: { Accept: "application/json" },
+  });
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}`);
+  }
+  const data = (await res.json()) as HealthResponse;
+  return { data, latencyMs: Math.round(performance.now() - t0) };
+}
+
+export async function fetchPresets(base: string): Promise<PresetsResponse> {
+  const res = await fetch(buildUrl(base, "/api/presets"), {
+    method: "GET",
+    headers: { Accept: "application/json" },
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to load presets (HTTP ${res.status})`);
+  }
+  return (await res.json()) as PresetsResponse;
+}
+
+export async function runAnalyze(base: string, formData: FormData): Promise<AnalyzeResponse> {
+  const res = await fetch(buildUrl(base, "/api/analyze"), {
+    method: "POST",
+    body: formData,
+  });
+  if (!res.ok) {
+    let detail = `HTTP ${res.status}`;
+    try {
+      const errJson = await res.json();
+      if (errJson?.detail) detail = String(errJson.detail);
+    } catch {
+      // ignore json parse failure
+    }
+    throw new Error(detail);
+  }
+  return (await res.json()) as AnalyzeResponse;
+}

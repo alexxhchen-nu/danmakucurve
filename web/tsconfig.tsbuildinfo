@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/apiclient.ts","./src/i18n.ts","./src/main.tsx","./src/types.ts","./src/vite-env.d.ts","./src/components/backendmodal.tsx","./src/components/commentinspector.tsx","./src/components/emotionchart.tsx","./src/components/peakcards.tsx","./src/hooks/useanimatednumber.ts","./src/utils/export.ts"],"version":"5.9.3"}

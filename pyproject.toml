@@ -53,6 +53,11 @@ Issues = "https://github.com/alexxhchen-nu/danmakucurve/issues"
 web = [
     "gradio>=4.0",
 ]
+api = [
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.29",
+    "python-multipart>=0.0.9",
+]
 llm = [
     "torch",
     "transformers",
@@ -69,6 +74,7 @@ dev = [
 danmakucurve = "run:main"
 danmakucurve-validate = "validate:main"
 danmakucurve-web = "app:main"
+danmakucurve-api = "api:main"
 danmakucurve-distill = "distill:main"
 
 [tool.setuptools]
@@ -89,6 +95,7 @@ py-modules = [
     "batch",
     "validate",
     "app",
+    "api",
 ]
 packages = ["taxonomies", "data"]
 

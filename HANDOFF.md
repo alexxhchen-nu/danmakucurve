@@ -1,13 +1,14 @@
 # HANDOFF.md — Live Session Handoff
 
-- **Last Updated**: `2026-12-02T14:05:00-06:00`
-- **Branch / Sync**: `main` synced with `origin/main` (baseline commit `2043cca`, plus this discipline-docs commit)
+- **Last Updated**: `2026-12-02T17:23:00-06:00`
+- **Branch / Sync**: `main` synced with `origin/main` (decoupled FastAPI + React/Vite/ECharts Studio Web UI shipped)
 - **Latest Live Release**: `v1.1.2` (tag `v1.1.2` @ `2a2d704`)
   - PyPI: https://pypi.org/project/danmakucurve/1.1.2/
   - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.1.2
   - User Tutorial: `docs/tutorial.md` (bilingual, verified with `oil-tone` lint)
 - **Verification Baseline**:
-  - Offline tests: **127 / 127 passed** (`.venv\Scripts\python.exe -m pytest tests -v`)
+  - Offline tests: **133 / 133 passed** (`.venv\Scripts\python.exe -m pytest tests -v`)
+  - Frontend build: `web/` (`tsc -b && vite build`) passing cleanly; `oil-motion-effect` desktop audit `✗ = 0`; `impeccable detect` 0 errors
   - OpenSpec: **12 / 12 main specs passed** (`openspec validate --all --strict`)
   - GitHub Actions CI: Python 3.10, 3.11, 3.12 passing; PyPI OIDC Trusted Publisher (`pypi` environment) verified live across `v1.1.0`, `v1.1.1`, `v1.1.2`
 
@@ -18,14 +19,13 @@
 - **v1.1.0 (`ede5f68` / `cb7f0f2`)**: Local-first framework (`run.analyze_corpus`, `launch_web.bat`, `launch_web.command`), cross-platform adapters (YouTube/Twitch/Niconico), zero-labor distilled CPU sample model + traffic-light scorecard (`distill.py`), personal Colab Gradio launcher, PyPI OIDC publishing.
 - **v1.1.1 (`29e2480`)**: Full-repo 18-finding audit fixed in parallel via Swarm (+29 regression tests), cross-OS LF normalization in `make_notebook.py`.
 - **v1.1.2 (`2a2d704`)**: Bundled `data/*.xml` into PyPI wheel (fixed `uvx` Web UI sample-not-found error), added bilingual (`简体中文` / `English`) and Simple vs Developer/Researcher modes to `app.py`, added `docs/tutorial.md` and two-track `README.md`.
+- **Decoupled Modern Web UI (`api.py` + `web/`)**: Added CORS-enabled FastAPI backend (`api.py`, `danmakucurve-api`, `tests/test_api.py`) and independent React 19 + TypeScript + Vite + Tailwind v4 + ECharts Studio frontend (`web/`). Styled with Cal Sans + Inter/Noto Sans SC, warm alabaster/coral/espresso light & dark themes, physics spring motion (`oil-motion-effect` audit `✗ = 0`), full bilingual label sync (`localizeLabel`), interactive ECharts curve + peak cards + comment explorer, and client-side UTF-8 BOM CSV / PNG / Manifest export.
 
 ## 2. Next Up (Active Backlog)
 
-Tracked in `docs/scaling-roadmap.md` Section 5:
-
-1. **Frontend Web UI Visual Design & Theme System**: Replace default Gradio styling with a cohesive palette, typography, card hierarchy, and light/dark polish (consider `frontend-design` / `ui-ux-pro-max` skills).
-2. **Result Interpretation UX**: Add guided chart reading, interactive peak explanations, and plain-language "what this means" takeaways for non-technical users.
-3. **End-to-End Interaction Flow & User Journey**: Refine first-launch onboarding, empty/loading/error states, one-click sample walkthrough, progressive disclosure between Simple and Developer modes, and bilingual polish.
+1. **Collapsible Data Source Panel**: Explore & implement a collapsible left control rail so the analytical exploration stage gets full width after analysis runs (with `ResizeObserver` on ECharts).
+2. **Frontend Static Deployment & Colab Tunnel Guide**: Add Cloudflare Pages / Vercel deployment config and a 1-click Colab FastAPI backend launcher.
+3. **ECharts Lazy Chunking**: Split ECharts into an async chunk so cold first-load frames stay under 50ms.
 
 ## 3. Known Environment & Operational Quirks
 

@@ -1,0 +1,127 @@
+export type Lang = "zh" | "en";
+export type UiMode = "simple" | "researcher";
+export type SourceType = "sample" | "bilibili" | "upload";
+export type BackendType = "rule" | "hf" | "vllm";
+
+export interface HealthResponse {
+  status: string;
+  version: string;
+  backends: BackendType[];
+  gpu_available: boolean;
+}
+
+export interface SamplePreset {
+  id: string;
+  bvid: string;
+  title_zh: string;
+  title_en: string;
+  category_zh: string;
+  category_en: string;
+}
+
+export interface TaxonomyPreset {
+  id: string;
+  name: string;
+  description: string;
+  labels: string[];
+  default_label: string;
+  colors: Record<string, string>;
+  descriptions: Record<string, string>;
+  examples: Record<string, string[]>;
+}
+
+export interface PresetsResponse {
+  samples: SamplePreset[];
+  taxonomies: TaxonomyPreset[];
+  models: string[];
+}
+
+export interface CustomTaxonomyRow {
+  label: string;
+  description: string;
+  examples: string;
+  color: string;
+}
+
+export interface BinSampleComment {
+  time_str: string;
+  text: string;
+  label: string;
+}
+
+export interface PeakItem {
+  bin_index: number;
+  time_label: string;
+  start_sec: number;
+  dominant_label: string;
+  dominant_count: number;
+  total_count: number;
+  quotes: string[];
+}
+
+export interface SparsityInfo {
+  n_bins: number;
+  total_items: number;
+  mean_per_bin: number;
+  non_empty_ratio: number;
+  is_sparse: boolean;
+  warnings: string[];
+}
+
+export interface DistributionItem {
+  label: string;
+  count: number;
+  ratio: number;
+  color: string;
+  is_default: boolean;
+}
+
+export interface CommentItem {
+  index: number;
+  sec: number;
+  time_str: string;
+  text: string;
+  label: string;
+  bin_index: number;
+  probs?: Record<string, number>;
+}
+
+export interface AnalyzeResponse {
+  meta: {
+    title: string;
+    source_type: SourceType;
+    source_ref: string;
+    source_format: string;
+    total: number;
+    duration_sec: number;
+    duration_str: string;
+    bin_sec: number;
+    auto_bin: boolean;
+    relative_progress: boolean;
+    backend: BackendType;
+    model_name: string | null;
+    elapsed_sec: number;
+    taxonomy: {
+      id: string;
+      name: string;
+      labels: string[];
+      default_label: string;
+      colors: Record<string, string>;
+    };
+  };
+  timeline: {
+    n_bins: number;
+    starts: number[];
+    axis_labels: string[];
+    totals: number[];
+    counts: Record<string, number[]>;
+    proportions: Record<string, number[]>;
+    bin_samples: BinSampleComment[][];
+  };
+  peaks: PeakItem[];
+  summary_markdown: string;
+  sparsity: SparsityInfo;
+  distribution: DistributionItem[];
+  comments: CommentItem[];
+  manifest: Record<string, unknown>;
+}

@@ -1,0 +1,123 @@
+"""Tests for the decoupled FastAPI backend (api.py)."""
+import json
+import pytest
+
+fastapi = pytest.importorskip("fastapi")
+from fastapi.testclient import TestClient
+
+from api import app
+
+client = TestClient(app)
+
+
+def test_health_endpoint():
+    resp = client.get("/api/health")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["status"] == "ok"
+    assert "version" in data
+    assert "rule" in data["backends"]
+
+
+def test_presets_endpoint():
+    resp = client.get("/api/presets")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert len(data["samples"]) >= 3
+    assert any(t["id"] == "zh_danmaku_5" for t in data["taxonomies"])
+    assert len(data["models"]) >= 1
+
+
+def test_analyze_builtin_sample():
+    resp = client.post(
+        "/api/analyze",
+        data={
+            "source_type": "sample",
+            "sample_id": "sample_cat_house",
+            "taxonomy_id": "zh_danmaku_5",
+            "bin_sec": "auto",
+            "backend": "rule",
+        },
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["meta"]["total"] > 0
+    assert data["meta"]["auto_bin"] is True
+    assert len(data["timeline"]["axis_labels"]) == data["timeline"]["n_bins"]
+    assert len(data["timeline"]["bin_samples"]) == data["timeline"]["n_bins"]
+    assert len(data["peaks"]) >= 1
+    assert len(data["comments"]) == data["meta"]["total"]
+    assert data["manifest"]["mode"] == "single"
+
+
+def test_analyze_csv_upload_and_relative_progress():
+    csv_content = (
+        "video_sec,text\n"
+        "2.0,哈哈哈哈太好笑了\n"
+        "5.0,哇塞惊呆了\n"
+        "12.0,好感动看哭了\n"
+        "20.0,哈哈哈笑死我了\n"
+    ).encode("utf-8")
+    resp = client.post(
+        "/api/analyze",
+        data={
+            "source_type": "upload",
+            "taxonomy_id": "zh_danmaku_5",
+            "relative_progress": "true",
+            "backend": "rule",
+        },
+        files={"file": ("demo.csv", csv_content, "text/csv")},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["meta"]["total"] == 4
+    assert data["meta"]["relative_progress"] is True
+    assert data["timeline"]["n_bins"] == 20
+
+
+def test_analyze_custom_taxonomy():
+    rows = [
+        {"label": "赞美", "description": "表扬与夸赞", "examples": "太棒了,厉害", "keywords": "棒,厉害,牛"},
+        {"label": "提问", "description": "观众发问", "examples": "怎么做,求教程", "keywords": "怎么,为什么,求"},
+        {"label": "其他", "description": "默认分类", "examples": "打卡", "keywords": ""},
+    ]
+    csv_content = "video_sec,text\n1,太棒了真厉害\n4,请问怎么做的\n9,打卡路过\n".encode("utf-8")
+    resp = client.post(
+        "/api/analyze",
+        data={
+            "source_type": "upload",
+            "taxonomy_id": "__custom__",
+            "custom_taxonomy_json": json.dumps(rows, ensure_ascii=False),
+            "bin_sec": "5",
+        },
+        files={"file": ("custom.csv", csv_content, "text/csv")},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["meta"]["taxonomy"]["labels"] == ["赞美", "提问", "其他"]
+    assert data["meta"]["total"] == 3
+
+
+def test_security_rejects_xxe_and_unknown_ids():
+    # Reject unknown taxonomy whitelist bypass
+    r1 = client.post(
+        "/api/analyze",
+        data={"source_type": "sample", "taxonomy_id": "../taxonomies/zh_danmaku_5.yaml"},
+    )
+    assert r1.status_code == 400
+
+    # Reject unknown sample_id
+    r2 = client.post(
+        "/api/analyze",
+        data={"source_type": "sample", "sample_id": "../../etc/passwd"},
+    )
+    assert r2.status_code == 400
+
+    # Reject XXE XML upload
+    xxe_xml = b'<?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe "boom">]><i><d p="1,1,25,16777215,0,0,0,0">&xxe;</d></i>'
+    r3 = client.post(
+        "/api/analyze",
+        data={"source_type": "upload", "taxonomy_id": "zh_danmaku_5"},
+        files={"file": ("evil.xml", xxe_xml, "application/xml")},
+    )
+    assert r3.status_code == 400

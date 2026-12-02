@@ -1,0 +1,541 @@
+"""DanmakuCurve Decoupled FastAPI Backend.
+
+Provides CORS-enabled REST API endpoints for the modern React + ECharts frontend.
+Can run locally, on a cloud server, or inside Google Colab GPU.
+
+Usage:
+  uvicorn api:app --host 0.0.0.0 --port 8000 --reload
+  # or
+  python api.py
+"""
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+import importlib.util
+import json
+import os
+import tempfile
+import threading
+import time
+from typing import Optional
+
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+
+from curve import (
+    _fmt_mmss,
+    bin_counts,
+    bin_relative_progress,
+    resolve_bin_sec,
+    summarize_peaks,
+)
+from danmaku import fetch_xml
+from importers import detect_format, load_corpus
+from label import label_all
+from manifest import TOOL_VERSION, build_single_manifest, sha256_text
+from taxonomy import BUILTIN_NAMES, build_taxonomy_from_rows, load_taxonomy
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DATA_DIR = os.path.join(HERE, "data")
+WEB_DIST_DIR = os.path.join(HERE, "web", "dist")
+
+MAX_UPLOAD_BYTES = 20 * 1024 * 1024  # 20 MB
+
+SAMPLE_CATALOG = [
+    {
+        "id": "sample_hajimi",
+        "bvid": "BV1JjZsYHEHE",
+        "title_zh": "鬼畜 · 哈基米：我无怨无悔",
+        "title_en": "Remix · Hajimi: No Regrets",
+        "category_zh": "鬼畜娱乐",
+        "category_en": "Remix / Humor",
+        "filename": "sample_BV1JjZsYHEHE.xml",
+    },
+    {
+        "id": "sample_cat_house",
+        "bvid": "BV1614y197xJ",
+        "title_zh": "萌宠手工 · 给猫做房子",
+        "title_en": "Pets & DIY · Building a Cat House",
+        "category_zh": "萌宠手工",
+        "category_en": "Pets & Crafts",
+        "filename": "sample_BV1614y197xJ.xml",
+    },
+    {
+        "id": "sample_mountain_water",
+        "bvid": "BV1YNZvYzELw",
+        "title_zh": "自然动物 · 在山上放一盆水",
+        "title_en": "Wildlife · A Bowl of Water on the Mountain",
+        "category_zh": "自然动物",
+        "category_en": "Nature & Wildlife",
+        "filename": "sample_BV1YNZvYzELw.xml",
+    },
+]
+
+_SAMPLE_BY_ID = {item["id"]: item for item in SAMPLE_CATALOG}
+_ALLOWED_TAXONOMY_IDS = frozenset(list(BUILTIN_NAMES) + ["__custom__"])
+
+MODEL_CHOICES = [
+    "Qwen/Qwen2.5-1.5B-Instruct",
+    "Qwen/Qwen2.5-7B-Instruct",
+    "Qwen/Qwen2.5-14B-Instruct",
+    "Qwen/Qwen2.5-0.5B-Instruct",
+]
+
+_LABELER_CACHE: dict[tuple[str, str, str], object] = {}
+_LABELER_CACHE_LOCK = threading.Lock()
+
+
+def _has_module(name: str) -> bool:
+    return importlib.util.find_spec(name) is not None
+
+
+def _detect_capabilities() -> dict:
+    has_torch = _has_module("torch")
+    has_transformers = _has_module("transformers")
+    has_vllm = _has_module("vllm")
+    gpu_available = False
+    if has_torch:
+        try:
+            import torch  # type: ignore
+
+            gpu_available = bool(torch.cuda.is_available())
+        except Exception:
+            gpu_available = False
+    backends = ["rule"]
+    if has_torch and has_transformers:
+        backends.append("hf")
+    if has_vllm:
+        backends.append("vllm")
+    return {
+        "backends": backends,
+        "gpu_available": gpu_available,
+    }
+
+
+def _get_llm_labeler(backend: str, model_name: str, taxonomy):
+    key = (backend, model_name, taxonomy.config_hash)
+    with _LABELER_CACHE_LOCK:
+        cached = _LABELER_CACHE.get(key)
+        if cached is not None:
+            return cached
+        if backend == "vllm":
+            from vllm_label import VLLMLabeler
+
+            labeler = VLLMLabeler(model_name=model_name, taxonomy=taxonomy)
+        else:
+            from llm_label import LLMLabeler
+
+            labeler = LLMLabeler(model_name=model_name, taxonomy=taxonomy)
+        _LABELER_CACHE[key] = labeler
+        return labeler
+
+
+def _resolve_taxonomy(taxonomy_id: str, custom_taxonomy_json: Optional[str]):
+    if taxonomy_id not in _ALLOWED_TAXONOMY_IDS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported taxonomy_id: {taxonomy_id!r}.",
+        )
+    if taxonomy_id == "__custom__":
+        if not custom_taxonomy_json:
+            raise HTTPException(
+                status_code=400,
+                detail="custom_taxonomy_json is required when taxonomy_id is '__custom__'.",
+            )
+        try:
+            rows = json.loads(custom_taxonomy_json)
+        except json.JSONDecodeError as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid custom_taxonomy_json: {exc}") from exc
+        if not isinstance(rows, list) or not rows:
+            raise HTTPException(status_code=400, detail="Custom taxonomy must be a non-empty list of rows.")
+        normalized = []
+        for row in rows:
+            if isinstance(row, dict):
+                normalized.append(
+                    [
+                        str(row.get("label", "")).strip(),
+                        str(row.get("description", "")).strip(),
+                        str(row.get("examples", "")).strip(),
+                        str(row.get("color", "")).strip(),
+                    ]
+                )
+            elif isinstance(row, (list, tuple)):
+                padded = list(row) + [""] * max(0, 4 - len(row))
+                normalized.append([str(x).strip() for x in padded[:4]])
+        try:
+            return build_taxonomy_from_rows("custom_web_taxonomy", normalized)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return load_taxonomy(taxonomy_id)
+
+
+def _load_source_items(
+    source_type: str,
+    sample_id: Optional[str],
+    url: Optional[str],
+    upload_bytes: Optional[bytes],
+    upload_filename: Optional[str],
+    title_override: Optional[str],
+):
+    if source_type == "sample":
+        chosen_id = sample_id or SAMPLE_CATALOG[0]["id"]
+        sample = _SAMPLE_BY_ID.get(chosen_id)
+        if not sample:
+            raise HTTPException(status_code=400, detail=f"Unknown sample_id: {chosen_id!r}")
+        xml_path = os.path.join(DATA_DIR, sample["filename"])
+        if not os.path.isfile(xml_path):
+            raise HTTPException(status_code=500, detail=f"Sample file not found: {sample['filename']}")
+        items, _ = load_corpus(xml_path)
+        return (
+            items,
+            title_override or sample["title_zh"],
+            "xml",
+            sample["bvid"],
+        )
+
+    if source_type == "bilibili":
+        clean_url = (url or "").strip()
+        if not clean_url:
+            raise HTTPException(status_code=400, detail="Please provide a Bilibili video URL or BV ID.")
+        try:
+            bvid, title, xml_bytes = fetch_xml(clean_url)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Failed to fetch Bilibili danmaku: {exc}") from exc
+        tmp_path = None
+        try:
+            with tempfile.NamedTemporaryFile(suffix=".xml", delete=False) as tf:
+                tf.write(xml_bytes)
+                tmp_path = tf.name
+            items, _ = load_corpus(tmp_path)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Failed to parse Bilibili XML: {exc}") from exc
+        finally:
+            if tmp_path and os.path.exists(tmp_path):
+                os.unlink(tmp_path)
+        return items, title_override or title or bvid, "xml", bvid
+
+    if source_type == "upload":
+        if not upload_bytes:
+            raise HTTPException(status_code=400, detail="Please upload a danmaku or chat file.")
+        if len(upload_bytes) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="Uploaded file exceeds 20 MB limit.")
+        safe_name = os.path.basename(upload_filename or "uploaded.csv")
+        _, ext = os.path.splitext(safe_name)
+        ext = ext.lower() if ext else ".csv"
+        if ext not in {".xml", ".csv", ".jsonl", ".ndjson", ".json"}:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unsupported file extension {ext!r}. Use .xml, .csv, .jsonl, .ndjson, or .json.",
+            )
+        tmp_path = None
+        try:
+            with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as tf:
+                tf.write(upload_bytes)
+                tmp_path = tf.name
+            fmt = detect_format(tmp_path)
+            items, _ = load_corpus(tmp_path)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Failed to parse uploaded file: {exc}") from exc
+        finally:
+            if tmp_path and os.path.exists(tmp_path):
+                os.unlink(tmp_path)
+        stem = os.path.splitext(safe_name)[0]
+        return items, title_override or stem, fmt, safe_name
+
+    raise HTTPException(status_code=400, detail=f"Unsupported source_type: {source_type!r}")
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(
+        title="DanmakuCurve API",
+        version=TOOL_VERSION,
+        description="Decoupled REST API for time-aligned danmaku & livestream emotion curve analysis.",
+    )
+
+    cors_env = os.environ.get("DANMAKUCURVE_CORS_ORIGINS", "*").strip()
+    allow_origins = [o.strip() for o in cors_env.split(",") if o.strip()] or ["*"]
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=allow_origins,
+        allow_credentials=False,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    @app.get("/api/health")
+    def health():
+        caps = _detect_capabilities()
+        return {
+            "status": "ok",
+            "version": TOOL_VERSION,
+            "backends": caps["backends"],
+            "gpu_available": caps["gpu_available"],
+        }
+
+    @app.get("/api/presets")
+    def presets():
+        taxonomies = []
+        for tid in BUILTIN_NAMES:
+            tax = load_taxonomy(tid)
+            taxonomies.append(
+                {
+                    "id": tid,
+                    "name": tax.name,
+                    "description": tax.description,
+                    "labels": list(tax.labels),
+                    "default_label": tax.default_label,
+                    "colors": dict(tax.colors),
+                    "descriptions": dict(tax.descriptions),
+                    "examples": {k: list(v) for k, v in tax.examples.items()},
+                }
+            )
+        available_samples = [
+            {
+                "id": s["id"],
+                "bvid": s["bvid"],
+                "title_zh": s["title_zh"],
+                "title_en": s["title_en"],
+                "category_zh": s["category_zh"],
+                "category_en": s["category_en"],
+            }
+            for s in SAMPLE_CATALOG
+            if os.path.isfile(os.path.join(DATA_DIR, s["filename"]))
+        ]
+        return {
+            "samples": available_samples,
+            "taxonomies": taxonomies,
+            "models": MODEL_CHOICES,
+        }
+
+    @app.post("/api/analyze")
+    async def analyze(
+        source_type: str = Form("sample"),
+        sample_id: Optional[str] = Form(None),
+        url: Optional[str] = Form(None),
+        file: Optional[UploadFile] = File(None),
+        taxonomy_id: str = Form("zh_danmaku_5"),
+        custom_taxonomy_json: Optional[str] = Form(None),
+        bin_sec: str = Form("auto"),
+        relative_progress: bool = Form(False),
+        backend: str = Form("rule"),
+        model_name: Optional[str] = Form(None),
+        title: Optional[str] = Form(None),
+    ):
+        t0 = time.perf_counter()
+        upload_bytes = await file.read() if file is not None else None
+        upload_filename = file.filename if file is not None else None
+
+        taxonomy = _resolve_taxonomy(taxonomy_id, custom_taxonomy_json)
+        items, resolved_title, source_format, source_ref = _load_source_items(
+            source_type=source_type,
+            sample_id=sample_id,
+            url=url,
+            upload_bytes=upload_bytes,
+            upload_filename=upload_filename,
+            title_override=(title or "").strip() or None,
+        )
+        if not items:
+            raise HTTPException(status_code=400, detail="No valid comments found in the selected input.")
+
+        # Normalize backend
+        backend_clean = (backend or "rule").strip().lower()
+        if backend_clean not in {"rule", "hf", "vllm"}:
+            raise HTTPException(status_code=400, detail=f"Unsupported backend: {backend_clean!r}")
+
+        chosen_model = None
+        if backend_clean in {"hf", "vllm"}:
+            caps = _detect_capabilities()
+            if backend_clean not in caps["backends"]:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Backend '{backend_clean}' is not installed on this server. Available: {caps['backends']}",
+                )
+            chosen_model = (model_name or MODEL_CHOICES[0]).strip()
+            try:
+                labeler = _get_llm_labeler(backend_clean, chosen_model, taxonomy)
+                labeled = label_all(items, llm_labeler=labeler, taxonomy=taxonomy)
+            except Exception as exc:
+                raise HTTPException(status_code=500, detail=f"LLM labeling failed: {exc}") from exc
+        else:
+            labeled = label_all(items, taxonomy=taxonomy)
+
+        duration_sec = max((float(r[0]) for r in labeled), default=0.0)
+        try:
+            actual_bin_sec, is_auto_bin = resolve_bin_sec(labeled, bin_sec=bin_sec, duration=duration_sec)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        n_bins_rel = 20
+        if relative_progress:
+            starts, counts = bin_relative_progress(labeled, n_bins=n_bins_rel, taxonomy=taxonomy)
+            n_bins = len(starts)
+            step = 100.0 / n_bins_rel
+            axis_labels = [f"{int(round(s))}%–{int(round(min(100.0, s + step)))}%" for s in starts]
+        else:
+            starts, counts = bin_counts(labeled, bin_sec=actual_bin_sec, taxonomy=taxonomy)
+            n_bins = len(starts)
+            axis_labels = [_fmt_mmss(s) for s in starts]
+
+        labels_list = list(taxonomy.labels)
+        totals = [sum(counts.get(lab, [0] * n_bins)[i] for lab in labels_list) for i in range(n_bins)]
+        proportions = {
+            lab: [
+                round(counts.get(lab, [0] * n_bins)[i] / totals[i], 4) if totals[i] > 0 else 0.0
+                for i in range(n_bins)
+            ]
+            for lab in labels_list
+        }
+
+        # Map each comment to its bin index & build compact comments payload
+        bin_buckets: list[list[dict]] = [[] for _ in range(n_bins)]
+        comments_payload = []
+        has_probs = len(labeled[0]) >= 4 and isinstance(labeled[0][3], dict)
+        for idx, row in enumerate(labeled):
+            sec = float(row[0])
+            text = str(row[1])
+            lab = str(row[2])
+            if relative_progress:
+                b_idx = 0 if duration_sec <= 0 else min(int((sec / duration_sec) * n_bins_rel), n_bins - 1)
+            else:
+                b_idx = min(int(sec // actual_bin_sec), n_bins - 1)
+            entry = {
+                "index": idx,
+                "sec": round(sec, 2),
+                "time_str": _fmt_mmss(sec),
+                "text": text,
+                "label": lab,
+                "bin_index": b_idx,
+            }
+            if has_probs and isinstance(row[3], dict):
+                entry["probs"] = {k: round(float(v), 4) for k, v in row[3].items()}
+            comments_payload.append(entry)
+            bin_buckets[b_idx].append(entry)
+
+        # Pick up to 6 representative non-duplicate comments per bin for instant tooltip/inspector
+        bin_samples: list[list[dict]] = []
+        for b_idx in range(n_bins):
+            ordered = sorted(
+                bin_buckets[b_idx],
+                key=lambda c: (0 if c["label"] != taxonomy.default_label else 1),
+            )
+            seen = set()
+            picked = []
+            for c in ordered:
+                if c["text"] in seen:
+                    continue
+                seen.add(c["text"])
+                picked.append({"time_str": c["time_str"], "text": c["text"], "label": c["label"]})
+                if len(picked) >= 6:
+                    break
+            bin_samples.append(picked)
+
+        peak_summary = summarize_peaks(
+            labeled,
+            bin_sec=actual_bin_sec,
+            taxonomy=taxonomy,
+            top_k=3,
+            max_quotes=3,
+            relative_progress=relative_progress,
+            n_bins=n_bins_rel,
+        )
+
+        # Distribution summary
+        dist_counter = Counter(str(r[2]) for r in labeled)
+        total_count = len(labeled)
+        distribution = [
+            {
+                "label": lab,
+                "count": dist_counter.get(lab, 0),
+                "ratio": round(dist_counter.get(lab, 0) / total_count, 4) if total_count > 0 else 0.0,
+                "color": taxonomy.colors.get(lab, "#94a3b8"),
+                "is_default": lab == taxonomy.default_label,
+            }
+            for lab in labels_list
+        ]
+
+        elapsed_sec = round(time.perf_counter() - t0, 3)
+
+        manifest = build_single_manifest(
+            input_source=source_ref,
+            input_format=source_format,
+            input_sha256=sha256_text(f"{source_type}:{source_ref}:{total_count}"),
+            taxonomy=taxonomy,
+            backend_name=backend_clean,
+            model_id=chosen_model,
+            bin_sec=actual_bin_sec,
+            auto_bin=is_auto_bin,
+            relative_progress=relative_progress,
+            n_bins=n_bins_rel,
+            total_records=total_count,
+            label_counts=dict(dist_counter),
+            duration_sec=duration_sec,
+            sparsity=peak_summary["sparsity"],
+            elapsed_sec=elapsed_sec,
+        )
+
+        return {
+            "meta": {
+                "title": resolved_title,
+                "source_type": source_type,
+                "source_ref": source_ref,
+                "source_format": source_format,
+                "total": total_count,
+                "duration_sec": round(duration_sec, 2),
+                "duration_str": _fmt_mmss(duration_sec),
+                "bin_sec": actual_bin_sec,
+                "auto_bin": is_auto_bin,
+                "relative_progress": bool(relative_progress),
+                "backend": backend_clean,
+                "model_name": chosen_model,
+                "elapsed_sec": elapsed_sec,
+                "taxonomy": {
+                    "id": taxonomy_id,
+                    "name": taxonomy.name,
+                    "labels": labels_list,
+                    "default_label": taxonomy.default_label,
+                    "colors": dict(taxonomy.colors),
+                },
+            },
+            "timeline": {
+                "n_bins": n_bins,
+                "starts": [round(float(s), 2) for s in starts],
+                "axis_labels": axis_labels,
+                "totals": totals,
+                "counts": counts,
+                "proportions": proportions,
+                "bin_samples": bin_samples,
+            },
+            "peaks": peak_summary["peaks"],
+            "summary_markdown": peak_summary["markdown"],
+            "sparsity": peak_summary["sparsity"],
+            "distribution": distribution,
+            "comments": comments_payload,
+            "manifest": manifest,
+        }
+
+    # Optional: if pre-built frontend exists in web/dist, serve it at /
+    if os.path.isdir(WEB_DIST_DIR) and os.path.isfile(os.path.join(WEB_DIST_DIR, "index.html")):
+        app.mount("/", StaticFiles(directory=WEB_DIST_DIR, html=True), name="static-web")
+
+    return app
+
+
+app = create_app()
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="Start DanmakuCurve decoupled FastAPI server.")
+    ap.add_argument("--host", default="127.0.0.1", help="Bind host (use 0.0.0.0 for cloud/Colab)")
+    ap.add_argument("--port", type=int, default=8000, help="Bind port (default 8000)")
+    ap.add_argument("--reload", action="store_true", help="Enable auto-reload for development")
+    args = ap.parse_args(argv)
+
+    import uvicorn
+
+    uvicorn.run("api:app", host=args.host, port=args.port, reload=args.reload)
+
+
+if __name__ == "__main__":
+    main()

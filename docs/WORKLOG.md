@@ -4,6 +4,17 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-02T17:23:00-06:00` — Decoupled FastAPI Backend & Modern React/ECharts Studio Web UI
+
+- **Files / Scope**: `api.py`, `tests/test_api.py`, `web/` (`App.tsx`, `EmotionChart.tsx`, `PeakCards.tsx`, `CommentInspector.tsx`, `BackendModal.tsx`, `i18n.ts`, `apiClient.ts`, `useAnimatedNumber.ts`, `export.ts`), `pyproject.toml`, `.github/workflows/ci.yml`, `.gitignore`.
+- **Key Changes & Decisions**:
+  - Built a decoupled, CORS-enabled FastAPI backend (`api.py`) supporting local, cloud, and Colab GPU deployments while preserving XML XXE blocking and taxonomy/sample whitelisting.
+  - Built an independent React 19 + TypeScript + Vite + Tailwind v4 + ECharts Studio UI (`web/`) with Cal Sans + Inter/Noto Sans SC typography, warm alabaster/coral/espresso light & dark themes, full bilingual UI + emotion label sync, interactive curve-to-comment bin locking, plain-language peak cards, and client-side PNG / Excel CSV / Manifest export.
+  - Applied `oil-motion-effect` spring physics tokens (`snap`, `glide`, `flow`, `pop`) and `impeccable` typography/icon/craft-floor polish.
+- **Verification**: `133 passed` (`.venv\Scripts\python.exe -m pytest tests -q`), `web/` `tsc -b && vite build` clean, `oil-motion-effect` audit `✗ = 0`, `impeccable detect` 0 errors.
+
+---
+
 ## `2026-12-02T14:05:00-06:00` — Repository Discipline & Continuity Docs
 
 - **Scope**: Added `AGENTS.md`, `HANDOFF.md`, and `docs/WORKLOG.md` for cross-session traceability and engineering invariants.

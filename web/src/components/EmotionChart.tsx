@@ -1,0 +1,412 @@
+import { useEffect, useRef } from "react";
+import * as echarts from "echarts";
+import { Download, RotateCcw } from "lucide-react";
+import type { AnalyzeResponse, Lang } from "../types";
+import { getCopy, localizeLabel } from "../i18n";
+import { downloadDataUrl, sanitizeStem } from "../utils/export";
+
+interface EmotionChartProps {
+  result: AnalyzeResponse;
+  lang: Lang;
+  dark: boolean;
+  proportion: boolean;
+  showNeutral: boolean;
+  selectedBin: number | null;
+  onSelectBin: (binIndex: number | null) => void;
+  onToggleProportion: (val: boolean) => void;
+  onToggleShowNeutral: (val: boolean) => void;
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+export function EmotionChart({
+  result,
+  lang,
+  dark,
+  proportion,
+  showNeutral,
+  selectedBin,
+  onSelectBin,
+  onToggleProportion,
+  onToggleShowNeutral,
+}: EmotionChartProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const chartRef = useRef<echarts.ECharts | null>(null);
+  const t = getCopy(lang);
+
+  useEffect(() => {
+    if (!containerRef.current) return;
+    const instance = echarts.init(containerRef.current);
+    chartRef.current = instance;
+
+    const handleResize = () => instance.resize();
+    window.addEventListener("resize", handleResize);
+    return () => {
+      window.removeEventListener("resize", handleResize);
+      instance.dispose();
+      chartRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+
+    const { timeline, meta, peaks } = result;
+    const { labels, default_label, colors } = meta.taxonomy;
+    const visibleLabels = showNeutral ? labels : labels.filter((l) => l !== default_label);
+
+    const textColor = dark ? "#f6f2f0" : "#1a1615";
+    const mutedColor = dark ? "#8a7a74" : "#82736d";
+    const splitLineColor = dark ? "rgba(246, 242, 240, 0.10)" : "rgba(26, 22, 21, 0.08)";
+    const barColor = dark ? "rgba(228, 110, 83, 0.18)" : "rgba(217, 96, 69, 0.13)";
+    const tooltipBg = dark ? "rgba(30, 25, 23, 0.97)" : "rgba(255, 255, 255, 0.98)";
+    const tooltipBorder = dark ? "#4a3b35" : "#e5dbd6";
+
+    const series: echarts.SeriesOption[] = [
+      {
+        name: t.totalBarName,
+        type: "bar",
+        yAxisIndex: 1,
+        barMaxWidth: 24,
+        itemStyle: {
+          color: barColor,
+          borderRadius: [3, 3, 0, 0],
+        },
+        emphasis: {
+          itemStyle: {
+            color: dark ? "rgba(228, 110, 83, 0.34)" : "rgba(217, 96, 69, 0.25)",
+          },
+        },
+        data: timeline.totals,
+        z: 1,
+      },
+    ];
+
+    // Mark vertical highlight band if user clicked a bin or peak
+    const markAreaData: any[] = [];
+    if (selectedBin !== null && selectedBin >= 0 && selectedBin < timeline.axis_labels.length) {
+      const labelAtBin = timeline.axis_labels[selectedBin];
+      markAreaData.push([
+        {
+          xAxis: labelAtBin,
+          itemStyle: {
+            color: dark ? "rgba(228, 110, 83, 0.18)" : "rgba(217, 96, 69, 0.10)",
+            borderColor: dark ? "#e46e53" : "#d96045",
+            borderWidth: 1,
+            borderType: "dashed",
+          },
+        },
+        { xAxis: labelAtBin },
+      ]);
+    }
+
+    visibleLabels.forEach((lab, idx) => {
+      const rawData = proportion
+        ? (timeline.proportions[lab] || []).map((v) => Number((v * 100).toFixed(1)))
+        : timeline.counts[lab] || [];
+
+      const lineColor = colors[lab] || "#7c3aed";
+      const isDefault = lab === default_label;
+
+      const displayLab = localizeLabel(lab, lang);
+      // Attach peak pins to the matching dominant label series
+      const peakPins = peaks
+        .filter((p) => p.dominant_label === lab && p.bin_index < rawData.length)
+        .map((p) => ({
+          name: p.time_label,
+          coord: [timeline.axis_labels[p.bin_index], rawData[p.bin_index]],
+          value: displayLab,
+        }));
+
+      series.push({
+        name: displayLab,
+        type: "line",
+        smooth: 0.32,
+        symbol: "circle",
+        symbolSize: 6,
+        showSymbol: rawData.length <= 25,
+        yAxisIndex: 0,
+        lineStyle: {
+          width: isDefault ? 1.5 : 2.5,
+          type: isDefault ? "dashed" : "solid",
+          color: lineColor,
+        },
+        itemStyle: {
+          color: lineColor,
+        },
+        areaStyle: isDefault
+          ? undefined
+          : {
+              color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                { offset: 0, color: `${lineColor}26` },
+                { offset: 1, color: `${lineColor}02` },
+              ]),
+            },
+        markPoint:
+          peakPins.length > 0
+            ? {
+                symbol: "pin",
+                symbolSize: 34,
+                label: {
+                  show: true,
+                  fontSize: 10,
+                  color: "#ffffff",
+                  formatter: () => "★",
+                },
+                itemStyle: {
+                  color: lineColor,
+                },
+                data: peakPins,
+              }
+            : undefined,
+        markArea: idx === 0 && markAreaData.length > 0 ? { silent: true, data: markAreaData } : undefined,
+        data: rawData,
+        z: isDefault ? 2 : 4,
+      });
+    });
+
+    const option: echarts.EChartsOption = {
+      backgroundColor: "transparent",
+      animationDuration: 460,
+      animationEasing: "cubicOut",
+      animationDurationUpdate: 320,
+      animationEasingUpdate: "cubicOut",
+      grid: {
+        left: 48,
+        right: 52,
+        top: 52,
+        bottom: 64,
+      },
+      legend: {
+        top: 6,
+        left: 0,
+        icon: "roundRect",
+        itemWidth: 12,
+        itemHeight: 8,
+        textStyle: {
+          color: textColor,
+          fontSize: 12,
+        },
+      },
+      tooltip: {
+        trigger: "axis",
+        backgroundColor: tooltipBg,
+        borderColor: tooltipBorder,
+        borderWidth: 1,
+        padding: [10, 12],
+        textStyle: {
+          color: textColor,
+          fontSize: 12,
+        },
+        axisPointer: {
+          type: "line",
+          lineStyle: {
+            color: dark ? "#64748b" : "#94a3b8",
+            type: "dashed",
+          },
+        },
+        formatter: (params: any) => {
+          const items = Array.isArray(params) ? params : [params];
+          if (!items.length) return "";
+          const binIdx = items[0].dataIndex as number;
+          const timeTitle = escapeHtml(timeline.axis_labels[binIdx] ?? "");
+          const total = timeline.totals[binIdx] ?? 0;
+
+          const rowsHtml = items
+            .filter((it: any) => it.seriesName !== t.totalBarName)
+            .map((it: any) => {
+              const suffix = proportion ? "%" : "";
+              return `<div style="display:flex;justify-content:space-between;gap:14px;margin:2px 0;">
+                <span style="display:inline-flex;align-items:center;gap:6px;">
+                  <span style="width:8px;height:8px;border-radius:99px;background:${it.color};display:inline-block;"></span>
+                  ${escapeHtml(it.seriesName)}
+                </span>
+                <span style="font-weight:600;font-variant-numeric:tabular-nums;">${it.value}${suffix}</span>
+              </div>`;
+            })
+            .join("");
+
+          const samples = (timeline.bin_samples[binIdx] || []).slice(0, 3);
+          const quotesHtml =
+            samples.length > 0
+              ? `<div style="margin-top:8px;padding-top:6px;border-top:1px solid ${tooltipBorder};max-width:280px;">
+                  ${samples
+                    .map(
+                      (s) =>
+                        `<div style="font-size:11px;color:${mutedColor};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;">
+                          <span style="color:${colors[s.label] || textColor};font-weight:600;">[${escapeHtml(localizeLabel(s.label, lang))}]</span>
+                          ${escapeHtml(s.text)}
+                        </div>`
+                    )
+                    .join("")}
+                </div>`
+              : "";
+
+          return `<div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:16px;">
+              <span style="font-weight:600;font-variant-numeric:tabular-nums;">${timeTitle}</span>
+              <span style="font-size:11px;color:${mutedColor};font-variant-numeric:tabular-nums;">${t.totalBarName}: ${total}</span>
+            </div>
+            ${rowsHtml}
+            ${quotesHtml}
+          </div>`;
+        },
+      },
+      xAxis: {
+        type: "category",
+        data: timeline.axis_labels,
+        boundaryGap: true,
+        axisLine: { lineStyle: { color: splitLineColor } },
+        axisLabel: {
+          color: mutedColor,
+          fontSize: 11,
+        },
+      },
+      yAxis: [
+        {
+          type: "value",
+          name: proportion ? "%" : "",
+          nameTextStyle: { color: mutedColor, fontSize: 11 },
+          axisLabel: {
+            color: mutedColor,
+            fontSize: 11,
+            formatter: proportion ? "{value}%" : "{value}",
+          },
+          splitLine: { lineStyle: { color: splitLineColor } },
+        },
+        {
+          type: "value",
+          name: t.totalBarName,
+          nameTextStyle: { color: mutedColor, fontSize: 10 },
+          axisLabel: { color: mutedColor, fontSize: 10 },
+          splitLine: { show: false },
+        },
+      ],
+      dataZoom: [
+        {
+          type: "inside",
+          start: 0,
+          end: 100,
+        },
+        {
+          type: "slider",
+          height: 20,
+          bottom: 12,
+          borderColor: splitLineColor,
+          fillerColor: dark ? "rgba(228, 110, 83, 0.24)" : "rgba(217, 96, 69, 0.15)",
+          handleStyle: {
+            color: dark ? "#e46e53" : "#d96045",
+          },
+          textStyle: { color: mutedColor, fontSize: 10 },
+        },
+      ],
+      series,
+    };
+
+    chart.setOption(option, true);
+
+    chart.off("click");
+    chart.on("click", (params: any) => {
+      if (typeof params.dataIndex === "number") {
+        onSelectBin(params.dataIndex === selectedBin ? null : params.dataIndex);
+      }
+    });
+  }, [result, lang, dark, proportion, showNeutral, selectedBin, onSelectBin, t]);
+
+  const handleResetZoom = () => {
+    chartRef.current?.dispatchAction({
+      type: "dataZoom",
+      start: 0,
+      end: 100,
+    });
+  };
+
+  const handleExportPng = () => {
+    if (!chartRef.current) return;
+    const url = chartRef.current.getDataURL({
+      type: "png",
+      pixelRatio: 2,
+      backgroundColor: dark ? "#1e1917" : "#ffffff",
+    });
+    downloadDataUrl(url, `${sanitizeStem(result.meta.title)}_curve.png`);
+  };
+
+  return (
+    <section className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
+        <div>
+          <h2 className="font-display text-lg text-[var(--text-primary)]">
+            {result.meta.title || t.chartTitle}
+          </h2>
+          <p className="text-xs text-[var(--text-muted)] mt-0.5">{t.chartHint}</p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Count vs Proportion segmented switch */}
+          <div className="inline-flex rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-0.5 text-xs">
+            <button
+              type="button"
+              onClick={() => onToggleProportion(false)}
+              className={`pressable px-2.5 py-1 rounded-md cursor-pointer ${
+                !proportion
+                  ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium shadow-xs"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              {t.viewCount}
+            </button>
+            <button
+              type="button"
+              onClick={() => onToggleProportion(true)}
+              className={`pressable px-2.5 py-1 rounded-md cursor-pointer ${
+                proportion
+                  ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium shadow-xs"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              {t.viewProportion}
+            </button>
+          </div>
+
+          <label className="pressable inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={showNeutral}
+              onChange={(e) => onToggleShowNeutral(e.target.checked)}
+              className="accent-[var(--accent-primary)] rounded"
+            />
+            <span>{t.showNeutral}</span>
+          </label>
+
+          <button
+            type="button"
+            onClick={handleResetZoom}
+            className="pressable inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+            title={t.resetZoom}
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">{t.resetZoom}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportPng}
+            className="pressable inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>{t.exportPng}</span>
+          </button>
+        </div>
+      </div>
+
+      <div ref={containerRef} className="w-full h-[380px] sm:h-[430px]" />
+    </section>
+  );
+}
