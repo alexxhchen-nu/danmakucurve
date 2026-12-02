@@ -94,3 +94,6 @@ packages = ["taxonomies"]
 
 [tool.setuptools.package-data]
 taxonomies = ["*.yaml"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
