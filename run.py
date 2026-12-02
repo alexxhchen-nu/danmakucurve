@@ -37,7 +37,7 @@ def _build_col_map(a):
 
 
 def _resolve_backend(a):
-    """校验 --backend / --llm / --vllm 互斥冲突并返回规范后端名 ('rule' | 'hf' | 'vllm')。"""
+    """校验 --backend / --llm / --vllm / --student-model 互斥冲突并返回规范后端名 ('rule' | 'hf' | 'vllm' | 'student')。"""
     if a.llm and a.vllm:
         raise ValueError("参数冲突：--llm 与 --vllm 不能同时指定，请二选一或使用 --backend")
     if a.llm and a.backend is not None and a.backend != "hf":
@@ -48,12 +48,21 @@ def _resolve_backend(a):
         return "vllm"
     if a.llm or a.backend == "hf":
         return "hf"
+    if a.backend == "student":
+        if not getattr(a, "student_model", None):
+            raise ValueError("使用 --backend student 时必须通过 --student-model 指定 .npz 学生模型路径")
+        return "student"
     return "rule"
 
 
-def _make_labeler(backend_kind, model_name=None, taxonomy=None):
+def _make_labeler(backend_kind, model_name=None, taxonomy=None, student_model=None):
     from llm_label import DEFAULT_MODEL
 
+    if backend_kind == "student":
+        from distill import StudentLabeler
+
+        labeler = StudentLabeler(student_model, taxonomy=taxonomy)
+        return labeler, f"student:{labeler.model_sha256[:12]}", labeler.backend_id
     chosen_model = model_name or DEFAULT_MODEL
     if backend_kind == "vllm":
         from vllm_label import VLLMLabeler
@@ -74,8 +83,9 @@ def main(argv=None):
     src = ap.add_mutually_exclusive_group(required=True)
     src.add_argument("--url", help="B 站视频链接或 BV 号")
     src.add_argument("--xml", help="已保存的弹幕 XML 文件")
-    src.add_argument("--input", help="平台无关语料文件（支持 .xml / .csv / .jsonl / .ndjson）")
-    src.add_argument("--batch", nargs="+", help="多视频批量模式：多个链接/BV 号/XML/CSV/JSONL 路径，或单个 .txt 清单文件")
+    src.add_argument("--input", help="平台无关语料文件（支持 .xml / .csv / .jsonl / .ndjson / .json）")
+    src.add_argument("--batch", nargs="+", help="多视频批量模式：多个链接/BV 号/XML/CSV/JSONL/JSON 路径，或单个 .txt 清单文件")
+    ap.add_argument("--platform", choices=["auto", "bilibili", "youtube", "twitch", "niconico"], default="auto", help="输入语料来源平台（默认 auto 自动探测）")
     ap.add_argument("--time-col", default=None, help="自定义 CSV/JSONL 时间列名（默认自动探测 video_sec/sec/秒/timestamp）")
     ap.add_argument("--text-col", default=None, help="自定义 CSV/JSONL 文本列名（默认自动探测 text/弹幕/content）")
     ap.add_argument("--send-time-col", default=None, help="自定义发送时间列名（配合 --include-meta 使用）")
@@ -90,7 +100,8 @@ def main(argv=None):
     ap.add_argument("--title", default="")
     ap.add_argument("--llm", action="store_true", help="使用本地 HuggingFace Qwen 模型标注并在 CSV 中导出软概率（--backend hf 兼容别名）")
     ap.add_argument("--vllm", action="store_true", help="使用 vLLM 前缀缓存推理后端标注并导出软概率（--backend vllm 快捷开关）")
-    ap.add_argument("--backend", choices=["rule", "hf", "vllm"], default=None, help="标注后端：rule（词表，默认）、hf（HuggingFace）、vllm（vLLM 前缀缓存）")
+    ap.add_argument("--backend", choices=["rule", "hf", "vllm", "student"], default=None, help="标注后端：rule（词表，默认）、hf（HuggingFace）、vllm（vLLM 前缀缓存）、student（轻量蒸馏样例模型）")
+    ap.add_argument("--student-model", default=None, help="配合 --backend student 使用的 .npz 学生模型路径")
     ap.add_argument("--model", default=None, help="可选：HF 或 vLLM 使用的模型 ID（默认 Qwen/Qwen2.5-1.5B-Instruct）")
     ap.add_argument("--batch-size", type=int, default=None, help="HF/vLLM 批量推理分块大小")
     ap.add_argument("--context-window", type=int, default=0, help="轻量语境前后邻近弹幕窗口大小（默认 0 关闭）")
@@ -132,7 +143,7 @@ def main(argv=None):
         from batch import run_batch
 
         labeler, backend_name, model_id = _make_labeler(
-            backend_kind, model_name=a.model, taxonomy=(tax if a.taxonomy else None)
+            backend_kind, model_name=a.model, taxonomy=(tax if a.taxonomy else None), student_model=a.student_model
         )
         val_rep_batch = None
         val_sha_batch = None
@@ -242,16 +253,17 @@ def main(argv=None):
                 include_meta=a.include_meta,
                 bucket_sec=a.meta_bucket_sec,
                 primary_salt=a.meta_salt,
+                platform=a.platform,
             )
 
         probs = None
         model_id = None
         prefix_caching_enabled = False
-        if backend_kind in ("hf", "vllm"):
+        if backend_kind in ("hf", "vllm", "student"):
             from llm_label import build_comment_contexts, label_all_llm
 
             labeler, backend_desc, model_id = _make_labeler(
-                backend_kind, model_name=a.model, taxonomy=(tax if a.taxonomy else None)
+                backend_kind, model_name=a.model, taxonomy=(tax if a.taxonomy else None), student_model=a.student_model
             )
             prefix_caching_enabled = bool(getattr(labeler, "prefix_caching_enabled", False))
             ctxs = build_comment_contexts(
@@ -389,6 +401,60 @@ def main(argv=None):
     print(peak_summary["markdown"])
     print(f"图: {a.out}\n表: {a.csv}\n清单: {manifest_path}")
     return labeled
+
+
+def analyze_corpus(
+    input_path,
+    out_dir,
+    platform="auto",
+    taxonomy=None,
+    backend="rule",
+    model=None,
+    student_model=None,
+    bin_sec="auto",
+    relative_progress=False,
+    proportion=True,
+    show_neutral=True,
+    include_meta=False,
+    no_cache=True,
+):
+    """本地 Python 研究框架高层入口：一行完成解析、标注、画图、摘要与清单输出。"""
+    os.makedirs(out_dir, exist_ok=True)
+    out_png = os.path.join(out_dir, "curve.png")
+    out_csv = os.path.join(out_dir, "labels.csv")
+    argv = [
+        "--input", str(input_path),
+        "--platform", str(platform),
+        "--backend", str(backend),
+        "--bin", str(bin_sec),
+        "--out", out_png,
+        "--csv", out_csv,
+    ]
+    if taxonomy:
+        argv.extend(["--taxonomy", str(taxonomy)])
+    if model:
+        argv.extend(["--model", str(model)])
+    if student_model:
+        argv.extend(["--student-model", str(student_model)])
+    if relative_progress:
+        argv.append("--relative-progress")
+    if proportion:
+        argv.append("--proportion")
+    if show_neutral:
+        argv.append("--show-neutral")
+    if include_meta:
+        argv.append("--include-meta")
+    if no_cache:
+        argv.append("--no-cache")
+
+    labeled = main(argv)
+    return {
+        "labeled": labeled,
+        "count": len(labeled),
+        "png": out_png,
+        "csv": out_csv,
+        "manifest": os.path.join(out_dir, "run_manifest.json"),
+    }
 
 
 if __name__ == "__main__":

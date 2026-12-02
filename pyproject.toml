@@ -4,10 +4,36 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "danmakucurve"
-version = "1.0.0"
-description = "Turn Bilibili video danmaku into a time-aligned emotion curve with soft probabilities and CSS validation tooling."
+version = "1.1.0"
+description = "Time-aligned emotion curves, soft-probability labeling, cross-platform adapters, proportion calibration, and CSS validation tooling."
 readme = "README.md"
 license = { file = "LICENSE" }
+authors = [
+    { name = "Alex Chen", email = "alexchen2027@u.northwestern.edu" },
+]
+keywords = [
+    "computational-social-science",
+    "danmaku",
+    "emotion-analysis",
+    "bilibili",
+    "youtube-live-chat",
+    "twitch-chat",
+    "niconico",
+    "time-series",
+    "llm-annotation",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Information Analysis",
+]
 requires-python = ">=3.9"
 dependencies = [
     "matplotlib",
@@ -17,6 +43,11 @@ dependencies = [
     "PyYAML>=6.0",
     "numpy",
 ]
+
+[project.urls]
+Homepage = "https://github.com/alexxhchen-nu/danmakucurve"
+Repository = "https://github.com/alexxhchen-nu/danmakucurve"
+Issues = "https://github.com/alexxhchen-nu/danmakucurve/issues"
 
 [project.optional-dependencies]
 web = [
@@ -38,15 +69,18 @@ dev = [
 danmakucurve = "run:main"
 danmakucurve-validate = "validate:main"
 danmakucurve-web = "app:main"
+danmakucurve-distill = "distill:main"
 
 [tool.setuptools]
 py-modules = [
     "danmaku",
     "importers",
+    "adapters",
     "taxonomy",
     "label",
     "llm_label",
     "vllm_label",
+    "distill",
     "curve",
     "calibrate",
     "cache",

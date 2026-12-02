@@ -30,6 +30,7 @@ SUPPORTED_EXTENSIONS = {
     ".csv": "csv",
     ".jsonl": "jsonl",
     ".ndjson": "jsonl",
+    ".json": "json",
 }
 
 
@@ -235,20 +236,20 @@ def parse_jsonl(
 
 
 def detect_format(path_or_text, fmt=None):
-    """根据显式参数、文件扩展名或内容前缀判断语料格式（xml / csv / jsonl）。"""
+    """根据显式参数、文件扩展名或内容前缀判断语料格式（xml / csv / jsonl / json）。"""
     if fmt:
         norm = str(fmt).strip().lower().lstrip(".")
         if norm == "ndjson":
             return "jsonl"
-        if norm in ("xml", "csv", "jsonl"):
+        if norm in ("xml", "csv", "jsonl", "json"):
             return norm
-        raise ValueError(f"不支持的语料格式: {fmt!r}（仅支持 xml、csv、jsonl）")
+        raise ValueError(f"不支持的语料格式: {fmt!r}（仅支持 xml、csv、jsonl、json）")
 
     if isinstance(path_or_text, os.PathLike):
         ext = os.path.splitext(os.fspath(path_or_text))[1].lower()
         if ext in SUPPORTED_EXTENSIONS:
             return SUPPORTED_EXTENSIONS[ext]
-        raise ValueError(f"不支持的文件扩展名: {ext!r}（支持 .xml/.csv/.jsonl/.ndjson）")
+        raise ValueError(f"不支持的文件扩展名: {ext!r}（支持 .xml/.csv/.jsonl/.ndjson/.json）")
 
     if isinstance(path_or_text, str):
         if "\n" not in path_or_text and "\r" not in path_or_text:
@@ -258,8 +259,10 @@ def detect_format(path_or_text, fmt=None):
         stripped = path_or_text.lstrip("\ufeff").strip()
         if stripped.startswith("<"):
             return "xml"
+        if stripped.startswith("["):
+            return "json"
         if stripped.startswith("{"):
-            return "jsonl"
+            return "jsonl" if "\n" in stripped else "json"
         return "csv"
 
     raise TypeError(f"不支持的语料输入类型: {type(path_or_text).__name__}")
@@ -273,11 +276,54 @@ def load_corpus(
     bucket_sec=3600,
     primary_salt=None,
     secondary_salt=None,
+    platform="auto",
 ):
-    """统一语料加载入口：按格式路由至 XML/CSV/JSONL 解析器，返回 (rows, metadata)。"""
+    """统一语料加载入口：支持 B 站 XML、通用 CSV/JSONL，以及 YouTube/Twitch/Niconico 跨平台导出。"""
+    plat = (platform or "auto").strip().lower()
+    if plat not in ("auto", "bilibili", "youtube", "twitch", "niconico"):
+        raise ValueError(f"不支持的平台 {platform!r}（可选: auto, bilibili, youtube, twitch, niconico）")
+
+    raw_text, _ = _read_source_text(path_or_text)
+    if plat == "auto":
+        from adapters import detect_platform_from_text
+
+        detected = detect_platform_from_text(raw_text)
+        if detected in ("youtube", "twitch", "niconico"):
+            plat = detected
+
+    if plat == "youtube":
+        from adapters import parse_youtube_chat
+
+        return parse_youtube_chat(
+            raw_text,
+            include_meta=include_meta,
+            bucket_sec=bucket_sec,
+            primary_salt=primary_salt,
+            secondary_salt=secondary_salt,
+        )
+    if plat == "twitch":
+        from adapters import parse_twitch_chat
+
+        return parse_twitch_chat(
+            raw_text,
+            include_meta=include_meta,
+            bucket_sec=bucket_sec,
+            primary_salt=primary_salt,
+            secondary_salt=secondary_salt,
+        )
+    if plat == "niconico":
+        from adapters import parse_niconico_chat
+
+        return parse_niconico_chat(
+            raw_text,
+            include_meta=include_meta,
+            bucket_sec=bucket_sec,
+            primary_salt=primary_salt,
+            secondary_salt=secondary_salt,
+        )
+
     resolved_fmt = detect_format(path_or_text, fmt=fmt)
     if resolved_fmt == "xml":
-        raw_text, _ = _read_source_text(path_or_text)
         if include_meta:
             meta_rows = parse_xml_with_metadata(
                 raw_text,
@@ -297,7 +343,7 @@ def load_corpus(
 
     if resolved_fmt == "csv":
         return parse_csv(
-            path_or_text,
+            raw_text,
             col_map=col_map,
             include_meta=include_meta,
             bucket_sec=bucket_sec,
@@ -305,9 +351,9 @@ def load_corpus(
             secondary_salt=secondary_salt,
         )
 
-    if resolved_fmt == "jsonl":
+    if resolved_fmt in ("jsonl", "json"):
         return parse_jsonl(
-            path_or_text,
+            raw_text,
             col_map=col_map,
             include_meta=include_meta,
             bucket_sec=bucket_sec,

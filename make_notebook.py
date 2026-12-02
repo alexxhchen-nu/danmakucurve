@@ -243,10 +243,23 @@ else:
 """
 
 
+WEB_UI = """
+#@title ④（可选）在个人 Colab 中一键弹出图形界面（数据仅留在你的个人会话）
+启动网页界面 = False  #@param {type:"boolean"}
+if 启动网页界面:
+    import subprocess, sys
+    subprocess.check_call([sys.executable, "-m", "pip", "-q", "install", "gradio>=4.0"])
+    if WORKDIR not in sys.path:
+        sys.path.insert(0, WORKDIR)
+    import app
+    app.build_app().launch(share=True)
+"""
+
+
 def setup_cell():
     lines = [
         "#@title ② 准备环境（不用改，约 1 分钟）",
-        "!pip -q install jieba cnsenti",
+        "!pip -q install jieba cnsenti PyYAML numpy",
         "!apt-get -qq install -y fonts-noto-cjk > /dev/null",
         "import os",
         f'WORKDIR = "{WORKDIR}"',
@@ -270,7 +283,7 @@ def build(path=os.path.join(HERE, "DanmakuCurve.ipynb")):
             "kernelspec": {"name": "python3", "display_name": "Python 3"},
             "language_info": {"name": "python"},
         },
-        "cells": [md(INTRO), code(SETTINGS), setup_cell(), code(API), code(RUN)],
+        "cells": [md(INTRO), code(SETTINGS), setup_cell(), code(API), code(RUN), code(WEB_UI)],
     }
     with open(path, "w", encoding="utf-8") as f:
         json.dump(nb, f, ensure_ascii=False, indent=1)

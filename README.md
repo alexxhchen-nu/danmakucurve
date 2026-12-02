@@ -244,10 +244,12 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 |---|---|
 | `danmaku.py` | fetch, parse, and anonymize metadata · 抓弹幕 + 解析 XML + 匿名元数据 |
 | `importers.py` | platform-agnostic XML/CSV/JSONL corpus loader · 平台无关语料导入层 |
+| `adapters.py` | YouTube Live Chat, Twitch VOD Chat & Niconico adapters · 跨平台语料适配器 |
 | `taxonomy.py` & `taxonomies/` | external YAML taxonomy loader & built-in templates · 外部 YAML 标签体系与内置模板 |
 | `label.py` | rules, word list, and CSV writer · 规则、词表与 CSV 导出 |
 | `llm_label.py` | Qwen HF soft-prob labeling & lightweight context prompting · Qwen 软概率与轻量语境提示 |
 | `vllm_label.py` | optional vLLM prefix-cached batch inference · 可选 vLLM 前缀缓存高吞吐推理 |
+| `distill.py` | zero-labor pure-NumPy student distillation sample & teacher comparison · 轻量学生蒸馏样例与零人工对比体检 |
 | `curve.py` | adaptive binning, relative progress, sparsity, peak summary & CI band plotting · 自适应分箱、相对进度、峰值摘要与置信带画图 |
 | `calibrate.py` | simplex-constrained proportion calibration, temperature scaling & Bootstrap/Wilson CIs · 单形比例校准、温度缩放与置信区间 |
 | `cache.py` | SQLite WAL fetch & label cache · 本地 SQLite 抓取与文本软概率缓存 |

@@ -72,4 +72,4 @@
 |---|---|---|
 | **v1.0 最小通用闭环（Stage 1，已落地）** | 任意领域研究者与非技术用户（10–100 视频） | 通用 CSV/JSONL 导入器、YAML 标签体系 + 网页端模板下拉与导出、按时长自适应分箱与 0%–100% 进度轴、白话峰值摘要、`run_manifest.json`、SQLite 缓存与 `--resume` |
 | **Stage 2（论文级批量，已落地）** | 跨垂类学术团队（100–2,000 视频） | vLLM 前缀缓存推理（`vllm_label.py`）、多垂类人工双标与硬/软混淆矩阵（`validate.py`）、软概率比例校准与 Bootstrap/Wilson 置信区间（`calibrate.py`）、轻量视频语境提示与 `label_cache_v2` 隔离 |
-| **Stage 3（公开托管与万级规模）** | 公开社区与跨平台研究（10,000+ 视频） | 教师模型蒸馏轻量分类器、YouTube/Twitch/Niconico 适配器、Hugging Face Spaces / 异步云端托管部署、PyPI 正式发布 |
+| **Stage 3（本地优先框架与跨平台，已落地）** | 公开社区与跨平台研究（10,000+ 视频） | 纯 NumPy 轻量学生蒸馏样例与零人工红绿灯对比体检（`distill.py`）、YouTube/Twitch/Niconico 跨平台适配器（`adapters.py`）、本地双击启动器与个人 Colab 图形界面增强、PyPI 规范打包与 OIDC CI/发布工作流 |

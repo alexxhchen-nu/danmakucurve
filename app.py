@@ -147,6 +147,7 @@ def analyze_danmaku(
     custom_taxonomy_rows=None,
     auto_bin=False,
     relative_progress=False,
+    platform="auto",
 ):
     """核心分析入口，与 Gradio 解耦以便离线单元测试。
 
@@ -185,6 +186,7 @@ def analyze_danmaku(
         col_map=col_map,
         include_meta=bool(include_meta),
         bucket_sec=3600,
+        platform=platform,
     )
 
     tax = resolve_web_taxonomy(taxonomy_name, custom_rows=custom_taxonomy_rows)
@@ -292,8 +294,8 @@ def build_app():
                     label="B 站视频链接或 BV 号（选择「B 站链接」时使用）",
                 )
                 xml_file = gr.File(
-                    file_types=[".xml", ".csv", ".jsonl", ".ndjson"],
-                    label="上传语料文件（支持 .xml / .csv / .jsonl）",
+                    file_types=[".xml", ".csv", ".jsonl", ".ndjson", ".json"],
+                    label="上传语料文件（支持 B 站/Niconico XML、CSV、JSONL、YouTube/Twitch JSON）",
                 )
                 taxonomy_choice = gr.Dropdown(
                     choices=list(TAXONOMY_PRESETS.keys()),
