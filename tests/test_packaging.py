@@ -1,7 +1,10 @@
 """Stage 3 PyPI 打包元数据、入口点、本地启动器与 CI/OIDC 工作流离线校验。"""
 import importlib
 import os
-import tomllib
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10 fallback (tomli ships with pytest)
+    import tomli as tomllib
 import yaml
 
 from manifest import TOOL_VERSION
