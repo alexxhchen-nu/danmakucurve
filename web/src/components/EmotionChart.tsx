@@ -41,14 +41,26 @@ export function EmotionChart({
   const t = getCopy(lang);
 
   useEffect(() => {
-    if (!containerRef.current) return;
-    const instance = echarts.init(containerRef.current);
+    const el = containerRef.current;
+    if (!el) return;
+    const instance = echarts.init(el);
     chartRef.current = instance;
 
-    const handleResize = () => instance.resize();
+    let rafId = 0;
+    const handleResize = () => {
+      cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => instance.resize());
+    };
     window.addEventListener("resize", handleResize);
+
+    const observer =
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(handleResize) : null;
+    observer?.observe(el);
+
     return () => {
+      cancelAnimationFrame(rafId);
       window.removeEventListener("resize", handleResize);
+      observer?.disconnect();
       instance.dispose();
       chartRef.current = null;
     };

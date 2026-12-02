@@ -4,6 +4,16 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-02T17:27:00-06:00` — Collapsible Data Source Rail & Live ECharts Width Expansion
+
+- **Files / Scope**: `web/src/App.tsx`, `web/src/components/EmotionChart.tsx`, `web/src/index.css`, `web/src/i18n.ts`.
+- **Key Changes & Decisions**:
+  - Added desktop collapsible 330px ↔ 56px icon-rail sidebar (`glide` expand, 220ms `--ease-out` collapse, `[` keyboard shortcut, `localStorage` persistence) giving the analytical stage ~30% more horizontal chart width.
+  - Added `ResizeObserver` on the ECharts container so the emotion curve reflows smoothly in real time during sidebar collapse/expand.
+- **Verification**: `web/` `tsc -b && vite build` clean (7.37s); live preview verified at `http://127.0.0.1:18080`.
+
+---
+
 ## `2026-12-02T17:23:00-06:00` — Decoupled FastAPI Backend & Modern React/ECharts Studio Web UI
 
 - **Files / Scope**: `api.py`, `tests/test_api.py`, `web/` (`App.tsx`, `EmotionChart.tsx`, `PeakCards.tsx`, `CommentInspector.tsx`, `BackendModal.tsx`, `i18n.ts`, `apiClient.ts`, `useAnimatedNumber.ts`, `export.ts`), `pyproject.toml`, `.github/workflows/ci.yml`, `.gitignore`.

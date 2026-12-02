@@ -16,6 +16,9 @@ import {
   MessageSquare,
   Moon,
   Music2,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Play,
   Plus,
   Server,
   SlidersHorizontal,
@@ -105,6 +108,13 @@ export default function App() {
       return false;
     }
   });
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("danmakucurve_sidebar_collapsed") === "true";
+    } catch {
+      return false;
+    }
+  });
 
   // Backend connection state
   const [apiBase, setApiBase] = useState<string>(() => getStoredApiBase());
@@ -152,6 +162,26 @@ export default function App() {
       // ignore
     }
   }, [dark]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("danmakucurve_sidebar_collapsed", String(sidebarCollapsed));
+    } catch {
+      // ignore
+    }
+  }, [sidebarCollapsed]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "[" || e.metaKey || e.ctrlKey || e.altKey) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      e.preventDefault();
+      setSidebarCollapsed((prev) => !prev);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   const loadBackendInfo = useCallback(async (base: string) => {
     try {
@@ -351,9 +381,78 @@ export default function App() {
       </header>
 
       {/* Main Studio Body */}
-      <div className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-5 grid grid-cols-1 lg:grid-cols-[330px_1fr] gap-6 items-start">
+      <div
+        data-collapsed={sidebarCollapsed ? "true" : "false"}
+        className="studio-grid flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-5 grid grid-cols-1 gap-6 items-start"
+      >
         {/* Left Controls Rail */}
-        <aside className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 space-y-5 lg:sticky lg:top-[76px]">
+        <aside
+          className={`rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] lg:sticky lg:top-[76px] overflow-hidden ${
+            sidebarCollapsed ? "p-4 lg:p-2" : "p-4"
+          }`}
+        >
+          {/* Desktop Collapsed 56px Icon Rail */}
+          {sidebarCollapsed && (
+            <div className="hidden lg:flex flex-col items-center gap-2 py-1">
+              <button
+                type="button"
+                onClick={() => setSidebarCollapsed(false)}
+                title={t.expandPanel}
+                aria-label={t.expandPanel}
+                className="pressable w-9 h-9 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+              >
+                <PanelLeftOpen className="w-4 h-4" strokeWidth={1.8} />
+              </button>
+
+              <div className="w-5 h-px bg-[var(--border-hairline)] my-0.5" />
+
+              {(
+                [
+                  { id: "sample", label: t.tabSample, icon: Sparkles },
+                  { id: "bilibili", label: t.tabBilibili, icon: Link2 },
+                  { id: "upload", label: t.tabUpload, icon: Upload },
+                ] as const
+              ).map(({ id, label, icon: Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => {
+                    setSourceType(id);
+                    setSidebarCollapsed(false);
+                  }}
+                  title={label}
+                  aria-label={label}
+                  className={`pressable w-9 h-9 rounded-lg flex items-center justify-center cursor-pointer ${
+                    sourceType === id
+                      ? "bg-[var(--accent-soft)] text-[var(--accent-primary)]"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                  }`}
+                >
+                  <Icon className="w-4 h-4" strokeWidth={1.8} />
+                </button>
+              ))}
+
+              <div className="w-5 h-px bg-[var(--border-hairline)] my-0.5" />
+
+              <button
+                type="button"
+                disabled={loading || !health}
+                onClick={() => executeAnalyze()}
+                title={t.runBtn}
+                aria-label={t.runBtn}
+                className="pressable w-9 h-9 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-50 text-white flex items-center justify-center cursor-pointer disabled:cursor-not-allowed"
+              >
+                {loading ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Play className="w-4 h-4 fill-current" />
+                )}
+              </button>
+            </div>
+          )}
+
+          {/* Full Controls Content (always visible on mobile, visible on desktop when expanded) */}
+          <div className={`space-y-5 ${sidebarCollapsed ? "lg:hidden" : ""}`}>
           {/* Mobile mode switcher */}
           <div className="flex sm:hidden rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-0.5 text-xs">
             <button
@@ -382,9 +481,20 @@ export default function App() {
 
           {/* 1. Data Source */}
           <div className="space-y-3">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
-              <Database className="w-3.5 h-3.5 text-[var(--text-muted)]" strokeWidth={1.8} />
-              <span>{t.sourceHeading}</span>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+                <Database className="w-3.5 h-3.5 text-[var(--text-muted)]" strokeWidth={1.8} />
+                <span>{t.sourceHeading}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSidebarCollapsed(true)}
+                title={t.collapsePanel}
+                aria-label={t.collapsePanel}
+                className="pressable hidden lg:inline-flex items-center justify-center w-7 h-7 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+              >
+                <PanelLeftClose className="w-4 h-4" strokeWidth={1.8} />
+              </button>
             </div>
             <div className="grid grid-cols-3 gap-1 rounded-lg bg-[var(--bg-subtle)] p-1 text-xs">
               {(
@@ -743,6 +853,7 @@ export default function App() {
           <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
             {t.nonPoliticalNote}
           </p>
+          </div>
         </aside>
 
         {/* Main Analytical Stage */}

@@ -232,6 +232,20 @@ select {
   transition: width var(--spring-glide-duration) var(--spring-glide);
 }
 
+/* Collapsible desktop studio grid (oil-motion-effect: glide expand, 220ms ease-out collapse) */
+@media (min-width: 1024px) {
+  .studio-grid {
+    display: grid;
+    grid-template-columns: 330px minmax(0, 1fr);
+    transition: grid-template-columns var(--spring-glide-duration) var(--spring-glide);
+  }
+
+  .studio-grid[data-collapsed="true"] {
+    grid-template-columns: 56px minmax(0, 1fr);
+    transition: grid-template-columns 220ms var(--ease-out);
+  }
+}
+
 /* Subtle custom scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
@@ -253,7 +267,8 @@ select {
   .card-lift,
   .modal-panel,
   .theme-icon-wrap,
-  .share-segment {
+  .share-segment,
+  .studio-grid {
     transition-duration: 0.01ms !important;
     transform: none !important;
   }

@@ -1,7 +1,7 @@
 # HANDOFF.md — Live Session Handoff
 
-- **Last Updated**: `2026-12-02T17:23:00-06:00`
-- **Branch / Sync**: `main` synced with `origin/main` (decoupled FastAPI + React/Vite/ECharts Studio Web UI shipped)
+- **Last Updated**: `2026-12-02T17:27:00-06:00`
+- **Branch / Sync**: `main` synced with `origin/main` (decoupled FastAPI + React/Vite/ECharts Studio Web UI + collapsible sidebar shipped)
 - **Latest Live Release**: `v1.1.2` (tag `v1.1.2` @ `2a2d704`)
   - PyPI: https://pypi.org/project/danmakucurve/1.1.2/
   - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.1.2
@@ -19,13 +19,13 @@
 - **v1.1.0 (`ede5f68` / `cb7f0f2`)**: Local-first framework (`run.analyze_corpus`, `launch_web.bat`, `launch_web.command`), cross-platform adapters (YouTube/Twitch/Niconico), zero-labor distilled CPU sample model + traffic-light scorecard (`distill.py`), personal Colab Gradio launcher, PyPI OIDC publishing.
 - **v1.1.1 (`29e2480`)**: Full-repo 18-finding audit fixed in parallel via Swarm (+29 regression tests), cross-OS LF normalization in `make_notebook.py`.
 - **v1.1.2 (`2a2d704`)**: Bundled `data/*.xml` into PyPI wheel (fixed `uvx` Web UI sample-not-found error), added bilingual (`简体中文` / `English`) and Simple vs Developer/Researcher modes to `app.py`, added `docs/tutorial.md` and two-track `README.md`.
-- **Decoupled Modern Web UI (`api.py` + `web/`)**: Added CORS-enabled FastAPI backend (`api.py`, `danmakucurve-api`, `tests/test_api.py`) and independent React 19 + TypeScript + Vite + Tailwind v4 + ECharts Studio frontend (`web/`). Styled with Cal Sans + Inter/Noto Sans SC, warm alabaster/coral/espresso light & dark themes, physics spring motion (`oil-motion-effect` audit `✗ = 0`), full bilingual label sync (`localizeLabel`), interactive ECharts curve + peak cards + comment explorer, and client-side UTF-8 BOM CSV / PNG / Manifest export.
+- **Decoupled Modern Web UI (`api.py` + `web/`)**: Added CORS-enabled FastAPI backend (`api.py`, `danmakucurve-api`, `tests/test_api.py`) and independent React 19 + TypeScript + Vite + Tailwind v4 + ECharts Studio frontend (`web/`). Styled with Cal Sans + Inter/Noto Sans SC, warm alabaster/coral/espresso light & dark themes, physics spring motion (`oil-motion-effect` audit `✗ = 0`), full bilingual label sync (`localizeLabel`), collapsible 330px ↔ 56px icon-rail sidebar (`[` shortcut + `ResizeObserver` live ECharts expansion), interactive ECharts curve + peak cards + comment explorer, and client-side UTF-8 BOM CSV / PNG / Manifest export.
 
 ## 2. Next Up (Active Backlog)
 
-1. **Collapsible Data Source Panel**: Explore & implement a collapsible left control rail so the analytical exploration stage gets full width after analysis runs (with `ResizeObserver` on ECharts).
-2. **Frontend Static Deployment & Colab Tunnel Guide**: Add Cloudflare Pages / Vercel deployment config and a 1-click Colab FastAPI backend launcher.
-3. **ECharts Lazy Chunking**: Split ECharts into an async chunk so cold first-load frames stay under 50ms.
+1. **Frontend Static Deployment & Colab Tunnel Guide**: Add Cloudflare Pages / Vercel deployment config and a 1-click Colab FastAPI backend launcher.
+2. **ECharts Lazy Chunking**: Split ECharts into an async chunk so cold first-load frames stay under 50ms.
+3. **Interactive Hover Popover for Emotion Templates**: Expand the current lightweight hover tooltip on emotion pills into a richer "Learn more" popover when needed.
 
 ## 3. Known Environment & Operational Quirks
 
