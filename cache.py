@@ -107,14 +107,14 @@ class DanmakuCache:
         """写入原始抓取缓存。"""
         day = fetched_date or _today_utc()
         with self._lock:
-            self._conn.execute(
-                """
-                INSERT OR REPLACE INTO fetch_cache (bvid, page, fetched_date, title, xml_text, created_at)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """,
-                (str(bvid), int(page), str(day), str(title), str(xml_text), _now_utc()),
-            )
-            self._conn.commit()
+            with self._conn:
+                self._conn.execute(
+                    """
+                    INSERT OR REPLACE INTO fetch_cache (bvid, page, fetched_date, title, xml_text, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (str(bvid), int(page), str(day), str(title), str(xml_text), _now_utc()),
+                )
 
     def get_labels_bulk(self, backend_id, taxonomy_hash, texts, context_hash=""):
         """批量查询文本级标注缓存，返回 {text: (label, probs_dict)}。
@@ -156,15 +156,45 @@ class DanmakuCache:
 
     def get_labels_bulk_ctx(self, backend_id, taxonomy_hash, ctx_text_pairs):
         """按 (context_hash, text) 联合键批量查询，返回 {(context_hash, text): (label, probs_dict)}。"""
-        by_ctx = {}
-        for ctx, txt in ctx_text_pairs:
-            c = "" if ctx is None else str(ctx)
-            by_ctx.setdefault(c, []).append(txt)
+        norm_pairs = list(dict.fromkeys(
+            ("" if ctx is None else str(ctx), str(txt))
+            for ctx, txt in ctx_text_pairs
+        ))
+        if not norm_pairs:
+            return {}
         out = {}
-        for c, texts in by_ctx.items():
-            hits = self.get_labels_bulk(backend_id, taxonomy_hash, texts, context_hash=c)
-            for txt, val in hits.items():
-                out[(c, txt)] = val
+        pair_chunk_size = 400
+        text_chunk_size = 500
+        b_id = str(backend_id)
+        t_hash = str(taxonomy_hash)
+        with self._lock:
+            for i in range(0, len(norm_pairs), pair_chunk_size):
+                chunk = norm_pairs[i:i + pair_chunk_size]
+                values_sql = ",".join("(?, ?)" for _ in chunk)
+                sql_v2 = (
+                    f"SELECT context_hash, text, label, probs_json FROM label_cache_v2 "
+                    f"WHERE backend_id = ? AND taxonomy_hash = ? "
+                    f"AND (context_hash, text) IN (VALUES {values_sql})"
+                )
+                params_v2 = [b_id, t_hash]
+                for c, t in chunk:
+                    params_v2.append(c)
+                    params_v2.append(t)
+                for c, txt, lab, p_json in self._conn.execute(sql_v2, params_v2):
+                    out[(c, txt)] = (lab, json.loads(p_json))
+
+            # 无语境模式下，对 v2 未命中项只读回退 v1.0.0 旧 label_cache
+            missed_no_ctx = [t for c, t in norm_pairs if c == "" and (c, t) not in out]
+            for i in range(0, len(missed_no_ctx), text_chunk_size):
+                chunk = missed_no_ctx[i:i + text_chunk_size]
+                placeholders = ",".join("?" for _ in chunk)
+                sql_v1 = (
+                    f"SELECT text, label, probs_json FROM label_cache "
+                    f"WHERE backend_id = ? AND taxonomy_hash = ? AND text IN ({placeholders})"
+                )
+                params_v1 = [b_id, t_hash, *chunk]
+                for txt, lab, p_json in self._conn.execute(sql_v1, params_v1):
+                    out[("", txt)] = (lab, json.loads(p_json))
         return out
 
     def put_labels_bulk(self, backend_id, taxonomy_hash, items, context_hash=""):
@@ -194,11 +224,11 @@ class DanmakuCache:
         if not rows:
             return
         with self._lock:
-            self._conn.executemany(
-                """
-                INSERT OR REPLACE INTO label_cache_v2 (backend_id, taxonomy_hash, context_hash, text, label, probs_json, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                """,
-                rows,
-            )
-            self._conn.commit()
+            with self._conn:
+                self._conn.executemany(
+                    """
+                    INSERT OR REPLACE INTO label_cache_v2 (backend_id, taxonomy_hash, context_hash, text, label, probs_json, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    rows,
+                )

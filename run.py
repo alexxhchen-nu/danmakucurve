@@ -8,6 +8,7 @@
       --include-meta（导出分桶发送时间与双盐脱敏发送者） --meta-bucket-sec 3600 --meta-salt <salt>
 """
 import argparse
+import inspect
 import os
 import time
 from collections import Counter
@@ -15,7 +16,7 @@ from collections import Counter
 from cache import DEFAULT_CACHE_DB, DanmakuCache
 from danmaku import bvid_from_url, fetch_xml
 from importers import detect_format, load_corpus
-from label import LABELS, label_all, write_csv
+from label import label_all, write_csv
 from curve import plot, resolve_bin_sec, summarize_peaks
 from manifest import build_single_manifest, sha256_file, sha256_text, write_manifest
 from taxonomy import load_taxonomy
@@ -143,7 +144,7 @@ def main(argv=None):
         from batch import run_batch
 
         labeler, backend_name, model_id = _make_labeler(
-            backend_kind, model_name=a.model, taxonomy=(tax if a.taxonomy else None), student_model=a.student_model
+            backend_kind, model_name=a.model, taxonomy=tax, student_model=a.student_model
         )
         val_rep_batch = None
         val_sha_batch = None
@@ -178,7 +179,8 @@ def main(argv=None):
             meta_bucket_sec=a.meta_bucket_sec,
             meta_salt=a.meta_salt,
             col_map=col_map,
-            taxonomy=tax if a.taxonomy else None,
+            platform=a.platform,
+            taxonomy=tax,
             labeler=labeler,
             backend_name=backend_name if labeler is not None else None,
             model_id=model_id,
@@ -263,7 +265,7 @@ def main(argv=None):
             from llm_label import build_comment_contexts, label_all_llm
 
             labeler, backend_desc, model_id = _make_labeler(
-                backend_kind, model_name=a.model, taxonomy=(tax if a.taxonomy else None), student_model=a.student_model
+                backend_kind, model_name=a.model, taxonomy=tax, student_model=a.student_model
             )
             prefix_caching_enabled = bool(getattr(labeler, "prefix_caching_enabled", False))
             ctxs = build_comment_contexts(
@@ -273,21 +275,21 @@ def main(argv=None):
                 context_window=a.context_window,
                 bypass_fixed=a.context_bypass_fixed,
             )
-            call_kw = {"return_probs": True, "cache": cache_obj, "cache_stats": cache_stats}
+            extra_kw = {"taxonomy": tax, "cache": cache_obj, "cache_stats": cache_stats}
             if a.batch_size is not None:
-                call_kw["batch_size"] = a.batch_size
+                extra_kw["batch_size"] = a.batch_size
             if ctxs is not None:
-                call_kw["contexts"] = ctxs
+                extra_kw["contexts"] = ctxs
             if a.context_bypass_fixed:
-                call_kw["bypass_fixed"] = True
-            try:
-                scored = label_all_llm(rows, labeler, **call_kw)
-            except TypeError:
-                scored = label_all_llm(rows, labeler, return_probs=True)
+                extra_kw["bypass_fixed"] = True
+            sig = inspect.signature(labeler.label_texts_with_probs)
+            accepts_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+            filtered_kw = extra_kw if accepts_var_kw else {k: v for k, v in extra_kw.items() if k in sig.parameters}
+            scored = label_all_llm(rows, labeler, return_probs=True, **filtered_kw)
             labeled = [(t, txt, lab) for t, txt, lab, _ in scored]
             probs = [p for _, _, _, p in scored]
         else:
-            labeled = label_all(rows, taxonomy=tax if a.taxonomy else None)
+            labeled = label_all(rows, taxonomy=tax)
             backend_desc = "规则+词表"
     finally:
         if cache_obj is not None:

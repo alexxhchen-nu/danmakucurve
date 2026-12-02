@@ -190,6 +190,161 @@ class TestBatchMode(unittest.TestCase):
                 resume=True,
             )
             self.assertTrue(any("taxonomy_hash" in w for w in r4["warnings"]))
+            # Resumed results include sparsity key
+            self.assertIn("sparsity", r2["results"][0])
+
+    def test_batch_resume_requires_calibration_artifacts_when_calibrate_set(self):
+        xml_a = '<?xml version="1.0" encoding="UTF-8"?><i><d p="1.0,1,25,16777215">哈哈哈</d><d p="6.0,1,25,16777215">泪目了</d></i>'
+        fetch_calls = []
+
+        def fake_fetch(target):
+            fetch_calls.append(target)
+            return "A", xml_a
+
+        with tempfile.TemporaryDirectory() as d:
+            # First run with calibrate_method="soft_avg" + labeler -> creates bin_stats & calibrated_curve
+            r1 = run_batch(
+                ["BV1JjZsYHEHE"],
+                out_dir=d,
+                bin_sec=5,
+                fetcher=fake_fetch,
+                labeler=_MockLabeler(),
+                calibrate_method="soft_avg",
+                bootstrap_n=0,
+            )
+            self.assertEqual(r1["errors"], [])
+            self.assertEqual(len(r1["results"]), 1)
+            bin_stats = os.path.join(d, "bin_stats_BV1JjZsYHEHE.csv")
+            cal_json = os.path.join(d, "calibrated_curve_BV1JjZsYHEHE.json")
+            self.assertTrue(os.path.isfile(bin_stats))
+            self.assertTrue(os.path.isfile(cal_json))
+
+            # Resume with both calibration artifacts present -> skips
+            fetch_calls.clear()
+            r2 = run_batch(
+                ["BV1JjZsYHEHE"],
+                out_dir=d,
+                bin_sec=5,
+                fetcher=fake_fetch,
+                labeler=_MockLabeler(),
+                calibrate_method="soft_avg",
+                bootstrap_n=0,
+                resume=True,
+            )
+            self.assertEqual(r2["resumed_skipped"], 1)
+            self.assertEqual(fetch_calls, [])
+
+            # Delete calibrated_curve JSON -> resume must rerun
+            os.remove(cal_json)
+            r3 = run_batch(
+                ["BV1JjZsYHEHE"],
+                out_dir=d,
+                bin_sec=5,
+                fetcher=fake_fetch,
+                labeler=_MockLabeler(),
+                calibrate_method="soft_avg",
+                bootstrap_n=0,
+                resume=True,
+            )
+            self.assertEqual(r3["resumed_skipped"], 0)
+            self.assertEqual(fetch_calls, ["BV1JjZsYHEHE"])
+            self.assertTrue(os.path.isfile(cal_json))
+
+    def test_batch_per_item_plot_failure_isolated_into_errors(self):
+        from unittest import mock
+
+        xml_a = '<?xml version="1.0" encoding="UTF-8"?><i><d p="1.0,1,25,16777215">哈哈哈</d></i>'
+        xml_b = '<?xml version="1.0" encoding="UTF-8"?><i><d p="2.0,1,25,16777215">泪目了</d></i>'
+
+        def fake_fetch(target):
+            return ("A", xml_a) if target == "BV1JjZsYHEHE" else ("B", xml_b)
+
+        import batch as batch_mod
+
+        real_plot = batch_mod.plot
+
+        def flaky_plot(labeled, png_path, *args, **kwargs):
+            if "BV1JjZsYHEHE" in png_path:
+                raise RuntimeError("plot disk error")
+            return real_plot(labeled, png_path, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as d:
+            with mock.patch.object(batch_mod, "plot", side_effect=flaky_plot):
+                report = run_batch(
+                    ["BV1JjZsYHEHE", "BV1YNZvYzELw"],
+                    out_dir=d,
+                    bin_sec=5,
+                    fetcher=fake_fetch,
+                )
+            self.assertEqual(len(report["results"]), 1)
+            self.assertEqual(report["results"][0]["slug"], "BV1YNZvYzELw")
+            self.assertEqual(len(report["errors"]), 1)
+            self.assertEqual(report["errors"][0]["target"], "BV1JjZsYHEHE")
+            self.assertIn("plot disk error", report["errors"][0]["error"])
+
+    def test_cli_batch_forwards_platform_and_fetch_many_tallies_cache_stats(self):
+        from unittest import mock
+        import batch as batch_mod
+        from cache import DanmakuCache
+
+        captured_platforms = []
+        real_load_corpus = batch_mod.load_corpus
+
+        def spy_load_corpus(*args, **kwargs):
+            captured_platforms.append(kwargs.get("platform"))
+            return real_load_corpus(*args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as d:
+            with mock.patch.object(batch_mod, "load_corpus", side_effect=spy_load_corpus):
+                run.main([
+                    "--batch", SAMPLE_1,
+                    "--platform", "bilibili",
+                    "--out-dir", d,
+                    "--bin", "5",
+                ])
+            self.assertEqual(captured_platforms, ["bilibili"])
+
+            # Verify fetch_many multi-threaded cache_stats tallying
+            db = os.path.join(d, "fetch_stats.sqlite")
+            xml = '<?xml version="1.0" encoding="UTF-8"?><i><d p="1.0,1,25,16777215">哈哈哈</d></i>'
+            targets = [f"BV100000000{i}" for i in range(6)]
+            with DanmakuCache(db) as c:
+                stats1 = {"fetch_hits": 0, "fetch_misses": 0}
+                batch_mod.fetch_many(targets, max_workers=4, fetcher=lambda t: (t, xml), cache=c, cache_stats=stats1)
+                self.assertEqual(stats1, {"fetch_hits": 0, "fetch_misses": 6})
+
+                stats2 = {"fetch_hits": 0, "fetch_misses": 0}
+                batch_mod.fetch_many(targets, max_workers=4, fetcher=lambda t: (t, xml), cache=c, cache_stats=stats2)
+                self.assertEqual(stats2, {"fetch_hits": 6, "fetch_misses": 0})
+
+    def test_batch_delegates_cache_to_labeler(self):
+        xml_a = '<?xml version="1.0" encoding="UTF-8"?><i><d p="1.0,1,25,16777215">测试句</d></i>'
+        seen_kwargs = []
+
+        class _CacheAwareLabeler:
+            backend_id = "cache-aware"
+
+            def label_texts_with_probs(self, texts, progress=None, taxonomy=None, cache=None, cache_stats=None):
+                seen_kwargs.append({"cache": cache, "cache_stats": cache_stats, "taxonomy": taxonomy})
+                if cache_stats is not None:
+                    cache_stats["label_misses"] = cache_stats.get("label_misses", 0) + len(texts)
+                return [("无感", {k: (1.0 if k == "无感" else 0.0) for k in LABELS}) for _ in texts]
+
+        with tempfile.TemporaryDirectory() as d:
+            db = os.path.join(d, "delegated.sqlite")
+            report = run_batch(
+                ["BV1aaaaaaaaaa"],
+                out_dir=d,
+                bin_sec=5,
+                fetcher=lambda _t: ("A", xml_a),
+                labeler=_CacheAwareLabeler(),
+                cache_db=db,
+            )
+            self.assertEqual(len(seen_kwargs), 1)
+            self.assertIsNotNone(seen_kwargs[0]["cache"])
+            self.assertIs(seen_kwargs[0]["cache_stats"], report["cache_stats"])
+            self.assertIsNotNone(seen_kwargs[0]["taxonomy"])
+            self.assertEqual(report["cache_stats"]["label_misses"], 1)
 
 
 if __name__ == "__main__":

@@ -76,6 +76,38 @@ class TestPipeline(unittest.TestCase):
             with open(png, "rb") as f:
                 self.assertEqual(f.read(8), b"\x89PNG\r\n\x1a\n")
 
+    def test_run_filters_kwargs_via_signature_and_does_not_swallow_type_error(self):
+        from unittest import mock
+
+        class _MinimalLabeler:
+            model_name = "minimal"
+
+            def label_texts_with_probs(self, texts):
+                return [("无感", {k: (1.0 if k == "无感" else 0.0) for k in LABELS}) for _ in texts]
+
+        class _BrokenLabeler:
+            model_name = "broken"
+
+            def label_texts_with_probs(self, texts, taxonomy=None, cache=None, cache_stats=None):
+                raise TypeError("internal bug inside labeler")
+
+        with tempfile.TemporaryDirectory() as d:
+            xml_path = os.path.join(d, "mini.xml")
+            with open(xml_path, "w", encoding="utf-8") as f:
+                f.write('<?xml version="1.0" encoding="UTF-8"?><i><d p="1.0,1,25,16777215">测试</d></i>')
+            png = os.path.join(d, "out.png")
+            csv_path = os.path.join(d, "out.csv")
+
+            # Minimal labeler works without triggering TypeError
+            with mock.patch.object(run, "_make_labeler", return_value=(_MinimalLabeler(), "minimal", "minimal")):
+                labeled = run.main(["--xml", xml_path, "--llm", "--no-cache", "--out", png, "--csv", csv_path])
+            self.assertEqual(len(labeled), 1)
+
+            # Internal TypeError inside labeler must NOT be swallowed
+            with mock.patch.object(run, "_make_labeler", return_value=(_BrokenLabeler(), "broken", "broken")):
+                with self.assertRaisesRegex(TypeError, "internal bug inside labeler"):
+                    run.main(["--xml", xml_path, "--llm", "--no-cache", "--out", png, "--csv", csv_path])
+
 
 if __name__ == "__main__":
     unittest.main()

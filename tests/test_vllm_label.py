@@ -168,3 +168,25 @@ def test_cli_backend_conflicts_and_vllm_batch_context_dedup(monkeypatch, tmp_pat
     # Same text "绝了" under two different video titles/contexts was NOT collapsed -> 4 unique (ctx_h, text) keys
     assert report["cache_stats"]["label_misses"] == 4
 
+
+def test_vllm_batch_size_guard_and_default_taxonomy_hash(monkeypatch, tmp_path):
+    """验证 VLLMLabeler 对 batch_size<=0 安全兜底，且 taxonomy=None 与 zh_danmaku_5 共享缓存键。"""
+    tax = load_taxonomy("zh_danmaku_5")
+    fids = [ord(l[0]) for l in tax.labels]
+    fake_vllm = _make_fake_vllm(
+        lambda _p: {fid: types.SimpleNamespace(logprob=s) for fid, s in zip(fids, [2.0, 0.5, 0.0, -0.5, -1.0])}
+    )
+    monkeypatch.setitem(sys.modules, "vllm", fake_vllm)
+
+    labeler = VLLMLabeler("Qwen/Qwen2.5-1.5B-Instruct", taxonomy=None)
+    db = tmp_path / "vllm_guard.sqlite"
+    with DanmakuCache(db) as c:
+        res1 = labeler.label_texts_with_probs(["句子一", "句子二"], batch_size=0, cache=c)
+        assert len(res1) == 2
+        assert len(labeler.llm.calls) == 1
+        # Querying with explicit zh_danmaku_5 taxonomy hits cache -> 0 new calls
+        res2 = labeler.label_texts_with_probs(["句子一", "句子二"], batch_size=-5, taxonomy=tax, cache=c)
+        assert len(labeler.llm.calls) == 1
+        assert res2 == res1
+
+

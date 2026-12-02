@@ -10,8 +10,8 @@ from cache import DanmakuCache
 from curve import bin_counts, plot, resolve_bin_sec, summarize_peaks
 from danmaku import bvid_from_url, fetch_xml
 from importers import detect_format, load_corpus
-from label import LABELS, label_all, write_csv
-from llm_label import build_comment_contexts, compute_context_hash
+from label import label_all, write_csv
+from llm_label import build_comment_contexts
 from manifest import build_batch_manifest, read_manifest, write_manifest
 from taxonomy import load_taxonomy
 
@@ -59,8 +59,18 @@ def _make_slug(target, idx, used):
     return slug
 
 
-def _try_load_completed_result(out_dir, target, slug, bin_sec, active_labels, tax, used_backend):
-    """检查目标是否已产出完整非空的 PNG 与 CSV；有效则返回重建的 (result_dict, summary_row)，否则 None。"""
+def _try_load_completed_result(
+    out_dir,
+    target,
+    slug,
+    bin_sec,
+    active_labels,
+    tax,
+    used_backend,
+    relative_progress=False,
+    calibrate_method=None,
+):
+    """检查目标是否已产出完整非空的 PNG 与 CSV（及校准模式下的校准产物）；有效则返回重建的 (result_dict, summary_row)，否则 None。"""
     png_name = f"curve_{slug}.png"
     csv_name = f"labels_{slug}.csv"
     png_path = os.path.join(out_dir, png_name)
@@ -69,6 +79,13 @@ def _try_load_completed_result(out_dir, target, slug, bin_sec, active_labels, ta
         return None
     if os.path.getsize(png_path) == 0 or os.path.getsize(csv_path) == 0:
         return None
+    if calibrate_method:
+        bin_stats_path = os.path.join(out_dir, f"bin_stats_{slug}.csv")
+        cal_json_path = os.path.join(out_dir, f"calibrated_curve_{slug}.json")
+        if not (os.path.isfile(bin_stats_path) and os.path.isfile(cal_json_path)):
+            return None
+        if os.path.getsize(bin_stats_path) == 0 or os.path.getsize(cal_json_path) == 0:
+            return None
     try:
         labeled = []
         with open(csv_path, encoding="utf-8-sig") as f:
@@ -85,9 +102,15 @@ def _try_load_completed_result(out_dir, target, slug, bin_sec, active_labels, ta
     except Exception:
         return None
 
-    actual_bin_sec, _ = resolve_bin_sec(labeled, bin_sec=bin_sec)
+    actual_bin_sec, is_auto_bin = resolve_bin_sec(labeled, bin_sec=bin_sec)
     counts = Counter(lab for _, _, lab in labeled)
     starts, b_counts = bin_counts(labeled, bin_sec=actual_bin_sec, taxonomy=tax)
+    peak_summary = summarize_peaks(
+        labeled,
+        bin_sec=("auto" if is_auto_bin else actual_bin_sec),
+        taxonomy=tax,
+        relative_progress=relative_progress,
+    )
     totals = [sum(b_counts[l][i] for l in active_labels) for i in range(len(starts))]
     peak_idx = max(range(len(totals)), key=lambda i: totals[i]) if totals else 0
     peak_sec = starts[peak_idx] if starts else 0
@@ -120,6 +143,7 @@ def _try_load_completed_result(out_dir, target, slug, bin_sec, active_labels, ta
         "csv": csv_path,
         "peak_sec": peak_sec,
         "peak_volume": peak_vol,
+        "sparsity": peak_summary["sparsity"],
         "resumed": True,
     }
     return res, row_summary
@@ -142,7 +166,7 @@ def fetch_many(targets, max_workers=3, fetcher=None, cache=None, cache_stats=Non
         try:
             if os.path.isfile(target):
                 with open(target, encoding="utf-8-sig") as f:
-                    return (target, slug, os.path.basename(target), f.read(), None)
+                    return (target, slug, os.path.basename(target), f.read(), None, None)
             bvid = None
             if cache is not None:
                 try:
@@ -152,23 +176,31 @@ def fetch_many(targets, max_workers=3, fetcher=None, cache=None, cache_stats=Non
                 if bvid:
                     hit = cache.get_fetch(bvid)
                     if hit is not None:
-                        if cache_stats is not None:
-                            cache_stats["fetch_hits"] = cache_stats.get("fetch_hits", 0) + 1
-                        return (target, slug, hit[0], hit[1], None)
+                        return (target, slug, hit[0], hit[1], None, "hit")
             title, xml_text = fetch_fn(target)
             if cache is not None and bvid:
                 cache.put_fetch(bvid, title, xml_text)
-                if cache_stats is not None:
-                    cache_stats["fetch_misses"] = cache_stats.get("fetch_misses", 0) + 1
-            return (target, slug, title, xml_text, None)
+                return (target, slug, title, xml_text, None, "miss")
+            return (target, slug, title, xml_text, None, None)
         except Exception as e:
-            return (target, slug, target, None, f"{type(e).__name__}: {e}")
+            return (target, slug, target, None, f"{type(e).__name__}: {e}", None)
 
     workers = max(1, min(int(max_workers), len(indexed) or 1))
     if workers == 1:
-        return [_one(e) for e in indexed]
-    with ThreadPoolExecutor(max_workers=workers) as ex:
-        return list(ex.map(_one, indexed))
+        raw_results = [_one(e) for e in indexed]
+    else:
+        with ThreadPoolExecutor(max_workers=workers) as ex:
+            raw_results = list(ex.map(_one, indexed))
+
+    out = []
+    for target, slug, title, raw_text, err, cache_status in raw_results:
+        if cache_stats is not None:
+            if cache_status == "hit":
+                cache_stats["fetch_hits"] = cache_stats.get("fetch_hits", 0) + 1
+            elif cache_status == "miss":
+                cache_stats["fetch_misses"] = cache_stats.get("fetch_misses", 0) + 1
+        out.append((target, slug, title, raw_text, err))
+    return out
 
 
 def run_batch(
@@ -182,6 +214,7 @@ def run_batch(
     meta_bucket_sec=3600,
     meta_salt=None,
     col_map=None,
+    platform="auto",
     taxonomy=None,
     labeler=None,
     backend_name=None,
@@ -239,7 +272,15 @@ def run_batch(
     for idx, target, slug in all_entries:
         if resume:
             completed = _try_load_completed_result(
-                out_dir, target, slug, bin_sec, active_labels, tax, used_backend
+                out_dir,
+                target,
+                slug,
+                bin_sec,
+                active_labels,
+                tax,
+                used_backend,
+                relative_progress=relative_progress,
+                calibrate_method=calibrate_method,
             )
             if completed is not None:
                 res, row_sum = completed
@@ -285,6 +326,7 @@ def run_batch(
                     include_meta=include_meta,
                     bucket_sec=meta_bucket_sec,
                     primary_salt=meta_salt,
+                    platform=platform,
                 )
                 parsed.append({
                     "orig_idx": orig_idx,
@@ -297,8 +339,7 @@ def run_batch(
             except Exception as e:
                 errors.append({"target": target, "error": f"{type(e).__name__}: {e}"})
 
-        # 单模跨视频合并去重推理 + SQLite 文本级软概率缓存（支持 (context_hash, text) 联合键）
-        key_to_scored = None
+        # 单模跨视频合并推理：直接委托 labeler.label_texts_with_probs 执行语境哈希、去重与 SQLite 缓存
         if labeler is not None and parsed:
             import inspect
 
@@ -308,172 +349,158 @@ def run_batch(
                 or (genre and str(genre).strip())
                 or context_bypass_fixed
             )
-            all_keys = []
-            key_to_ctx = {}
+            all_texts = []
+            all_ctxs = [] if use_ctx_mode else None
             for item in parsed:
-                item_ctxs = (
-                    build_comment_contexts(
+                item_texts = [txt for _, txt in item["rows"]]
+                all_texts.extend(item_texts)
+                if use_ctx_mode:
+                    item_ctxs = build_comment_contexts(
                         item["rows"],
                         video_title=(video_title if video_title is not None else item["title"]),
                         genre=genre or "",
                         context_window=int(context_window or 0),
                         bypass_fixed=bool(context_bypass_fixed),
                     )
-                    if use_ctx_mode
-                    else None
-                )
-                item_keys = []
-                for idx_r, (_, txt) in enumerate(item["rows"]):
-                    ctx_obj = item_ctxs[idx_r] if item_ctxs is not None else None
-                    ctx_h = compute_context_hash(ctx_obj)
-                    k = (ctx_h, txt)
-                    item_keys.append(k)
-                    if k not in key_to_ctx:
-                        key_to_ctx[k] = ctx_obj
-                item["row_keys"] = item_keys
-                all_keys.extend(item_keys)
+                    if item_ctxs is None:
+                        item_ctxs = [None] * len(item_texts)
+                    all_ctxs.extend(item_ctxs)
 
-            unique_keys = list(dict.fromkeys(all_keys))
-            cache_backend_id = (
-                getattr(labeler, "backend_id", None)
-                or model_id
-                or getattr(labeler, "model_name", None)
-                or used_backend
-            )
-            cached_map = {}
-            if cache_obj is not None:
-                cached_map = cache_obj.get_labels_bulk_ctx(cache_backend_id, tax.config_hash, unique_keys)
-                cache_stats["label_hits"] += len(cached_map)
-            missed_keys = [k for k in unique_keys if k not in cached_map]
-            cache_stats["label_misses"] += len(missed_keys)
+            sig = inspect.signature(labeler.label_texts_with_probs)
+            accepts_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+            extra_kw = {
+                "progress": progress,
+                "taxonomy": tax,
+                "cache": cache_obj,
+                "cache_stats": cache_stats,
+            }
+            if batch_size is not None:
+                extra_kw["batch_size"] = int(batch_size)
+            if all_ctxs is not None:
+                extra_kw["contexts"] = all_ctxs
+            if context_bypass_fixed:
+                extra_kw["bypass_fixed"] = True
+            call_kw = extra_kw if accepts_var_kw else {k: v for k, v in extra_kw.items() if k in sig.parameters}
 
-            key_to_scored = dict(cached_map)
-            if missed_keys:
-                missed_texts = [t for _, t in missed_keys]
-                missed_ctxs = [key_to_ctx[k] for k in missed_keys] if use_ctx_mode else None
-                sig = inspect.signature(labeler.label_texts_with_probs)
-                call_kw = {}
-                if "progress" in sig.parameters:
-                    call_kw["progress"] = progress
-                if taxonomy is not None and "taxonomy" in sig.parameters:
-                    call_kw["taxonomy"] = tax
-                if batch_size is not None and "batch_size" in sig.parameters:
-                    call_kw["batch_size"] = int(batch_size)
-                if missed_ctxs is not None and "contexts" in sig.parameters:
-                    call_kw["contexts"] = missed_ctxs
-                if context_bypass_fixed and "bypass_fixed" in sig.parameters:
-                    call_kw["bypass_fixed"] = True
-                scored_missed = labeler.label_texts_with_probs(missed_texts, **call_kw)
-                newly_scored = []
-                for (ctx_h, txt), (lab, p_dict) in zip(missed_keys, scored_missed):
-                    key_to_scored[(ctx_h, txt)] = (lab, p_dict)
-                    newly_scored.append((ctx_h, txt, lab, p_dict))
-                if cache_obj is not None and newly_scored:
-                    cache_obj.put_labels_bulk(cache_backend_id, tax.config_hash, newly_scored)
+            if "cache" in call_kw or "contexts" in call_kw:
+                scored_all = labeler.label_texts_with_probs(all_texts, **call_kw)
+            else:
+                uniq_texts = list(dict.fromkeys(all_texts))
+                scored_uniq = labeler.label_texts_with_probs(uniq_texts, **call_kw) if uniq_texts else []
+                by_text = dict(zip(uniq_texts, scored_uniq))
+                scored_all = [by_text[t] for t in all_texts]
+
+            offset = 0
+            for item in parsed:
+                n_rows = len(item["rows"])
+                item["scored"] = scored_all[offset:offset + n_rows]
+                offset += n_rows
 
         for item in parsed:
-            rows = item["rows"]
-            if key_to_scored is not None:
-                labeled = []
-                probs = []
-                for (t, txt), k in zip(rows, item["row_keys"]):
-                    lab, p_dict = key_to_scored[k]
-                    labeled.append((t, txt, lab))
-                    probs.append(p_dict)
-            else:
-                labeled = label_all(rows, taxonomy=tax)
-                probs = None
+            try:
+                rows = item["rows"]
+                if "scored" in item:
+                    labeled = []
+                    probs = []
+                    for (t, txt), (lab, p_dict) in zip(rows, item["scored"]):
+                        labeled.append((t, txt, lab))
+                        probs.append(p_dict)
+                else:
+                    labeled = label_all(rows, taxonomy=tax)
+                    probs = None
 
-            png_name = f"curve_{item['slug']}.png"
-            csv_name = f"labels_{item['slug']}.csv"
-            png_path = os.path.join(out_dir, png_name)
-            csv_path = os.path.join(out_dir, csv_name)
+                png_name = f"curve_{item['slug']}.png"
+                csv_name = f"labels_{item['slug']}.csv"
+                png_path = os.path.join(out_dir, png_name)
+                csv_path = os.path.join(out_dir, csv_name)
 
-            actual_bin_sec, is_auto_bin = resolve_bin_sec(labeled, bin_sec=bin_sec)
-            write_csv(csv_path, labeled, probs=probs, metadata=item["metadata"], taxonomy=tax)
+                actual_bin_sec, is_auto_bin = resolve_bin_sec(labeled, bin_sec=bin_sec)
+                write_csv(csv_path, labeled, probs=probs, metadata=item["metadata"], taxonomy=tax)
 
-            cal_result = None
-            if calibrate_method:
-                from calibrate import calibrate_bins, write_bin_stats_csv, write_calibrated_json
+                cal_result = None
+                if calibrate_method:
+                    from calibrate import calibrate_bins, write_bin_stats_csv, write_calibrated_json
 
-                cal_result = calibrate_bins(
+                    cal_result = calibrate_bins(
+                        labeled,
+                        probs=probs,
+                        bin_sec=("auto" if is_auto_bin else actual_bin_sec),
+                        relative_progress=relative_progress,
+                        taxonomy=tax,
+                        method=calibrate_method,
+                        val_report=val_report,
+                        ci_level=ci_level,
+                        bootstrap_n=bootstrap_n,
+                        seed=seed,
+                        allow_degenerate=allow_degenerate,
+                    )
+                    write_bin_stats_csv(os.path.join(out_dir, f"bin_stats_{item['slug']}.csv"), cal_result)
+                    write_calibrated_json(os.path.join(out_dir, f"calibrated_curve_{item['slug']}.json"), cal_result)
+
+                plot(
                     labeled,
-                    probs=probs,
-                    bin_sec=("auto" if is_auto_bin else actual_bin_sec),
-                    relative_progress=relative_progress,
+                    png_path,
+                    title=f"《{item['title']}》{len(labeled)} 条弹幕（{used_backend}）",
+                    bin_sec=actual_bin_sec,
+                    show_neutral=show_neutral,
+                    proportion=(proportion or cal_result is not None),
                     taxonomy=tax,
-                    method=calibrate_method,
-                    val_report=val_report,
-                    ci_level=ci_level,
-                    bootstrap_n=bootstrap_n,
-                    seed=seed,
-                    allow_degenerate=allow_degenerate,
+                    relative_progress=relative_progress,
+                    auto_bin=is_auto_bin,
+                    probs=probs,
+                    calibrated_props=(cal_result["calibrated_series"] if cal_result is not None else None),
+                    ci_bounds=(
+                        (cal_result["ci_low_series"], cal_result["ci_high_series"])
+                        if cal_result is not None
+                        else None
+                    ),
                 )
-                write_bin_stats_csv(os.path.join(out_dir, f"bin_stats_{item['slug']}.csv"), cal_result)
-                write_calibrated_json(os.path.join(out_dir, f"calibrated_curve_{item['slug']}.json"), cal_result)
 
-            plot(
-                labeled,
-                png_path,
-                title=f"《{item['title']}》{len(labeled)} 条弹幕（{used_backend}）",
-                bin_sec=actual_bin_sec,
-                show_neutral=show_neutral,
-                proportion=(proportion or cal_result is not None),
-                taxonomy=tax,
-                relative_progress=relative_progress,
-                auto_bin=is_auto_bin,
-                probs=probs,
-                calibrated_props=(cal_result["calibrated_series"] if cal_result is not None else None),
-                ci_bounds=(
-                    (cal_result["ci_low_series"], cal_result["ci_high_series"])
-                    if cal_result is not None
-                    else None
-                ),
-            )
+                counts = Counter(lab for _, _, lab in labeled)
+                starts, b_counts = bin_counts(labeled, bin_sec=actual_bin_sec, taxonomy=tax)
+                peak_summary = summarize_peaks(
+                    labeled,
+                    bin_sec=("auto" if is_auto_bin else actual_bin_sec),
+                    taxonomy=tax,
+                    relative_progress=relative_progress,
+                )
+                totals = [sum(b_counts[l][i] for l in active_labels) for i in range(len(starts))]
+                peak_idx = max(range(len(totals)), key=lambda i: totals[i]) if totals else 0
+                peak_sec = starts[peak_idx] if starts else 0
+                peak_vol = totals[peak_idx] if totals else 0
+                total_n = len(labeled)
 
-            counts = Counter(lab for _, _, lab in labeled)
-            starts, b_counts = bin_counts(labeled, bin_sec=actual_bin_sec, taxonomy=tax)
-            peak_summary = summarize_peaks(
-                labeled,
-                bin_sec=("auto" if is_auto_bin else actual_bin_sec),
-                taxonomy=tax,
-                relative_progress=relative_progress,
-            )
-            totals = [sum(b_counts[l][i] for l in active_labels) for i in range(len(starts))]
-            peak_idx = max(range(len(totals)), key=lambda i: totals[i]) if totals else 0
-            peak_sec = starts[peak_idx] if starts else 0
-            peak_vol = totals[peak_idx] if totals else 0
-            total_n = len(labeled)
+                row_summary = {
+                    "视频": item["title"],
+                    "标识": item["slug"],
+                    "弹幕数": total_n,
+                    "标注方式": used_backend,
+                    "峰值秒": peak_sec,
+                    "峰值弹幕数": peak_vol,
+                }
+                for lab in active_labels:
+                    c = counts.get(lab, 0)
+                    row_summary[f"{lab}数"] = c
+                    row_summary[f"{lab}占比"] = f"{(c / total_n):.4f}" if total_n else "0.0000"
+                row_summary["曲线文件"] = png_name
+                row_summary["标注文件"] = csv_name
 
-            row_summary = {
-                "视频": item["title"],
-                "标识": item["slug"],
-                "弹幕数": total_n,
-                "标注方式": used_backend,
-                "峰值秒": peak_sec,
-                "峰值弹幕数": peak_vol,
-            }
-            for lab in active_labels:
-                c = counts.get(lab, 0)
-                row_summary[f"{lab}数"] = c
-                row_summary[f"{lab}占比"] = f"{(c / total_n):.4f}" if total_n else "0.0000"
-            row_summary["曲线文件"] = png_name
-            row_summary["标注文件"] = csv_name
-
-            ordered_summary[item["orig_idx"]] = row_summary
-            ordered_results[item["orig_idx"]] = {
-                "target": item["target"],
-                "slug": item["slug"],
-                "title": item["title"],
-                "count": total_n,
-                "counts": dict(counts),
-                "png": png_path,
-                "csv": csv_path,
-                "peak_sec": peak_sec,
-                "peak_volume": peak_vol,
-                "sparsity": peak_summary["sparsity"],
-                "resumed": False,
-            }
+                ordered_summary[item["orig_idx"]] = row_summary
+                ordered_results[item["orig_idx"]] = {
+                    "target": item["target"],
+                    "slug": item["slug"],
+                    "title": item["title"],
+                    "count": total_n,
+                    "counts": dict(counts),
+                    "png": png_path,
+                    "csv": csv_path,
+                    "peak_sec": peak_sec,
+                    "peak_volume": peak_vol,
+                    "sparsity": peak_summary["sparsity"],
+                    "resumed": False,
+                }
+            except Exception as e:
+                errors.append({"target": item["target"], "error": f"{type(e).__name__}: {e}"})
     finally:
         if cache_obj is not None:
             cache_obj.close()

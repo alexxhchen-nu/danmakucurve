@@ -3,7 +3,7 @@
 不用 key、不用注册。需要 GPU（Colab 免费 T4 就够）。
 做法：让模型读一条弹幕，只比较各标签第一个字的概率，挑最大的，
 所以输出一定是标签体系之一，不会胡写。
-支持可选轻量视频语境（VideoContext / CommentContext）、防注入清洗、确定性长度截断与前缀缓存友好拼装。
+支持可选轻量视频语境（CommentContext）、防注入清洗、确定性长度截断与前缀缓存友好拼装。
 """
 from dataclasses import dataclass
 import hashlib
@@ -37,12 +37,6 @@ _CONTROL_TOKEN_RE = re.compile(
     re.I,
 )
 _WHITESPACE_RE = re.compile(r"[\r\n\t]+|\s{2,}")
-
-
-@dataclass(frozen=True)
-class VideoContext:
-    video_title: str = ""
-    genre: str = ""
 
 
 @dataclass(frozen=True)
@@ -102,9 +96,13 @@ def truncate_context(
     next_list = [sanitize_context_text(n)[:max_neighbor_chars] for n in (ctx.next_texts or ()) if sanitize_context_text(n)]
     safe_text = sanitize_context_text(text)
 
+    orig_has_ctx = bool(ctx.video_title or ctx.genre or ctx.prev_texts or ctx.next_texts)
     if not (title or genre or prev_list or next_list):
-        if ctx.bypass_fixed:
-            return safe_text, CommentContext(bypass_fixed=True)
+        if ctx.bypass_fixed or orig_has_ctx:
+            if len(f"弹幕：{safe_text}") > max_total_chars:
+                budget = max(1, max_total_chars - len("弹幕："))
+                safe_text = safe_text[:budget]
+            return safe_text, (CommentContext(bypass_fixed=True) if ctx.bypass_fixed else None)
         return str(text), None
 
     def _cur_len():
@@ -177,6 +175,7 @@ def build_user_message(
     """构造 user 角色消息。无语境时逐字节等价于 v1.0.0 的 '弹幕：{text}'。"""
     if ctx is None:
         return f"弹幕：{text}"
+    orig_has_ctx = bool(ctx.video_title or ctx.genre or ctx.prev_texts or ctx.next_texts)
     safe_text, trimmed = truncate_context(
         text,
         ctx=ctx,
@@ -185,7 +184,9 @@ def build_user_message(
         max_total_chars=max_total_chars,
     )
     if trimmed is None or not (trimmed.video_title or trimmed.genre or trimmed.prev_texts or trimmed.next_texts):
-        return f"弹幕：{text}"
+        if not orig_has_ctx and safe_text == str(text):
+            return f"弹幕：{text}"
+        return f"弹幕：{safe_text}"
     return _format_user_parts(
         trimmed.video_title,
         trimmed.genre,
@@ -298,6 +299,141 @@ def validate_first_tokens(tok, labels):
     return first_ids
 
 
+_DEFAULT_TAXONOMY_HASH = None
+
+
+def _resolve_taxonomy_hash(tax):
+    """解析用于缓存键的 taxonomy_hash；taxonomy=None 时复用默认 zh_danmaku_5 的 config_hash。"""
+    if tax is not None:
+        return tax.config_hash
+    global _DEFAULT_TAXONOMY_HASH
+    if _DEFAULT_TAXONOMY_HASH is None:
+        from taxonomy import load_taxonomy
+
+        _DEFAULT_TAXONOMY_HASH = load_taxonomy("zh_danmaku_5").config_hash
+    return _DEFAULT_TAXONOMY_HASH
+
+
+def format_chat_prompt(tok, text, taxonomy=None, context=None):
+    """构造单条弹幕的聊天模板字符串，供 HF 与 vLLM 共享。"""
+    sys_prompt = taxonomy.system_prompt if taxonomy is not None else SYSTEM
+    user_msg = build_user_message(text, ctx=context)
+    msgs = [{"role": "system", "content": sys_prompt}, {"role": "user", "content": user_msg}]
+    return tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
+
+
+def orchestrate_label_texts_with_probs(
+    texts,
+    *,
+    score_chunk,
+    backend_id,
+    tok,
+    default_first_ids,
+    default_taxonomy=None,
+    taxonomy=None,
+    batch_size=None,
+    default_batch_size=32,
+    progress=None,
+    cache=None,
+    cache_stats=None,
+    contexts=None,
+    bypass_fixed=False,
+):
+    """共享的软概率标注编排：语境哈希、(context_hash, text) 去重、固定规则短路、SQLite 缓存与分块推理。"""
+    if contexts is not None and len(contexts) != len(texts):
+        raise ValueError(f"contexts 长度 ({len(contexts)}) 与 texts ({len(texts)}) 不一致")
+
+    tax = taxonomy if taxonomy is not None else default_taxonomy
+    labels = list(tax.labels) if tax is not None else list(LABELS)
+    default_label = tax.default_label if tax is not None else "无感"
+    default_labels = list(default_taxonomy.labels) if default_taxonomy is not None else list(LABELS)
+    first_ids = (
+        validate_first_tokens(tok, labels)
+        if labels != default_labels
+        else default_first_ids
+    )
+
+    keys = []
+    key_to_ctx = {}
+    key_to_bypass = {}
+    for idx, t in enumerate(texts):
+        ctx = contexts[idx] if contexts is not None else None
+        eff_bypass = bool(bypass_fixed or (ctx.bypass_fixed if ctx is not None else False))
+        if ctx is not None and eff_bypass and not ctx.bypass_fixed:
+            ctx = CommentContext(
+                video_title=ctx.video_title,
+                genre=ctx.genre,
+                prev_texts=ctx.prev_texts,
+                next_texts=ctx.next_texts,
+                bypass_fixed=True,
+            )
+        elif ctx is None and eff_bypass:
+            ctx = CommentContext(bypass_fixed=True)
+        ctx_h = compute_context_hash(ctx)
+        k = (ctx_h, t)
+        keys.append(k)
+        if k not in key_to_ctx:
+            key_to_ctx[k] = ctx
+            key_to_bypass[k] = eff_bypass
+
+    out = {}
+    for flag in (False, True):
+        sub_keys = [k for k in key_to_ctx if key_to_bypass[k] is flag]
+        if not sub_keys:
+            continue
+        fixed_map = _fixed([t for _, t in sub_keys], taxonomy=tax, bypass_fixed=flag)
+        for k in sub_keys:
+            _, t = k
+            if t in fixed_map:
+                lab = fixed_map[t]
+                out[k] = (lab, {l: (1.0 if l == lab else 0.0) for l in labels})
+
+    uniq_keys = [k for k in dict.fromkeys(keys) if k not in out]
+    tax_hash = _resolve_taxonomy_hash(tax)
+
+    if cache is not None and uniq_keys:
+        if hasattr(cache, "get_labels_bulk_ctx"):
+            cached = cache.get_labels_bulk_ctx(backend_id, tax_hash, uniq_keys)
+        else:
+            hits_flat = cache.get_labels_bulk(backend_id, tax_hash, [t for _, t in uniq_keys])
+            cached = {k: hits_flat[k[1]] for k in uniq_keys if k[0] == "" and k[1] in hits_flat}
+        for k, val in cached.items():
+            out[k] = val
+        if cache_stats is not None:
+            cache_stats["label_hits"] = cache_stats.get("label_hits", 0) + len(cached)
+        uniq_keys = [k for k in uniq_keys if k not in cached]
+        if cache_stats is not None:
+            cache_stats["label_misses"] = cache_stats.get("label_misses", 0) + len(uniq_keys)
+
+    newly_scored = []
+    if uniq_keys:
+        step = max(1, int(batch_size or default_batch_size))
+        for i in range(0, len(uniq_keys), step):
+            chunk = uniq_keys[i:i + step]
+            probs_batch = score_chunk(chunk, key_to_ctx, tax, labels, first_ids)
+            for (ctx_h, t), probs_row in zip(chunk, probs_batch):
+                if not all(math.isfinite(p) for p in probs_row):
+                    raise ValueError("模型输出的 softmax 概率包含非有限值（NaN/Inf）")
+                best_idx = max(range(len(labels)), key=lambda idx_k: probs_row[idx_k])
+                prob_dict = {lab: float(p) for lab, p in zip(labels, probs_row)}
+                out[(ctx_h, t)] = (labels[best_idx], prob_dict)
+                newly_scored.append((ctx_h, t, labels[best_idx], prob_dict))
+            if progress:
+                progress(min(i + step, len(uniq_keys)), len(uniq_keys))
+        if cache is not None and newly_scored:
+            cache.put_labels_bulk(backend_id, tax_hash, newly_scored)
+
+    fallback_probs = {l: (1.0 if l == default_label else 0.0) for l in labels}
+    results = []
+    for k in keys:
+        if k in out:
+            lab, probs = out[k]
+            results.append((lab, dict(probs)))
+        else:
+            results.append((default_label, dict(fallback_probs)))
+    return results
+
+
 class LLMLabeler:
     def __init__(self, model_name=DEFAULT_MODEL, device=None, taxonomy=None):
         import torch
@@ -334,10 +470,7 @@ class LLMLabeler:
 
     def _prompt(self, text, taxonomy=None, context=None):
         tax = taxonomy if taxonomy is not None else getattr(self, "taxonomy", None)
-        sys_prompt = tax.system_prompt if tax is not None else SYSTEM
-        user_msg = build_user_message(text, ctx=context)
-        msgs = [{"role": "system", "content": sys_prompt}, {"role": "user", "content": user_msg}]
-        return self.tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
+        return format_chat_prompt(self.tok, text, taxonomy=tax, context=context)
 
     def label_texts_with_probs(
         self,
@@ -351,112 +484,42 @@ class LLMLabeler:
         bypass_fixed=False,
     ):
         """[文本] -> [(情绪, {情绪: 概率})]，键顺序与当前标签体系一致。支持可选语境与联合键缓存。"""
-        if contexts is not None and len(contexts) != len(texts):
-            raise ValueError(f"contexts 长度 ({len(contexts)}) 与 texts ({len(texts)}) 不一致")
-
-        tax = taxonomy if taxonomy is not None else getattr(self, "taxonomy", None)
-        labels = list(tax.labels) if tax is not None else LABELS
-        default_label = tax.default_label if tax is not None else "无感"
-        first_ids = (
-            validate_first_tokens(self.tok, labels)
-            if tax is not None and tax is not getattr(self, "taxonomy", None)
-            else self.first_ids
-        )
-
-        # 为每条样本计算 (context_hash, text) 联合键与有效 bypass_fixed
-        keys = []
-        key_to_ctx = {}
-        key_to_bypass = {}
-        for idx, t in enumerate(texts):
-            ctx = contexts[idx] if contexts is not None else None
-            eff_bypass = bool(bypass_fixed or (ctx.bypass_fixed if ctx is not None else False))
-            if ctx is not None and eff_bypass and not ctx.bypass_fixed:
-                ctx = CommentContext(
-                    video_title=ctx.video_title,
-                    genre=ctx.genre,
-                    prev_texts=ctx.prev_texts,
-                    next_texts=ctx.next_texts,
-                    bypass_fixed=True,
-                )
-            elif ctx is None and eff_bypass:
-                ctx = CommentContext(bypass_fixed=True)
-            ctx_h = compute_context_hash(ctx)
-            k = (ctx_h, t)
-            keys.append(k)
-            if k not in key_to_ctx:
-                key_to_ctx[k] = ctx
-                key_to_bypass[k] = eff_bypass
-
-        out = {}
-        # 分别按是否 bypass_fixed 应用短路规则（SPAM 始终短路）
-        for flag in (False, True):
-            sub_keys = [k for k in key_to_ctx if key_to_bypass[k] is flag]
-            if not sub_keys:
-                continue
-            fixed_map = _fixed([t for _, t in sub_keys], taxonomy=tax, bypass_fixed=flag)
-            for k in sub_keys:
-                _, t = k
-                if t in fixed_map:
-                    lab = fixed_map[t]
-                    out[k] = (lab, {l: (1.0 if l == lab else 0.0) for l in labels})
-
-        uniq_keys = [k for k in dict.fromkeys(keys) if k not in out]
-
         backend_id = getattr(self, "backend_id", getattr(self, "model_name", DEFAULT_MODEL))
-        tax_hash = tax.config_hash if tax is not None else "zh_danmaku_5_default"
-        if cache is not None and uniq_keys:
-            if hasattr(cache, "get_labels_bulk_ctx"):
-                cached = cache.get_labels_bulk_ctx(backend_id, tax_hash, uniq_keys)
-            else:
-                hits_flat = cache.get_labels_bulk(backend_id, tax_hash, [t for _, t in uniq_keys])
-                cached = {k: hits_flat[k[1]] for k in uniq_keys if k[0] == "" and k[1] in hits_flat}
-            for k, val in cached.items():
-                out[k] = val
-            if cache_stats is not None:
-                cache_stats["label_hits"] = cache_stats.get("label_hits", 0) + len(cached)
-            uniq_keys = [k for k in uniq_keys if k not in cached]
-            if cache_stats is not None:
-                cache_stats["label_misses"] = cache_stats.get("label_misses", 0) + len(uniq_keys)
+        ids_holder = [None]
 
-        newly_scored = []
-        if uniq_keys:
-            ids = self.torch.tensor(first_ids, device=self.device)
-            for i in range(0, len(uniq_keys), batch_size):
-                chunk = uniq_keys[i:i + batch_size]
-                prompts = [self._prompt(t, taxonomy=tax, context=key_to_ctx[(ctx_h, t)]) for ctx_h, t in chunk]
-                enc = self.tok(prompts, return_tensors="pt", padding=True).to(self.device)
-                with self.torch.no_grad():
-                    logits = self.model(**enc).logits[:, -1, :]
-                selected = logits.index_select(1, ids).float()
-                if hasattr(self.torch, "isfinite"):
-                    finite_mask = self.torch.isfinite(selected).all()
-                    is_finite = bool(finite_mask.item() if hasattr(finite_mask, "item") else finite_mask)
-                else:
-                    is_finite = all(math.isfinite(v) for row in selected.tolist() for v in row)
-                if not is_finite:
-                    raise ValueError("模型输出的 logits 包含非有限值（NaN/Inf）")
-                probs_batch = self.torch.softmax(selected, dim=1).tolist()
-                for (ctx_h, t), probs_row in zip(chunk, probs_batch):
-                    if not all(math.isfinite(p) for p in probs_row):
-                        raise ValueError("模型输出的 softmax 概率包含非有限值（NaN/Inf）")
-                    best_idx = max(range(len(labels)), key=lambda idx_k: probs_row[idx_k])
-                    prob_dict = {lab: float(p) for lab, p in zip(labels, probs_row)}
-                    out[(ctx_h, t)] = (labels[best_idx], prob_dict)
-                    newly_scored.append((ctx_h, t, labels[best_idx], prob_dict))
-                if progress:
-                    progress(min(i + batch_size, len(uniq_keys)), len(uniq_keys))
-            if cache is not None and newly_scored:
-                cache.put_labels_bulk(backend_id, tax_hash, newly_scored)
-
-        fallback_probs = {l: (1.0 if l == default_label else 0.0) for l in labels}
-        results = []
-        for k in keys:
-            if k in out:
-                lab, probs = out[k]
-                results.append((lab, dict(probs)))
+        def _score_chunk(chunk, key_to_ctx, tax_eff, _labels_eff, fids_eff):
+            if ids_holder[0] is None:
+                ids_holder[0] = self.torch.tensor(fids_eff, device=self.device)
+            prompts = [self._prompt(t, taxonomy=tax_eff, context=key_to_ctx[(ctx_h, t)]) for ctx_h, t in chunk]
+            enc = self.tok(prompts, return_tensors="pt", padding=True).to(self.device)
+            with self.torch.no_grad():
+                logits = self.model(**enc).logits[:, -1, :]
+            selected = logits.index_select(1, ids_holder[0]).float()
+            if hasattr(self.torch, "isfinite"):
+                finite_mask = self.torch.isfinite(selected).all()
+                is_finite = bool(finite_mask.item() if hasattr(finite_mask, "item") else finite_mask)
             else:
-                results.append((default_label, dict(fallback_probs)))
-        return results
+                is_finite = all(math.isfinite(v) for row in selected.tolist() for v in row)
+            if not is_finite:
+                raise ValueError("模型输出的 logits 包含非有限值（NaN/Inf）")
+            return self.torch.softmax(selected, dim=1).tolist()
+
+        return orchestrate_label_texts_with_probs(
+            texts,
+            score_chunk=_score_chunk,
+            backend_id=backend_id,
+            tok=self.tok,
+            default_first_ids=self.first_ids,
+            default_taxonomy=getattr(self, "taxonomy", None),
+            taxonomy=taxonomy,
+            batch_size=batch_size,
+            default_batch_size=32,
+            progress=progress,
+            cache=cache,
+            cache_stats=cache_stats,
+            contexts=contexts,
+            bypass_fixed=bypass_fixed,
+        )
 
     def label_texts(self, texts, batch_size=32, progress=None, taxonomy=None, contexts=None, bypass_fixed=False):
         """[文本] -> [情绪]。"""
@@ -490,9 +553,10 @@ def label_all_api(rows, api_key, base_url, model, batch_size=40):
     texts = [txt for _, txt in rows]
     out = _fixed(texts)
     uniq = [t for t in dict.fromkeys(texts) if t not in out]
-    for i in range(0, len(uniq), batch_size):
-        chunk = uniq[i:i + batch_size]
-        listing = "\n".join(f"{j + 1}. {t}" for j, t in enumerate(chunk))
+    step = max(1, int(batch_size or 40))
+    for i in range(0, len(uniq), step):
+        chunk = uniq[i:i + step]
+        listing = "\n".join(f"{j + 1}. {sanitize_context_text(t)}" for j, t in enumerate(chunk))
         body = {
             "model": model,
             "temperature": 0,
@@ -504,7 +568,12 @@ def label_all_api(rows, api_key, base_url, model, batch_size=40):
         r = requests.post(base_url.rstrip("/") + "/chat/completions", json=body, timeout=120,
                           headers={"Authorization": f"Bearer {api_key}"})
         r.raise_for_status()
-        lines = r.json()["choices"][0]["message"]["content"].strip().splitlines()
+        content = r.json()["choices"][0]["message"]["content"] or ""
+        lines = [ln.strip() for ln in content.splitlines() if ln.strip()]
+        if len(lines) != len(chunk):
+            for t in chunk:
+                out[t] = "无感"
+            continue
         for t, line in zip(chunk, lines):
             m = re.search("|".join(LABELS), line)
             out[t] = m.group(0) if m else "无感"
