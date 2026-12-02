@@ -18,7 +18,13 @@ _CJK = ["WenQuanYi Zen Hei", "Noto Sans CJK SC", "Noto Sans CJK JP", "Noto Sans 
         "Microsoft YaHei", "SimHei", "Heiti SC", "Source Han Sans SC"]
 
 
+_CJK_FONT_CONFIGURED = None
+
+
 def _set_cjk_font():
+    global _CJK_FONT_CONFIGURED
+    if _CJK_FONT_CONFIGURED is not None:
+        return _CJK_FONT_CONFIGURED
     # Colab 装完 fonts-noto-cjk 后，matplotlib 还不认识，手动登记一下
     import glob
     for path in glob.glob("/usr/share/fonts/**/*CJK*", recursive=True):
@@ -32,7 +38,9 @@ def _set_cjk_font():
             # 英文和数字用 DejaVu Sans（matplotlib 自带），中文字符自动回退到中文字体
             plt.rcParams["font.family"] = ["DejaVu Sans", name]
             plt.rcParams["axes.unicode_minus"] = False
+            _CJK_FONT_CONFIGURED = True
             return True
+    _CJK_FONT_CONFIGURED = False
     return False
 
 
@@ -279,7 +287,7 @@ def bin_counts(labeled, bin_sec=10, duration=None, taxonomy=None):
         t = row[0]
         if isinstance(t, bool) or not isinstance(t, (int, float)) or not math.isfinite(t) or t < 0:
             raise ValueError(f"弹幕视频时间戳必须是非负有限数值，当前为: {t!r}")
-    end = duration if duration else (max(row[0] for row in labeled) if labeled else 0)
+    end = duration if duration is not None else (max(row[0] for row in labeled) if labeled else 0)
     n = int(end // bin_sec) + 1
     counts = {lab: [0] * n for lab in labels}
     for row in labeled:
@@ -312,37 +320,61 @@ def bin_soft_proportions(
     taxonomy=None,
     relative_progress=False,
     n_bins=20,
+    labels=None,
 ):
     """按分箱聚合逐条软概率均值，空分段返回 0.0。"""
     if len(probs) != len(labeled):
         raise ValueError(f"probs 长度 ({len(probs)}) 与 labeled ({len(labeled)}) 不一致")
-    labels, _, _ = _resolve_taxonomy_meta(taxonomy)
+    if relative_progress and (isinstance(n_bins, bool) or not isinstance(n_bins, int) or n_bins < 1):
+        raise ValueError(f"n_bins 必须是正整数，当前为: {n_bins!r}")
+    if duration is not None:
+        if (
+            isinstance(duration, bool)
+            or not isinstance(duration, (int, float))
+            or not math.isfinite(duration)
+            or duration < 0
+        ):
+            raise ValueError(f"duration 必须是非负有限数值，当前为: {duration!r}")
+    for row in labeled:
+        t = row[0]
+        if isinstance(t, bool) or not isinstance(t, (int, float)) or not math.isfinite(t) or t < 0:
+            raise ValueError(f"弹幕视频时间戳必须是非负有限数值，当前为: {t!r}")
+    if labels is not None:
+        active_labels = list(labels)
+    else:
+        active_labels, _, _ = _resolve_taxonomy_meta(taxonomy)
     end = duration if duration is not None else (max((r[0] for r in labeled), default=0.0))
     if relative_progress:
         n = int(n_bins)
         step = 100.0 / n
         starts = [i * step for i in range(n)]
-        sums = {lab: [0.0] * n for lab in labels}
+        sums = {lab: [0.0] * n for lab in active_labels}
         cnts = [0] * n
         for row, p_dict in zip(labeled, probs):
             idx = 0 if end <= 0 else min(int((row[0] / end) * n), n - 1)
             cnts[idx] += 1
-            for lab in labels:
-                sums[lab][idx] += float(p_dict.get(lab, 0.0))
+            for lab in active_labels:
+                val = float(p_dict.get(lab, 0.0))
+                if not math.isfinite(val):
+                    raise ValueError(f"probs 包含非有限值: {val!r}")
+                sums[lab][idx] += max(val, 0.0)
     else:
         actual_bin_sec, _ = resolve_bin_sec(labeled, bin_sec=bin_sec, duration=end)
         n = int(end // actual_bin_sec) + 1
         starts = [i * actual_bin_sec for i in range(n)]
-        sums = {lab: [0.0] * n for lab in labels}
+        sums = {lab: [0.0] * n for lab in active_labels}
         cnts = [0] * n
         for row, p_dict in zip(labeled, probs):
             idx = min(int(row[0] // actual_bin_sec), n - 1)
             cnts[idx] += 1
-            for lab in labels:
-                sums[lab][idx] += float(p_dict.get(lab, 0.0))
+            for lab in active_labels:
+                val = float(p_dict.get(lab, 0.0))
+                if not math.isfinite(val):
+                    raise ValueError(f"probs 包含非有限值: {val!r}")
+                sums[lab][idx] += max(val, 0.0)
     props = {
         lab: [sums[lab][i] / cnts[i] if cnts[i] > 0 else 0.0 for i in range(n)]
-        for lab in labels
+        for lab in active_labels
     }
     return starts, props
 
@@ -379,84 +411,86 @@ def plot(
     total = [sum(counts[l][i] for l in labels) for i in range(len(starts))]
     _set_cjk_font()
     fig, ax = plt.subplots(figsize=(11, 4.5), dpi=150)
-    labs = [l for l in labels if show_neutral or l != default_label]
-    use_prop_mode = bool(proportion or calibrated_props is not None or ci_bounds is not None)
-    if use_prop_mode:
-        if calibrated_props is not None:
-            props = calibrated_props
-        elif probs is not None:
-            _, props = bin_soft_proportions(
-                labeled,
-                probs,
-                bin_sec=(actual_bin_sec if actual_bin_sec is not None else 10),
-                taxonomy=taxonomy,
-                relative_progress=relative_progress,
-                n_bins=n_bins,
-            )
+    try:
+        labs = [l for l in labels if show_neutral or l != default_label]
+        use_prop_mode = bool(proportion or calibrated_props is not None or ci_bounds is not None)
+        if use_prop_mode:
+            if calibrated_props is not None:
+                props = calibrated_props
+            elif probs is not None:
+                _, props = bin_soft_proportions(
+                    labeled,
+                    probs,
+                    bin_sec=(actual_bin_sec if actual_bin_sec is not None else 10),
+                    taxonomy=taxonomy,
+                    relative_progress=relative_progress,
+                    n_bins=n_bins,
+                )
+            else:
+                props = {
+                    lab: [counts[lab][i] / total[i] if total[i] > 0 else 0.0 for i in range(len(starts))]
+                    for lab in labels
+                }
+
+            ci_lo_map = None
+            ci_hi_map = None
+            if ci_bounds is not None:
+                if isinstance(ci_bounds, dict):
+                    ci_lo_map = ci_bounds.get("low")
+                    ci_hi_map = ci_bounds.get("high")
+                elif isinstance(ci_bounds, (tuple, list)) and len(ci_bounds) == 2:
+                    ci_lo_map, ci_hi_map = ci_bounds[0], ci_bounds[1]
+
+            for lab in labs:
+                col = colors.get(lab, "#6b7280")
+                ax.plot(starts, props[lab], marker="o", ms=3, lw=2, color=col, label=lab)
+                if ci_lo_map is not None and ci_hi_map is not None and lab in ci_lo_map and lab in ci_hi_map:
+                    raw_lo = ci_lo_map[lab]
+                    raw_hi = ci_hi_map[lab]
+                    valid = [lo is not None and hi is not None for lo, hi in zip(raw_lo, raw_hi)]
+                    if any(valid):
+                        lo_clean = [0.0 if v is None else float(v) for v in raw_lo]
+                        hi_clean = [0.0 if v is None else float(v) for v in raw_hi]
+                        ax.fill_between(starts, lo_clean, hi_clean, where=valid, color=col, alpha=0.18, linewidth=0)
+
+            ax.set_ylim(0, 1.05)
+            ax.set_ylabel("情绪占比（校准）" if calibrated_props is not None else "情绪占比")
+            ax2 = ax.twinx()
+            ax2.bar(starts, total, width=bar_width, align="edge", color=BAR,
+                    alpha=0.65, label="全部弹幕", zorder=0)
+            ax2.set_ylabel("全部弹幕条数")
+            ax.set_zorder(ax2.get_zorder() + 1)
+            ax.patch.set_visible(False)
+            ax.spines["top"].set_visible(False)
+            ax2.spines["top"].set_visible(False)
+            h1, l1 = ax.get_legend_handles_labels()
+            h2, l2 = ax2.get_legend_handles_labels()
+            ax.legend(h1 + h2, l1 + l2, ncol=min(len(labs) + 1, 6), loc="upper right", frameon=False, fontsize=9)
         else:
-            props = {
-                lab: [counts[lab][i] / total[i] if total[i] > 0 else 0.0 for i in range(len(starts))]
-                for lab in labels
-            }
+            for lab in labs:
+                ax.plot(starts, counts[lab], marker="o", ms=3, lw=2, color=colors.get(lab, "#6b7280"), label=lab)
+            ax.bar(starts, total, width=bar_width, align="edge", color=BAR,
+                   label="全部弹幕", zorder=0)
+            ax.set_ylabel("弹幕条数")
+            ax.legend(ncol=min(len(labs) + 1, 6), loc="upper right", frameon=False, fontsize=9)
+            ax.spines[["top", "right"]].set_visible(False)
 
-        ci_lo_map = None
-        ci_hi_map = None
-        if ci_bounds is not None:
-            if isinstance(ci_bounds, dict):
-                ci_lo_map = ci_bounds.get("low")
-                ci_hi_map = ci_bounds.get("high")
-            elif isinstance(ci_bounds, (tuple, list)) and len(ci_bounds) == 2:
-                ci_lo_map, ci_hi_map = ci_bounds[0], ci_bounds[1]
+        if relative_progress:
+            ax.set_xlim(0, 100)
+            ax.set_xticks([0, 20, 40, 60, 80, 100])
+            ax.set_xticklabels(["0%", "20%", "40%", "60%", "80%", "100%"])
+            ax.set_xlabel(f"视频相对进度（0%–100%，每 {100.0 / n_bins:.0f}% 一段）")
+        elif is_auto:
+            ax.set_xlabel(f"视频时间（秒，自动每 {actual_bin_sec} 秒一段）")
+        else:
+            ax.set_xlabel(f"视频时间（秒，每 {actual_bin_sec} 秒一段）")
 
-        for lab in labs:
-            col = colors.get(lab, "#6b7280")
-            ax.plot(starts, props[lab], marker="o", ms=3, lw=2, color=col, label=lab)
-            if ci_lo_map is not None and ci_hi_map is not None and lab in ci_lo_map and lab in ci_hi_map:
-                raw_lo = ci_lo_map[lab]
-                raw_hi = ci_hi_map[lab]
-                valid = [lo is not None and hi is not None for lo, hi in zip(raw_lo, raw_hi)]
-                if any(valid):
-                    lo_clean = [0.0 if v is None else float(v) for v in raw_lo]
-                    hi_clean = [0.0 if v is None else float(v) for v in raw_hi]
-                    ax.fill_between(starts, lo_clean, hi_clean, where=valid, color=col, alpha=0.18, linewidth=0)
-
-        ax.set_ylim(0, 1.05)
-        ax.set_ylabel("情绪占比（校准）" if calibrated_props is not None else "情绪占比")
-        ax2 = ax.twinx()
-        ax2.bar(starts, total, width=bar_width, align="edge", color=BAR,
-                alpha=0.65, label="全部弹幕", zorder=0)
-        ax2.set_ylabel("全部弹幕条数")
-        ax.set_zorder(ax2.get_zorder() + 1)
-        ax.patch.set_visible(False)
-        ax.spines["top"].set_visible(False)
-        ax2.spines["top"].set_visible(False)
-        h1, l1 = ax.get_legend_handles_labels()
-        h2, l2 = ax2.get_legend_handles_labels()
-        ax.legend(h1 + h2, l1 + l2, ncol=min(len(labs) + 1, 6), loc="upper right", frameon=False, fontsize=9)
-    else:
-        for lab in labs:
-            ax.plot(starts, counts[lab], marker="o", ms=3, lw=2, color=colors.get(lab, "#6b7280"), label=lab)
-        ax.bar(starts, total, width=bar_width, align="edge", color=BAR,
-               label="全部弹幕", zorder=0)
-        ax.set_ylabel("弹幕条数")
-        ax.legend(ncol=min(len(labs) + 1, 6), loc="upper right", frameon=False, fontsize=9)
-        ax.spines[["top", "right"]].set_visible(False)
-
-    if relative_progress:
-        ax.set_xlim(0, 100)
-        ax.set_xticks([0, 20, 40, 60, 80, 100])
-        ax.set_xticklabels(["0%", "20%", "40%", "60%", "80%", "100%"])
-        ax.set_xlabel(f"视频相对进度（0%–100%，每 {100.0 / n_bins:.0f}% 一段）")
-    elif is_auto:
-        ax.set_xlabel(f"视频时间（秒，自动每 {actual_bin_sec} 秒一段）")
-    else:
-        ax.set_xlabel(f"视频时间（秒，每 {actual_bin_sec} 秒一段）")
-
-    ax.set_title(title or "弹幕情绪曲线")
-    fig.tight_layout()
-    parent = os.path.dirname(os.path.abspath(out_png))
-    if parent:
-        os.makedirs(parent, exist_ok=True)
-    fig.savefig(out_png)
-    plt.close(fig)
+        ax.set_title(title or "弹幕情绪曲线")
+        fig.tight_layout()
+        parent = os.path.dirname(os.path.abspath(out_png))
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        fig.savefig(out_png)
+    finally:
+        plt.close(fig)
     return out_png

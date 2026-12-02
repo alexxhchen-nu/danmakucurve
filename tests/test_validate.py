@@ -105,3 +105,129 @@ def test_evaluate_by_genre_hard_and_soft_confusion_and_custom_taxonomy(tmp_path)
         taxonomy="en_stream_emotions",
     )
     assert rep_1arg["n_evaluated"] == 5
+
+
+def test_evaluate_temperature_in_report_and_rejects_nan_probs(tmp_path):
+    import math
+    import pytest
+    from calibrate import calibrate_bins
+
+    tax = load_taxonomy("en_stream_emotions")
+    labels = list(tax.labels)
+    csv_path = tmp_path / "probs.csv"
+    header = [
+        "sample_id", "video_id", "genre", "sec", "text",
+        "annotator_1", "annotator_2", "adjudicated",
+    ] + [f"概率_{l}" for l in labels]
+    rows = [
+        ["0001", "v1", "gaming", "1.0", "lol", "Joy", "Joy", "Joy", "0.95", "0.02", "0.01", "0.01", "0.01"],
+        ["0002", "v1", "gaming", "2.0", "omg", "Surprise", "Surprise", "Surprise", "0.85", "0.10", "0.02", "0.02", "0.01"],
+        ["0003", "v1", "gaming", "3.0", "ok", "Neutral", "Neutral", "Neutral", "0.02", "0.02", "0.02", "0.04", "0.90"],
+    ]
+    with open(csv_path, "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.writer(f)
+        w.writerow(header)
+        w.writerows(rows)
+
+    rep = validate.evaluate_annotations(
+        str(csv_path), taxonomy=tax, prob_prefix="概率_"
+    )
+    assert "temperature" in rep
+    assert isinstance(rep["temperature"], float) and rep["temperature"] > 0 and math.isfinite(rep["temperature"])
+
+    # Report temperature integrates directly with calibrate_bins(method="temperature")
+    cal = calibrate_bins(
+        [(1.0, "lol", "Joy"), (2.0, "omg", "Surprise")],
+        probs=[
+            {"Joy": 0.9, "Surprise": 0.025, "Moved": 0.025, "Anger": 0.025, "Neutral": 0.025},
+            {"Joy": 0.1, "Surprise": 0.8, "Moved": 0.04, "Anger": 0.03, "Neutral": 0.03},
+        ],
+        taxonomy=tax,
+        method="temperature",
+        val_report=rep,
+        bootstrap_n=0,
+    )
+    assert cal["method"] == "temperature"
+
+    # NaN probability raises ValueError
+    bad_csv = tmp_path / "nan_probs.csv"
+    bad_rows = [
+        ["0001", "v1", "gaming", "1.0", "lol", "Joy", "Joy", "Joy", "nan", "0.02", "0.01", "0.01", "0.01"],
+    ]
+    with open(bad_csv, "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.writer(f)
+        w.writerow(header)
+        w.writerows(bad_rows)
+    with pytest.raises(ValueError, match="NaN|Inf"):
+        validate.evaluate_annotations(str(bad_csv), taxonomy=tax, prob_prefix="概率_")
+
+
+def test_evaluate_include_context_batch_labeler_and_sample_taxonomy_validation(tmp_path):
+    import pytest
+    from llm_label import CommentContext
+
+    tax = load_taxonomy("en_stream_emotions")
+    csv_path = tmp_path / "ctx_eval.csv"
+    header = [
+        "sample_id", "video_id", "genre", "sec", "text",
+        "annotator_1", "annotator_2", "adjudicated",
+        "video_title", "prev_texts", "next_texts",
+    ]
+    rows = [
+        ["0001", "v1", "gaming", "1.0", "lol", "Joy", "Joy", "Joy", "Boss Fight", "p1 || p2", "n1"],
+        ["0002", "v1", "gaming", "2.0", "omg", "Surprise", "Surprise", "Surprise", "Boss Fight", "lol", "n2 || n3"],
+    ]
+    with open(csv_path, "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.writer(f)
+        w.writerow(header)
+        w.writerows(rows)
+
+    # 1) Callable accepting (text, ctx) receives CommentContext when include_context=True
+    seen_contexts = []
+
+    def ctx_predictor(text, ctx):
+        seen_contexts.append(ctx)
+        return "Joy" if text == "lol" else "Surprise"
+
+    rep_fn = validate.evaluate_annotations(
+        str(csv_path), predictor=ctx_predictor, taxonomy=tax, include_context=True
+    )
+    assert rep_fn["n_evaluated"] == 2
+    assert len(seen_contexts) == 2
+    assert isinstance(seen_contexts[0], CommentContext)
+    assert seen_contexts[0].video_title == "Boss Fight"
+    assert seen_contexts[0].genre == "gaming"
+    assert seen_contexts[0].prev_texts == ("p1", "p2")
+    assert seen_contexts[0].next_texts == ("n1",)
+
+    # 2) Batch labeler with label_texts_with_probs is called ONCE with all texts and contexts
+    class _FakeBatchLabeler:
+        def __init__(self):
+            self.calls = []
+
+        def label_texts_with_probs(self, texts, taxonomy=None, contexts=None):
+            self.calls.append((list(texts), taxonomy, contexts))
+            return [
+                ("Joy", {"Joy": 0.9, "Surprise": 0.025, "Moved": 0.025, "Anger": 0.025, "Neutral": 0.025}),
+                ("Surprise", {"Joy": 0.05, "Surprise": 0.85, "Moved": 0.04, "Anger": 0.03, "Neutral": 0.03}),
+            ]
+
+    lbl = _FakeBatchLabeler()
+    rep_batch = validate.evaluate_annotations(
+        str(csv_path), predictor=lbl, taxonomy=tax, include_context=True
+    )
+    assert len(lbl.calls) == 1
+    assert lbl.calls[0][0] == ["lol", "omg"]
+    assert len(lbl.calls[0][2]) == 2
+    assert lbl.calls[0][2][1].next_texts == ("n2", "n3")
+    assert "temperature" in rep_batch
+
+    # 3) sample subcommand validates --taxonomy if provided
+    with pytest.raises(FileNotFoundError):
+        validate.main([
+            "sample",
+            "--inputs", SAMPLE_1,
+            "--taxonomy", "nonexistent_taxonomy_xyz",
+            "--out", str(tmp_path / "should_not_exist.csv"),
+        ])
+

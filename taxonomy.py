@@ -142,11 +142,11 @@ def taxonomy_from_dict(raw):
     if not isinstance(raw, dict):
         raise ValueError("YAML 标签配置顶层必须是映射对象（dict）")
 
-    name = str(raw.get("name", "")).strip()
+    name = str(raw.get("name") or "").strip()
     if not name:
         raise ValueError("YAML 标签配置缺少必填字段 name")
 
-    description = str(raw.get("description", "") or "").strip()
+    description = str(raw.get("description") or "").strip()
 
     raw_labels = raw.get("labels")
     if not isinstance(raw_labels, list) or len(raw_labels) < 2:
@@ -163,17 +163,17 @@ def taxonomy_from_dict(raw):
             exs = ()
             col = None
         elif isinstance(item, dict):
-            lab = str(item.get("name", "")).strip()
-            desc = str(item.get("description", "") or "").strip()
+            lab = str(item.get("name") or "").strip()
+            desc = str(item.get("description") or "").strip()
             raw_exs = item.get("examples") or []
             if isinstance(raw_exs, str):
                 raw_exs = [s.strip() for s in re.split(r"[,，、;；]+", raw_exs) if s.strip()]
             elif isinstance(raw_exs, list):
-                raw_exs = [str(s).strip() for s in raw_exs if str(s).strip()]
+                raw_exs = [str(s).strip() for s in raw_exs if s is not None and str(s).strip()]
             else:
                 raise ValueError(f"labels[{idx}].examples 必须为列表或字符串")
             exs = tuple(raw_exs)
-            col = str(item.get("color", "") or "").strip() or None
+            col = str(item.get("color") or "").strip() or None
         else:
             raise ValueError(f"labels[{idx}] 必须为字符串或映射对象")
         if not lab:
@@ -188,7 +188,7 @@ def taxonomy_from_dict(raw):
 
     labels_tuple = tuple(labels)
 
-    default_label = str(raw.get("default_label", "")).strip()
+    default_label = str(raw.get("default_label") or "").strip()
     if not default_label:
         raise ValueError("YAML 标签配置缺少必填字段 default_label")
     if default_label not in labels_tuple:
@@ -200,7 +200,7 @@ def taxonomy_from_dict(raw):
     raw_colors = raw.get("colors") or {}
     if isinstance(raw_colors, dict):
         for k, v in raw_colors.items():
-            if k in labels_tuple and str(v).strip():
+            if k in labels_tuple and v is not None and str(v).strip():
                 colors[k] = str(v).strip()
     pal_idx = 0
     for lab in labels_tuple:
@@ -242,7 +242,7 @@ def taxonomy_from_dict(raw):
     for idx, rule in enumerate(raw_fixed):
         if not isinstance(rule, dict):
             raise ValueError(f"fixed_rules[{idx}] 必须为包含 label 和 pattern 的对象")
-        rlab = str(rule.get("label", "")).strip()
+        rlab = str(rule.get("label") or "").strip()
         if rlab not in labels_tuple:
             raise ValueError(f"fixed_rules[{idx}].label={rlab!r} 不在 labels 中")
         rpat = _compile_regex(rule.get("pattern"), f"fixed_rules[{idx}].pattern")

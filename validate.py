@@ -5,12 +5,16 @@
 """
 import argparse
 import csv
+import inspect
 import json
 import math
 import os
 import random
 from collections import Counter
 
+import numpy as np
+
+from calibrate import fit_temperature
 from danmaku import bvid_from_url, parse_xml
 from importers import load_corpus
 from label import LABELS, label as rule_label
@@ -354,6 +358,13 @@ def compute_confusion_matrix_hard(y_true, y_pred, categories=LABELS):
     return cm
 
 
+def _clean_prob_vector(p_dict, categories):
+    vec = np.array([float(p_dict.get(c, 0.0)) for c in categories], dtype=np.float64)
+    if not np.all(np.isfinite(vec)):
+        raise ValueError("软概率包含 NaN 或 Inf 值")
+    return np.maximum(vec, 0.0)
+
+
 def compute_confusion_matrix_soft(y_true, probs_list, categories=LABELS):
     """返回按 categories 顺序排列的 K x K 软概率混淆矩阵（行=gold，列=该真实类下的平均预测概率）。"""
     cats = list(categories)
@@ -364,8 +375,9 @@ def compute_confusion_matrix_soft(y_true, probs_list, categories=LABELS):
     for yt, p_dict in zip(y_true, probs_list):
         r = idx[yt]
         counts[r] += 1
-        for j, c in enumerate(cats):
-            sums[r][j] += float(p_dict.get(c, 0.0))
+        vec = _clean_prob_vector(p_dict, cats)
+        for j in range(k):
+            sums[r][j] += float(vec[j])
     return [
         [round(sums[i][j] / counts[i], 6) if counts[i] > 0 else 0.0 for j in range(k)]
         for i in range(k)
@@ -384,17 +396,17 @@ def compute_prob_metrics(y_true, probs_list, categories=LABELS, n_ece_bins=10):
     bin_acc = [[] for _ in range(n_ece_bins)]
 
     for yt, p_dict in zip(y_true, probs_list):
-        vec = [float(p_dict.get(c, 0.0)) for c in cats]
-        total_p = sum(vec)
-        if total_p > 0:
-            vec = [v / total_p for v in vec]
+        vec = _clean_prob_vector(p_dict, cats)
+        total_p = float(vec.sum())
+        if total_p > 0.0:
+            vec = vec / total_p
         gold_i = cats.index(yt)
-        p_gold = max(vec[gold_i], 1e-12)
+        p_gold = max(float(vec[gold_i]), 1e-12)
         nll_sum += -math.log(p_gold)
-        brier_sum += sum((vec[j] - (1.0 if j == gold_i else 0.0)) ** 2 for j in range(len(cats)))
+        brier_sum += sum((float(vec[j]) - (1.0 if j == gold_i else 0.0)) ** 2 for j in range(len(cats)))
 
-        pred_i = max(range(len(cats)), key=lambda j: vec[j])
-        conf = vec[pred_i]
+        pred_i = max(range(len(cats)), key=lambda j: float(vec[j]))
+        conf = float(vec[pred_i])
         acc = 1.0 if pred_i == gold_i else 0.0
         b = min(int(conf * n_ece_bins), n_ece_bins - 1)
         bin_conf[b].append(conf)
@@ -442,6 +454,56 @@ def _compute_subset_iaa(sub_rows, fieldnames, annotator_cols, categories, gold_c
             alpha = krippendorff_alpha(units, categories=categories)
 
     return n_paired, kappa, n_alpha_units, alpha
+
+
+def _build_comment_context(row):
+    from llm_label import CommentContext
+
+    video_title = (row.get("video_title") or "").strip()
+    genre = (row.get("genre") or "").strip()
+    raw_prev = (row.get("prev_texts") or "").strip()
+    raw_next = (row.get("next_texts") or "").strip()
+    prev_texts = tuple(p.strip() for p in raw_prev.split(" || ") if p.strip()) if raw_prev else ()
+    next_texts = tuple(p.strip() for p in raw_next.split(" || ") if p.strip()) if raw_next else ()
+    return CommentContext(
+        video_title=video_title,
+        genre=genre,
+        prev_texts=prev_texts,
+        next_texts=next_texts,
+    )
+
+
+def _call_predictor_row(pred_fn, text, ctx, ctx_mode):
+    if ctx_mode == "kw_context":
+        return pred_fn(text, context=ctx)
+    if ctx_mode == "kw_ctx":
+        return pred_fn(text, ctx=ctx)
+    if ctx_mode == "pos":
+        return pred_fn(text, ctx)
+    return pred_fn(text)
+
+
+def _detect_predictor_ctx_mode(pred_fn, include_context):
+    if not include_context:
+        return "none"
+    try:
+        sig = inspect.signature(pred_fn)
+    except (TypeError, ValueError):
+        return "none"
+    params = list(sig.parameters.values())
+    names = {p.name for p in params}
+    if "context" in names:
+        return "kw_context"
+    if "ctx" in names:
+        return "kw_ctx"
+    pos_params = [
+        p for p in params
+        if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+    ]
+    has_var_pos = any(p.kind == inspect.Parameter.VAR_POSITIONAL for p in params)
+    if len(pos_params) >= 2 or has_var_pos:
+        return "pos"
+    return "none"
 
 
 def evaluate_annotations(
@@ -523,39 +585,82 @@ def evaluate_annotations(
         for r in gold_rows:
             if prob_cols is not None:
                 p_dict = {c: float(r[f"{prob_prefix}{c}"]) for c in categories}
-                probs_list.append(p_dict)
+                vec = _clean_prob_vector(p_dict, categories)
+                probs_list.append({c: float(vec[j]) for j, c in enumerate(categories)})
                 if pred_col is not None:
                     pred = _clean_label(r.get(pred_col), categories)
                 else:
-                    pred = max(categories, key=lambda c: p_dict[c])
+                    pred = categories[int(np.argmax(vec))]
             else:
                 pred = _clean_label(r.get(pred_col), categories)
             if pred is None:
                 raise ValueError("预测列包含空标签")
             y_pred.append(pred)
     else:
-        pred_fn = predictor or (lambda t: rule_label(t, taxonomy=tax))
-        collected_probs = []
-        has_any_probs = False
-        for r in gold_rows:
-            txt = r.get("text") if "text" in r else r.get("弹幕", "")
-            raw_out = pred_fn(txt or "")
-            if isinstance(raw_out, tuple) and len(raw_out) == 2 and isinstance(raw_out[1], dict):
-                pred = _clean_label(raw_out[0], categories)
-                collected_probs.append(raw_out[1])
-                has_any_probs = True
-            else:
-                pred = _clean_label(raw_out, categories)
-            if pred is None:
-                raise ValueError("predictor 返回了空标签")
-            y_pred.append(pred)
-        if has_any_probs and len(collected_probs) == len(gold_rows):
-            probs_list = collected_probs
+        contexts = [_build_comment_context(r) for r in gold_rows] if include_context else None
+        texts = [(r.get("text") if "text" in r else r.get("弹幕", "")) or "" for r in gold_rows]
+        if predictor is not None and callable(getattr(predictor, "label_texts_with_probs", None)):
+            batch_fn = predictor.label_texts_with_probs
+            call_kw = {}
+            try:
+                sig = inspect.signature(batch_fn)
+                params = sig.parameters
+                has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+                if "taxonomy" in params or has_var_kw:
+                    call_kw["taxonomy"] = tax
+                if contexts is not None and ("contexts" in params or has_var_kw):
+                    call_kw["contexts"] = contexts
+            except (TypeError, ValueError):
+                pass
+            batch_out = batch_fn(texts, **call_kw)
+            if len(batch_out) != len(gold_rows):
+                raise ValueError(
+                    f"label_texts_with_probs 返回长度 ({len(batch_out)}) 与样本数 ({len(gold_rows)}) 不一致"
+                )
+            collected_probs = []
+            has_any_probs = False
+            for raw_out in batch_out:
+                if isinstance(raw_out, tuple) and len(raw_out) == 2 and isinstance(raw_out[1], dict):
+                    pred = _clean_label(raw_out[0], categories)
+                    collected_probs.append(raw_out[1])
+                    has_any_probs = True
+                else:
+                    pred = _clean_label(raw_out, categories)
+                if pred is None:
+                    raise ValueError("predictor 返回了空标签")
+                y_pred.append(pred)
+            if has_any_probs and len(collected_probs) == len(gold_rows):
+                probs_list = collected_probs
+        else:
+            pred_fn = predictor or (lambda t: rule_label(t, taxonomy=tax))
+            ctx_mode = _detect_predictor_ctx_mode(pred_fn, include_context)
+            collected_probs = []
+            has_any_probs = False
+            for i, txt in enumerate(texts):
+                ctx = contexts[i] if contexts is not None else None
+                raw_out = _call_predictor_row(pred_fn, txt, ctx, ctx_mode)
+                if isinstance(raw_out, tuple) and len(raw_out) == 2 and isinstance(raw_out[1], dict):
+                    pred = _clean_label(raw_out[0], categories)
+                    collected_probs.append(raw_out[1])
+                    has_any_probs = True
+                else:
+                    pred = _clean_label(raw_out, categories)
+                if pred is None:
+                    raise ValueError("predictor 返回了空标签")
+                y_pred.append(pred)
+            if has_any_probs and len(collected_probs) == len(gold_rows):
+                probs_list = collected_probs
 
     metrics = per_class_metrics(y_true, y_pred, categories=categories)
     cm_hard = compute_confusion_matrix_hard(y_true, y_pred, categories=categories)
     cm_soft = compute_confusion_matrix_soft(y_true, probs_list, categories=categories) if probs_list is not None else None
     p_metrics = compute_prob_metrics(y_true, probs_list, categories=categories) if probs_list is not None else None
+    fitted_temp = None
+    if probs_list is not None:
+        cat_idx = {c: i for i, c in enumerate(categories)}
+        probs_mat = np.vstack([_clean_prob_vector(p_dict, categories) for p_dict in probs_list])
+        gold_idx = [cat_idx[yt] for yt in y_true]
+        fitted_temp = round(float(fit_temperature(probs_mat, gold_idx)), 6)
 
     # 分垂类统计 by_genre
     by_genre = {}
@@ -604,6 +709,7 @@ def evaluate_annotations(
     if cm_soft is not None:
         report["confusion_matrix_soft"] = cm_soft
         report["prob_metrics"] = p_metrics
+        report["temperature"] = fitted_temp
     return report
 
 
@@ -636,6 +742,8 @@ def main(argv=None):
 
     args = ap.parse_args(argv)
     if args.command == "sample":
+        if args.taxonomy:
+            load_taxonomy(args.taxonomy)
         if args.genres is not None and len(args.genres) not in (0, len(args.inputs)):
             raise SystemExit("--genres 数量必须与 --inputs 一致")
         if args.titles is not None and len(args.titles) not in (0, len(args.inputs)):
@@ -669,7 +777,7 @@ def main(argv=None):
             from llm_label import LLMLabeler
 
             lbl = LLMLabeler(model_name=chosen_model, taxonomy=tax)
-        predictor = lambda text: lbl.label_texts_with_probs([text], taxonomy=tax)[0]
+        predictor = lbl
 
     report = evaluate_annotations(
         args.csv,

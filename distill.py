@@ -80,18 +80,35 @@ def _pearson(a, b):
 def compare_student_to_teacher(
     student_probs,
     teacher_probs,
-    labels,
+    labels=None,
     timestamps=None,
     bin_sec=10,
+    taxonomy=None,
+    default_label=None,
 ):
     """零人工标注自动对标学生模型与教师软概率，返回结构化体检单与红绿灯建议。"""
+    tax = load_taxonomy(taxonomy) if taxonomy is not None else None
+    if labels is None:
+        if tax is not None:
+            labels = list(tax.labels)
+        else:
+            raise ValueError("必须提供 labels 或 taxonomy")
+    else:
+        labels = list(labels)
+    if default_label is None and tax is not None:
+        default_label = tax.default_label
+
     k = len(labels)
     n = len(teacher_probs)
     if n == 0 or len(student_probs) != n:
         raise ValueError("student_probs 与 teacher_probs 必须非空且长度一致")
 
-    P_s = np.array([[max(float(p.get(l, 0.0)), 1e-12) for l in labels] for p in student_probs], dtype=np.float64)
-    P_t = np.array([[max(float(p.get(l, 0.0)), 1e-12) for l in labels] for p in teacher_probs], dtype=np.float64)
+    raw_s = np.array([[float(p.get(l, 0.0)) for l in labels] for p in student_probs], dtype=np.float64)
+    raw_t = np.array([[float(p.get(l, 0.0)) for l in labels] for p in teacher_probs], dtype=np.float64)
+    if not np.all(np.isfinite(raw_s)) or not np.all(np.isfinite(raw_t)):
+        raise ValueError("student_probs 或 teacher_probs 包含 NaN 或 Inf 概率值")
+    P_s = np.maximum(raw_s, 1e-12)
+    P_t = np.maximum(raw_t, 1e-12)
     P_s = P_s / P_s.sum(axis=1, keepdims=True)
     P_t = P_t / P_t.sum(axis=1, keepdims=True)
 
@@ -114,12 +131,17 @@ def compare_student_to_teacher(
 
     mean_curve_corr = None
     peak_overlap_top3 = None
+    top_n = 3
     if timestamps is not None and len(timestamps) == n:
         labeled_s = [(float(t), "", labels[i]) for t, i in zip(timestamps, y_s)]
         labeled_t = [(float(t), "", labels[i]) for t, i in zip(timestamps, y_t)]
         eff_bin, _ = resolve_bin_sec(labeled_t, bin_sec=bin_sec)
-        starts_s, props_s = bin_soft_proportions(labeled_s, student_probs, bin_sec=eff_bin)
-        starts_t, props_t = bin_soft_proportions(labeled_t, teacher_probs, bin_sec=eff_bin)
+        starts_s, props_s = bin_soft_proportions(
+            labeled_s, student_probs, bin_sec=eff_bin, taxonomy=tax, labels=labels
+        )
+        starts_t, props_t = bin_soft_proportions(
+            labeled_t, teacher_probs, bin_sec=eff_bin, taxonomy=tax, labels=labels
+        )
         if len(starts_t) >= 2:
             corrs = []
             for lab in labels:
@@ -129,8 +151,11 @@ def compare_student_to_teacher(
             if corrs:
                 mean_curve_corr = round(float(np.mean(corrs)), 4)
 
-            # 对比非末尾类总强度 Top 3 峰值箱重合度
-            non_def = labels[:-1] if len(labels) > 1 else labels
+            # 对比非默认类总强度 Top N 峰值箱重合度
+            if default_label is not None and default_label in labels:
+                non_def = [l for l in labels if l != default_label] or list(labels)
+            else:
+                non_def = labels[:-1] if len(labels) > 1 else list(labels)
             s_tot = [sum(props_s.get(l, [0.0] * len(starts_s))[i] for l in non_def) for i in range(len(starts_s))]
             t_tot = [sum(props_t.get(l, [0.0] * len(starts_t))[i] for l in non_def) for i in range(len(starts_t))]
             top_n = min(3, len(starts_t))
@@ -156,7 +181,7 @@ def compare_student_to_teacher(
     ]
     if mean_curve_corr is not None:
         md_lines.append(
-            f"- 情绪曲线平均相关系数：**{mean_curve_corr:.3f}** | Top 3 峰值重合度：**{peak_overlap_top3}/3**"
+            f"- 情绪曲线平均相关系数：**{mean_curve_corr:.3f}** | Top {top_n} 峰值重合度：**{peak_overlap_top3}/{top_n}**"
         )
     md_lines.append(f"- 建议：{advice}")
 
@@ -198,10 +223,13 @@ def train_student(
         raise ValueError("训练样本 texts 与 soft_probs 必须非空且长度一致")
 
     X_all = extract_features(texts, feature_dim=feature_dim)
-    Q_all = np.array(
-        [[max(float(p.get(l, 0.0)), 0.0) for l in labels] for p in soft_probs],
-        dtype=np.float32,
+    raw_Q = np.array(
+        [[float(p.get(l, 0.0)) for l in labels] for p in soft_probs],
+        dtype=np.float64,
     )
+    if not np.all(np.isfinite(raw_Q)):
+        raise ValueError("教师软概率包含 NaN 或 Inf，无法蒸馏")
+    Q_all = np.maximum(raw_Q, 0.0).astype(np.float32)
     row_sums = Q_all.sum(axis=1, keepdims=True)
     if np.any(row_sums <= 0):
         raise ValueError("教师软概率存在全零行，无法蒸馏")
@@ -261,7 +289,12 @@ def train_student(
     teacher_val_probs = [soft_probs[i] for i in val_idx]
     val_ts = [timestamps[i] for i in val_idx] if timestamps is not None else None
     benchmark = compare_student_to_teacher(
-        student_val_probs, teacher_val_probs, labels=labels, timestamps=val_ts
+        student_val_probs,
+        teacher_val_probs,
+        labels=labels,
+        timestamps=val_ts,
+        taxonomy=tax,
+        default_label=tax.default_label,
     )
 
     meta = {
@@ -278,6 +311,9 @@ def train_student(
         "benchmark_summary": benchmark,
     }
 
+    out_path = os.fspath(out_path)
+    if not out_path.lower().endswith(".npz"):
+        out_path = f"{out_path}.npz"
     parent = os.path.dirname(os.path.abspath(out_path))
     if parent:
         os.makedirs(parent, exist_ok=True)
@@ -384,10 +420,10 @@ class StudentLabeler:
         self.backend_id = f"student:{self.model_sha256[:12]}"
         self.model_name = os.path.basename(self.model_path)
 
-        data = np.load(self.model_path, allow_pickle=False)
-        self.W = data["W"].astype(np.float32)
-        self.b = data["b"].astype(np.float32)
-        self.meta = json.loads(str(data["meta_json"].item()))
+        with np.load(self.model_path, allow_pickle=False) as data:
+            self.W = data["W"].astype(np.float32)
+            self.b = data["b"].astype(np.float32)
+            self.meta = json.loads(str(data["meta_json"].item()))
         self.labels = list(self.meta["labels"])
         self.feature_dim = int(self.meta["feature_dim"])
         self.taxonomy_hash = self.meta["taxonomy_hash"]
@@ -492,7 +528,7 @@ def main(argv=None):
             seed=args.seed,
         )
 
-    print(f"已保存学生模型 -> {args.out} (sha256: {meta['model_sha256'][:12]})")
+    print(f"已保存学生模型 -> {meta['model_path']} (sha256: {meta['model_sha256'][:12]})")
     print(meta["benchmark_summary"]["markdown"])
     return 0
 

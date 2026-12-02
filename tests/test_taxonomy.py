@@ -134,3 +134,18 @@ def test_llm_first_token_collision_lists_conflicting_pair():
     msg = str(exc_info.value)
     assert "开心" in msg and "开朗" in msg
 
+
+def test_yaml_null_fields_do_not_become_literal_none():
+    with pytest.raises(ValueError, match="name"):
+        parse_taxonomy_yaml("name: null\ndefault_label: B\nlabels: [A, B]\n")
+    with pytest.raises(ValueError, match="标签名称"):
+        parse_taxonomy_yaml("name: t\ndefault_label: B\nlabels:\n  - name: null\n  - name: B\n")
+    with pytest.raises(ValueError, match="default_label"):
+        parse_taxonomy_yaml("name: t\ndefault_label: null\nlabels: [A, B]\n")
+    with pytest.raises(ValueError, match="fixed_rules"):
+        parse_taxonomy_yaml(
+            "name: t\ndefault_label: B\nlabels: [A, B]\n"
+            "fixed_rules:\n  - label: null\n    pattern: 'abc'\n"
+        )
+
+

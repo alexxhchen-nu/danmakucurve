@@ -133,3 +133,50 @@ def test_cli_auto_bin_relative_progress_and_utf8_bom(tmp_path):
     assert open(csv_p, "rb").read(3) == b"\xef\xbb\xbf"
     assert "峰值解读摘要" in summary
 
+
+def test_curve_font_idempotent_plot_closes_on_error_and_validations(tmp_path, monkeypatch):
+    import glob
+    import matplotlib.pyplot as plt
+    import curve
+
+    # 1) _set_cjk_font is idempotent (only scans once)
+    monkeypatch.setattr(curve, "_CJK_FONT_CONFIGURED", None)
+    glob_calls = []
+    orig_glob = glob.glob
+
+    def counting_glob(*args, **kwargs):
+        glob_calls.append(1)
+        return orig_glob(*args, **kwargs)
+
+    monkeypatch.setattr(glob, "glob", counting_glob)
+    first = curve._set_cjk_font()
+    second = curve._set_cjk_font()
+    assert first == second
+    assert len(glob_calls) == 1
+
+    # 2) plot() closes figure even when savefig raises
+    plt.close("all")
+    from matplotlib.figure import Figure
+
+    def boom(self, *args, **kwargs):
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(Figure, "savefig", boom)
+    with pytest.raises(RuntimeError, match="disk full"):
+        plot([(1.0, "a", "开心")], str(tmp_path / "fail.png"))
+    assert plt.get_fignums() == []
+
+    # 3) bin_counts respects explicit duration=0
+    starts, counts = bin_counts([(50.0, "a", "开心")], bin_sec=10, duration=0)
+    assert starts == [0]
+    assert counts["开心"] == [1]
+
+    # 4) bin_soft_proportions validates timestamps and n_bins
+    with pytest.raises(ValueError, match="时间戳"):
+        curve.bin_soft_proportions([(-2.0, "a", "开心")], [{"开心": 1.0}])
+    with pytest.raises(ValueError, match="时间戳"):
+        curve.bin_soft_proportions([(float("inf"), "a", "开心")], [{"开心": 1.0}])
+    with pytest.raises(ValueError, match="n_bins"):
+        curve.bin_soft_proportions([(1.0, "a", "开心")], [{"开心": 1.0}], relative_progress=True, n_bins=0)
+
+

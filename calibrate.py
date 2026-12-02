@@ -86,19 +86,29 @@ def project_simplex(v):
     return (w / s) if s > 0 else np.full(k, 1.0 / k, dtype=np.float64)
 
 
-def solve_simplex_calibration(M, p_hat, tol=1e-9, max_iter=2000):
-    """单形约束二次规划：min_{pi in Delta_K} 0.5 * ||M @ pi - p_hat||_2^2（纯 numpy 投影梯度）。"""
+def _prepare_simplex_solver(M):
     M_arr = np.asarray(M, dtype=np.float64)
+    if M_arr.shape[1] == 0:
+        return M_arr, None, 0.0
+    MtM = M_arr.T @ M_arr
+    eigvals = np.linalg.eigvalsh(MtM)
+    L = float(max(eigvals[-1], 1e-12))
+    step = 1.0 / L
+    return M_arr, MtM, step
+
+
+def solve_simplex_calibration(M, p_hat, tol=1e-9, max_iter=2000, _precomputed=None):
+    """单形约束二次规划：min_{pi in Delta_K} 0.5 * ||M @ pi - p_hat||_2^2（纯 numpy 投影梯度）。"""
+    if _precomputed is not None:
+        M_arr, MtM, step = _precomputed
+    else:
+        M_arr, MtM, step = _prepare_simplex_solver(M)
     y = np.asarray(p_hat, dtype=np.float64)
     k = M_arr.shape[1]
     if k == 0:
         return np.array([], dtype=np.float64)
 
-    MtM = M_arr.T @ M_arr
     Mty = M_arr.T @ y
-    eigvals = np.linalg.eigvalsh(MtM)
-    L = float(max(eigvals[-1], 1e-12))
-    step = 1.0 / L
 
     pi = project_simplex(y)
     for _ in range(max_iter):
@@ -120,6 +130,12 @@ def fit_temperature(probs_matrix, gold_indices, t_min=0.05, t_max=10.0):
     y = np.asarray(gold_indices, dtype=np.int64)
     if P.ndim != 2 or P.shape[0] == 0 or P.shape[0] != y.shape[0]:
         raise ValueError("probs_matrix 与 gold_indices 形状非法或为空")
+    if not np.all(np.isfinite(P)):
+        raise ValueError("probs_matrix 包含 NaN 或 Inf 概率值")
+    P = np.maximum(P, 0.0)
+    row_sums = P.sum(axis=1, keepdims=True)
+    safe_sums = np.where(row_sums > 0, row_sums, 1.0)
+    P = np.where(row_sums > 0, P / safe_sums, 1.0 / P.shape[1])
     log_p = np.log(np.clip(P, 1e-12, 1.0))
 
     def _nll(T):
@@ -151,7 +167,10 @@ def apply_temperature(probs_dict, labels, temperature):
     """对单条概率字典施加温度缩放 T > 0 并重新归一。"""
     if temperature <= 0 or not math.isfinite(temperature):
         raise ValueError(f"temperature 必须为正有限数，当前为: {temperature!r}")
-    vec = np.array([max(float(probs_dict.get(l, 0.0)), 1e-12) for l in labels], dtype=np.float64)
+    raw_vec = np.array([float(probs_dict.get(l, 0.0)) for l in labels], dtype=np.float64)
+    if not np.all(np.isfinite(raw_vec)):
+        raise ValueError("probs_dict 包含 NaN 或 Inf 概率值")
+    vec = np.maximum(raw_vec, 1e-12)
     scaled = np.log(vec) / float(temperature)
     scaled = scaled - np.max(scaled)
     exps = np.exp(scaled)
@@ -256,6 +275,12 @@ def calibrate_bins(
         raise ValueError(f"method={method!r} 需要提供逐条软概率 probs，不能混用硬标签输入")
     if probs is not None and len(probs) != len(labeled):
         raise ValueError(f"probs 长度 ({len(probs)}) 与 labeled ({len(labeled)}) 不一致")
+    if relative_progress and (isinstance(n_bins, bool) or not isinstance(n_bins, int) or n_bins < 1):
+        raise ValueError(f"n_bins 必须是正整数，当前为: {n_bins!r}")
+    for row in labeled:
+        t = row[0]
+        if isinstance(t, bool) or not isinstance(t, (int, float)) or not math.isfinite(t) or t < 0:
+            raise ValueError(f"弹幕视频时间戳必须是非负有限数值，当前为: {t!r}")
 
     labels, _, _ = _resolve_taxonomy_meta(taxonomy)
     k = len(labels)
@@ -293,10 +318,20 @@ def calibrate_bins(
             max_cond=max_cond,
             allow_degenerate=allow_degenerate,
         )
+    precomputed_M = _prepare_simplex_solver(M) if M is not None else None
 
-    eff_temp = float(temperature) if temperature is not None else 1.0
-    if method == "temperature" and temperature is None and val_report is not None:
-        eff_temp = float(val_report.get("temperature", 1.0))
+    eff_temp = 1.0
+    if method == "temperature":
+        if temperature is not None:
+            eff_temp = float(temperature)
+        elif val_report is not None and val_report.get("temperature") is not None:
+            eff_temp = float(val_report["temperature"])
+        else:
+            raise ValueError(
+                "method='temperature' 需要显式提供 temperature 参数，或提供包含 'temperature' 字段的 val_report"
+            )
+        if not math.isfinite(eff_temp) or eff_temp <= 0:
+            raise ValueError(f"temperature 必须为正有限数，当前为: {eff_temp!r}")
 
     # 预构每条观测向量 (N, K)
     obs = np.zeros((len(labeled), k), dtype=np.float64)
@@ -307,8 +342,14 @@ def calibrate_bins(
                 obs[i, lab_to_idx[lab]] = 1.0
     else:
         for i, p_dict in enumerate(probs):
-            pd = apply_temperature(p_dict, labels, eff_temp) if method == "temperature" else p_dict
-            vec = np.array([max(float(pd.get(l, 0.0)), 0.0) for l in labels], dtype=np.float64)
+            raw_vec = np.array([float(p_dict.get(l, 0.0)) for l in labels], dtype=np.float64)
+            if not np.all(np.isfinite(raw_vec)):
+                raise ValueError("probs 包含 NaN 或 Inf 概率值")
+            if method == "temperature":
+                pd = apply_temperature(p_dict, labels, eff_temp)
+                vec = np.array([max(float(pd.get(l, 0.0)), 0.0) for l in labels], dtype=np.float64)
+            else:
+                vec = np.maximum(raw_vec, 0.0)
             s = float(vec.sum())
             obs[i] = (vec / s) if s > 0 else np.full(k, 1.0 / k)
 
@@ -337,7 +378,11 @@ def calibrate_bins(
         else:
             sub = obs[row_indices]
             p_raw = np.mean(sub, axis=0)
-            p_cal = solve_simplex_calibration(M, p_raw) if M is not None else p_raw.copy()
+            p_cal = (
+                solve_simplex_calibration(M, p_raw, _precomputed=precomputed_M)
+                if M is not None
+                else p_raw.copy()
+            )
 
             raw_map = {l: float(p_raw[j]) for j, l in enumerate(labels)}
             cal_map = {l: float(p_cal[j]) for j, l in enumerate(labels)}
@@ -347,7 +392,6 @@ def calibrate_bins(
                 for r_i in range(int(bootstrap_n)):
                     idx_boot = rng.integers(0, n_b, size=n_b)
                     p_boot = np.mean(sub[idx_boot], axis=0)
-                    M_use = M
                     if M is not None and cm_hard_val is not None and method == "hard_matrix":
                         cm_b = np.zeros_like(cm_hard_val)
                         for row_k in range(k):
@@ -355,7 +399,11 @@ def calibrate_bins(
                             probs_k = cm_hard_val[row_k] / cnt_k
                             cm_b[row_k] = rng.multinomial(cnt_k, probs_k)
                         M_use = (cm_b / cm_b.sum(axis=1, keepdims=True)).T
-                    reps[r_i] = solve_simplex_calibration(M_use, p_boot) if M_use is not None else p_boot
+                        reps[r_i] = solve_simplex_calibration(M_use, p_boot)
+                    elif M is not None:
+                        reps[r_i] = solve_simplex_calibration(M, p_boot, _precomputed=precomputed_M)
+                    else:
+                        reps[r_i] = p_boot
                 lo_vec = np.clip(np.quantile(reps, alpha_half, axis=0), 0.0, 1.0)
                 hi_vec = np.clip(np.quantile(reps, 1.0 - alpha_half, axis=0), 0.0, 1.0)
                 lo_map = {l: float(lo_vec[j]) for j, l in enumerate(labels)}

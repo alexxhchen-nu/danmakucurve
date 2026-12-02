@@ -114,3 +114,78 @@ def test_cli_single_and_batch_with_student_model(tmp_path):
     assert len(rep["results"]) == 1
     assert (batch_dir / "batch_summary.csv").is_file()
 
+
+def test_compare_non_default_taxonomy_default_label_and_short_bins():
+    # Non-default taxonomy (en_stream_emotions) must compute real mean_curve_corr & peak_overlap_top3
+    en_tax = load_taxonomy("en_stream_emotions")
+    en_labels = list(en_tax.labels)
+    ts = [1.0, 12.0, 22.0, 32.0]
+    teacher = [
+        {"Joy": 0.9, "Surprise": 0.025, "Moved": 0.025, "Anger": 0.025, "Neutral": 0.025},
+        {"Joy": 0.1, "Surprise": 0.8, "Moved": 0.04, "Anger": 0.03, "Neutral": 0.03},
+        {"Joy": 0.05, "Surprise": 0.05, "Moved": 0.8, "Anger": 0.05, "Neutral": 0.05},
+        {"Joy": 0.05, "Surprise": 0.05, "Moved": 0.05, "Anger": 0.05, "Neutral": 0.8},
+    ]
+    res = compare_student_to_teacher(teacher, teacher, labels=en_labels, timestamps=ts, bin_sec=10, taxonomy=en_tax)
+    assert res["mean_curve_corr"] is not None and res["mean_curve_corr"] > 0.99
+    assert res["peak_overlap_top3"] == 3
+    assert "/3**" in res["markdown"]
+
+    # Custom taxonomy where default_label is FIRST (not last) + only 2 bins -> reports /2
+    custom_labels = ["Neutral", "Pos", "Neg"]
+    t2 = [
+        {"Neutral": 0.9, "Pos": 0.05, "Neg": 0.05},
+        {"Neutral": 0.1, "Pos": 0.8, "Neg": 0.1},
+    ]
+    s2 = [
+        {"Neutral": 0.9, "Pos": 0.05, "Neg": 0.05},
+        {"Neutral": 0.1, "Pos": 0.8, "Neg": 0.1},
+    ]
+    res2 = compare_student_to_teacher(
+        s2, t2, labels=custom_labels, timestamps=[1.0, 15.0], bin_sec=10, default_label="Neutral"
+    )
+    assert res2["mean_curve_corr"] is not None
+    assert res2["peak_overlap_top3"] == 2
+    assert "/2**" in res2["markdown"]
+
+
+def test_distill_rejects_nan_inf_normalizes_npz_and_closes_handle(tmp_path):
+    from distill import train_student
+
+    tax = load_taxonomy("zh_danmaku_5")
+    labels = list(tax.labels)
+    valid_p = {l: (0.6 if l == "开心" else 0.1) for l in labels}
+    nan_p = dict(valid_p, 开心=float("nan"))
+    inf_p = dict(valid_p, 开心=float("inf"))
+
+    with pytest.raises(ValueError, match="NaN|Inf"):
+        compare_student_to_teacher([nan_p], [valid_p], labels=labels)
+    with pytest.raises(ValueError, match="NaN|Inf"):
+        compare_student_to_teacher([valid_p], [inf_p], labels=labels)
+    with pytest.raises(ValueError, match="NaN|Inf"):
+        train_student(["哈哈哈"], [nan_p], str(tmp_path / "bad.npz"), taxonomy=tax)
+
+    # out_path without .npz extension is normalized before save and sha256_file
+    no_ext = tmp_path / "student_no_ext"
+    neg_p = {l: (-0.1 if l == "愤怒" else 0.25) for l in labels}
+    meta = train_student(
+        ["哈哈哈", "卧槽绝了", "泪目了", "普通弹幕"],
+        [valid_p, neg_p, valid_p, neg_p],
+        str(no_ext),
+        taxonomy=tax,
+        feature_dim=64,
+        epochs=5,
+        seed=42,
+    )
+    assert meta["model_path"].endswith(".npz")
+    saved_path = tmp_path / "student_no_ext.npz"
+    assert saved_path.is_file()
+    assert len(meta["model_sha256"]) == 64
+
+    # StudentLabeler closes npz file handle so file can be unlinked on Windows
+    lbl = StudentLabeler(meta["model_path"], taxonomy=tax)
+    assert lbl.labels == labels
+    saved_path.unlink()
+    assert not saved_path.exists()
+
+

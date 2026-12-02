@@ -159,3 +159,72 @@ def test_curve_plot_with_ci_bands_and_empty_bins_safe(tmp_path):
     )
     assert png_out.is_file() and png_out.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
 
+
+def test_temperature_method_requires_temperature_and_rejects_nan_inf():
+    from calibrate import apply_temperature
+
+    tax = load_taxonomy("zh_danmaku_5")
+    labels = list(tax.labels)
+    labeled = [(1.0, "a", "开心"), (2.0, "b", "惊讶")]
+    probs = [
+        {"开心": 0.7, "惊讶": 0.1, "感动": 0.1, "愤怒": 0.05, "无感": 0.05},
+        {"开心": 0.1, "惊讶": 0.7, "感动": 0.1, "愤怒": 0.05, "无感": 0.05},
+    ]
+
+    # Missing temperature in both argument and val_report -> ValueError (no silent 1.0 default)
+    with pytest.raises(ValueError, match="temperature"):
+        calibrate_bins(labeled, probs=probs, taxonomy=tax, method="temperature", val_report={})
+    with pytest.raises(ValueError, match="temperature"):
+        calibrate_bins(labeled, probs=probs, taxonomy=tax, method="temperature", val_report=None)
+
+    # Valid temperature from val_report works
+    res = calibrate_bins(
+        labeled, probs=probs, taxonomy=tax, method="temperature",
+        val_report={"temperature": 1.5}, bootstrap_n=0,
+    )
+    assert res["method"] == "temperature"
+
+    # Reject NaN / Inf in fit_temperature, apply_temperature, calibrate_bins
+    with pytest.raises(ValueError, match="NaN|Inf"):
+        fit_temperature(np.array([[float("nan"), 0.5], [0.5, 0.5]]), np.array([0, 1]))
+    with pytest.raises(ValueError, match="NaN|Inf"):
+        apply_temperature({"开心": float("inf"), "无感": 0.5}, ["开心", "无感"], 1.0)
+    bad_probs = [dict(probs[0], 开心=float("nan")), probs[1]]
+    with pytest.raises(ValueError, match="NaN|Inf"):
+        calibrate_bins(labeled, probs=bad_probs, taxonomy=tax, method="soft_avg", bootstrap_n=0)
+
+
+def test_calibrate_bins_precomputes_eigvalsh_and_validates_timestamps(monkeypatch):
+    tax = load_taxonomy("zh_danmaku_5")
+    labels = list(tax.labels)
+    cm_hard = [[10 if i == j else 1 for j in range(5)] for i in range(5)]
+    val_rep = _make_val_report(labels, cm_hard)
+    labeled = [
+        (1.0, "a", "开心"), (2.0, "b", "惊讶"), (3.0, "c", "感动"),
+        (12.0, "d", "愤怒"), (13.0, "e", "无感"), (14.0, "f", "开心"),
+    ]
+
+    orig_eigvalsh = np.linalg.eigvalsh
+    calls = []
+
+    def counting_eigvalsh(a):
+        calls.append(1)
+        return orig_eigvalsh(a)
+
+    monkeypatch.setattr(np.linalg, "eigvalsh", counting_eigvalsh)
+    res = calibrate_bins(
+        labeled, bin_sec=10, taxonomy=tax, method="hard_matrix",
+        val_report=val_rep, bootstrap_n=50, seed=42,
+    )
+    assert len(calls) == 1
+    assert len(res["bins"]) == 2
+
+    # Timestamp & n_bins validation
+    with pytest.raises(ValueError, match="时间戳"):
+        calibrate_bins([(-1.0, "x", "开心")], taxonomy=tax, method="hard_matrix", val_report=val_rep)
+    with pytest.raises(ValueError, match="时间戳"):
+        calibrate_bins([(float("nan"), "x", "开心")], taxonomy=tax, method="hard_matrix", val_report=val_rep)
+    with pytest.raises(ValueError, match="n_bins"):
+        calibrate_bins([(1.0, "x", "开心")], relative_progress=True, n_bins=0, taxonomy=tax, method="hard_matrix", val_report=val_rep)
+
+
