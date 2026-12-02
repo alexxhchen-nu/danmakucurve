@@ -55,20 +55,25 @@ def _get_text(url, params, timeout):
         "Referer": "https://www.bilibili.com/",
         "Accept-Encoding": "gzip, deflate",
     }
-    r = requests.get(url, params=params, headers=headers, timeout=timeout, stream=True)
-    r.raise_for_status()
-    return _decode(r.raw.read(decode_content=False))
+    with requests.get(url, params=params, headers=headers, timeout=timeout, stream=True) as r:
+        r.raise_for_status()
+        return _decode(r.raw.read(decode_content=False))
 
 
 def fetch_xml(url_or_bvid, page=1, timeout=15):
     """返回 (title, xml_text)。需要能连上 api.bilibili.com。"""
     import json
 
+    if isinstance(page, bool) or not isinstance(page, int) or page < 1:
+        raise ValueError(f"分 P 页码必须为正整数，当前为: {page!r}")
     bvid = bvid_from_url(url_or_bvid)
     data = json.loads(_get_text("https://api.bilibili.com/x/player/pagelist", {"bvid": bvid}, timeout))
     if data.get("code") != 0:
         raise RuntimeError(f"B 站返回错误: {data.get('message')}")
-    part = data["data"][page - 1]
+    pages = data.get("data") or []
+    if not pages or page > len(pages):
+        raise ValueError(f"分 P 页码 {page} 超出范围（共 {len(pages)} 个分 P）")
+    part = pages[page - 1]
     cid = part["cid"]
     title = part.get("part") or bvid
     try:  # 视频标题，拿不到就用分 P 名
@@ -79,16 +84,40 @@ def fetch_xml(url_or_bvid, page=1, timeout=15):
     return title, _get_text("https://api.bilibili.com/x/v1/dm/list.so", {"oid": cid}, timeout)
 
 
+_XML_FORBIDDEN_RE = re.compile(rb"<!\s*(?:DOCTYPE|ENTITY)\b", re.IGNORECASE)
+
+
+def _safe_fromstring(xml_text):
+    """安全解析 XML：先拒绝包含 DOCTYPE / ENTITY 的输入以防 Billion Laughs DoS。"""
+    raw = xml_text.encode("utf-8") if isinstance(xml_text, str) else bytes(xml_text)
+    if _XML_FORBIDDEN_RE.search(raw):
+        raise ValueError("拒绝解析包含 DOCTYPE 或 ENTITY 声明的 XML（安全限制）")
+    return ET.fromstring(raw)
+
+
+def _parse_video_sec_or_none(raw_sec):
+    try:
+        val = float(raw_sec)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(val) or val < 0:
+        return None
+    return val
+
+
 def parse_xml(xml_text):
     """弹幕 XML -> [(视频秒数, 文本)]，按时间排序。"""
-    root = ET.fromstring(xml_text.encode("utf-8") if isinstance(xml_text, str) else xml_text)
+    root = _safe_fromstring(xml_text)
     rows = []
     for d in root.iter("d"):
         p = d.get("p", "")
         text = (d.text or "").strip()
         if not p or not text:
             continue
-        rows.append((float(p.split(",")[0]), text))
+        video_sec = _parse_video_sec_or_none(p.split(",")[0])
+        if video_sec is None:
+            continue
+        rows.append((video_sec, text))
     rows.sort(key=lambda r: r[0])
     return rows
 
@@ -143,7 +172,7 @@ def parse_xml_with_metadata(xml_text, bucket_sec=3600, primary_salt=None, second
     s1 = primary_salt if (primary_salt is not None and primary_salt != "") else secrets.token_hex(16)
     s2 = secondary_salt if (secondary_salt is not None and secondary_salt != "") else secrets.token_hex(16)
 
-    root = ET.fromstring(xml_text.encode("utf-8") if isinstance(xml_text, str) else xml_text)
+    root = _safe_fromstring(xml_text)
     rows = []
     for d in root.iter("d"):
         p = d.get("p", "")
@@ -151,7 +180,9 @@ def parse_xml_with_metadata(xml_text, bucket_sec=3600, primary_salt=None, second
         if not p or not text:
             continue
         parts = p.split(",")
-        video_sec = float(parts[0])
+        video_sec = _parse_video_sec_or_none(parts[0])
+        if video_sec is None:
+            continue
         raw_ts = parts[4] if len(parts) > 4 else None
         raw_sender = parts[6] if len(parts) > 6 else None
         rows.append((

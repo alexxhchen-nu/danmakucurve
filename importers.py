@@ -167,8 +167,19 @@ def parse_csv(
 
     records = []
     for line_no, row in enumerate(reader, start=2):
-        # 跳过完全空行
-        if not any((v or "").strip() for v in row.values() if v is not None):
+        # 跳过完全空行（注意：csv.DictReader 会把多余列以 list 形式存入 key=None）
+        has_content = False
+        for v in row.values():
+            if v is None:
+                continue
+            if isinstance(v, list):
+                if any((item or "").strip() for item in v if item is not None):
+                    has_content = True
+                    break
+            elif str(v).strip():
+                has_content = True
+                break
+        if not has_content:
             continue
         raw_text_val = row.get(text_col)
         text = (raw_text_val or "").strip()
@@ -235,6 +246,70 @@ def parse_jsonl(
     return _sort_and_finalize(records, include_meta)
 
 
+_JSON_CONTAINER_KEYS = ("records", "items", "data", "comments", "messages", "rows")
+
+
+def parse_json(
+    path_or_text,
+    col_map=None,
+    include_meta=False,
+    bucket_sec=3600,
+    primary_salt=None,
+    secondary_salt=None,
+):
+    """解析通用 JSON 语料（支持 list[dict]、单条 dict 或含列表字段的 dict），返回 (rows, metadata)。"""
+    raw_text, _ = _read_source_text(path_or_text)
+    s1, s2 = _prepare_salts(include_meta, bucket_sec, primary_salt, secondary_salt)
+    cmap = _normalize_col_map(col_map)
+
+    explicit_time = cmap.get("video_sec")
+    explicit_text = cmap.get("text")
+    explicit_send = cmap.get("send_time")
+    explicit_sender = cmap.get("sender_id")
+
+    try:
+        payload = json.loads(raw_text)
+    except json.JSONDecodeError as e:
+        raise ValueError(f"JSON 解析失败: {e.msg}") from e
+
+    if isinstance(payload, list):
+        items = payload
+    elif isinstance(payload, dict):
+        items = None
+        for key in _JSON_CONTAINER_KEYS:
+            if isinstance(payload.get(key), list):
+                items = payload[key]
+                break
+        if items is None:
+            items = [payload]
+    else:
+        raise ValueError(f"JSON 顶层必须为数组或对象，实际为 {type(payload).__name__}")
+
+    records = []
+    for idx, obj in enumerate(items, start=1):
+        if not isinstance(obj, dict):
+            raise ValueError(f"JSON 第 {idx} 条记录必须为对象，实际为 {type(obj).__name__}")
+        keys = list(obj.keys())
+        time_key = _resolve_col(keys, explicit_time, TIME_ALIASES, f"第 {idx} 条时间(video_sec)")
+        text_key = _resolve_col(keys, explicit_text, TEXT_ALIASES, f"第 {idx} 条文本(text)")
+
+        raw_txt = obj.get(text_key)
+        text = ("" if raw_txt is None else str(raw_txt)).strip()
+        if not text:
+            continue
+        sec = _parse_video_sec(obj.get(time_key), idx)
+
+        if include_meta:
+            send_key = _resolve_col(keys, explicit_send, SEND_TIME_ALIASES, None)
+            sender_key = _resolve_col(keys, explicit_sender, SENDER_ID_ALIASES, None)
+            tb = bucket_timestamp(_to_unix_ts(obj.get(send_key)), bucket_sec=bucket_sec) if send_key else None
+            anon = anonymize_sender(obj.get(sender_key), s1, s2) if sender_key else None
+            records.append((sec, text, tb, anon))
+        else:
+            records.append((sec, text))
+    return _sort_and_finalize(records, include_meta)
+
+
 def detect_format(path_or_text, fmt=None):
     """根据显式参数、文件扩展名或内容前缀判断语料格式（xml / csv / jsonl / json）。"""
     if fmt:
@@ -251,6 +326,9 @@ def detect_format(path_or_text, fmt=None):
             return SUPPORTED_EXTENSIONS[ext]
         raise ValueError(f"不支持的文件扩展名: {ext!r}（支持 .xml/.csv/.jsonl/.ndjson/.json）")
 
+    if isinstance(path_or_text, (bytes, bytearray)):
+        path_or_text = path_or_text.decode("utf-8-sig")
+
     if isinstance(path_or_text, str):
         if "\n" not in path_or_text and "\r" not in path_or_text:
             ext = os.path.splitext(path_or_text.strip())[1].lower()
@@ -262,7 +340,15 @@ def detect_format(path_or_text, fmt=None):
         if stripped.startswith("["):
             return "json"
         if stripped.startswith("{"):
-            return "jsonl" if "\n" in stripped else "json"
+            if "\n" not in stripped:
+                return "json"
+            first_line = stripped.splitlines()[0].strip()
+            try:
+                if isinstance(json.loads(first_line), dict):
+                    return "jsonl"
+            except json.JSONDecodeError:
+                pass
+            return "json"
         return "csv"
 
     raise TypeError(f"不支持的语料输入类型: {type(path_or_text).__name__}")
@@ -278,12 +364,12 @@ def load_corpus(
     secondary_salt=None,
     platform="auto",
 ):
-    """统一语料加载入口：支持 B 站 XML、通用 CSV/JSONL，以及 YouTube/Twitch/Niconico 跨平台导出。"""
+    """统一语料加载入口：支持 B 站 XML、通用 CSV/JSONL/JSON，以及 YouTube/Twitch/Niconico 跨平台导出。"""
     plat = (platform or "auto").strip().lower()
     if plat not in ("auto", "bilibili", "youtube", "twitch", "niconico"):
         raise ValueError(f"不支持的平台 {platform!r}（可选: auto, bilibili, youtube, twitch, niconico）")
 
-    raw_text, _ = _read_source_text(path_or_text)
+    raw_text, ext = _read_source_text(path_or_text)
     if plat == "auto":
         from adapters import detect_platform_from_text
 
@@ -322,7 +408,16 @@ def load_corpus(
             secondary_salt=secondary_salt,
         )
 
-    resolved_fmt = detect_format(path_or_text, fmt=fmt)
+    if fmt:
+        resolved_fmt = detect_format(raw_text, fmt=fmt)
+    elif ext is not None:
+        if ext in SUPPORTED_EXTENSIONS:
+            resolved_fmt = SUPPORTED_EXTENSIONS[ext]
+        else:
+            raise ValueError(f"不支持的文件扩展名: {ext!r}（支持 .xml/.csv/.jsonl/.ndjson/.json）")
+    else:
+        resolved_fmt = detect_format(raw_text, fmt=None)
+
     if resolved_fmt == "xml":
         if include_meta:
             meta_rows = parse_xml_with_metadata(
@@ -351,8 +446,18 @@ def load_corpus(
             secondary_salt=secondary_salt,
         )
 
-    if resolved_fmt in ("jsonl", "json"):
+    if resolved_fmt == "jsonl":
         return parse_jsonl(
+            raw_text,
+            col_map=col_map,
+            include_meta=include_meta,
+            bucket_sec=bucket_sec,
+            primary_salt=primary_salt,
+            secondary_salt=secondary_salt,
+        )
+
+    if resolved_fmt == "json":
+        return parse_json(
             raw_text,
             col_map=col_map,
             include_meta=include_meta,

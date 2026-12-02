@@ -1,12 +1,41 @@
 """把本文件夹的代码打包成一个 Colab notebook：DanmakuCurve.ipynb。
 改了 danmaku.py / label.py / curve.py / llm_label.py 之后，重新跑一次：python make_notebook.py
 """
+import base64
 import json
 import os
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WORKDIR = "/content/danmakucurve"
-MODULES = ["danmaku.py", "label.py", "curve.py", "llm_label.py", "batch.py"]
+MODULES = [
+    "danmaku.py",
+    "importers.py",
+    "adapters.py",
+    "taxonomy.py",
+    "label.py",
+    "llm_label.py",
+    "vllm_label.py",
+    "distill.py",
+    "curve.py",
+    "calibrate.py",
+    "cache.py",
+    "manifest.py",
+    "run.py",
+    "batch.py",
+    "validate.py",
+    "app.py",
+]
+
+
+def _list_taxonomy_files():
+    tax_dir = os.path.join(HERE, "taxonomies")
+    if not os.path.isdir(tax_dir):
+        return []
+    return [
+        f"taxonomies/{fn}"
+        for fn in sorted(os.listdir(tax_dir))
+        if fn.endswith(".yaml")
+    ]
 
 
 def md(text):
@@ -261,15 +290,22 @@ def setup_cell():
         "#@title ② 准备环境（不用改，约 1 分钟）",
         "!pip -q install jieba cnsenti PyYAML numpy",
         "!apt-get -qq install -y fonts-noto-cjk > /dev/null",
+        "import base64",
         "import os",
         f'WORKDIR = "{WORKDIR}"',
         "os.makedirs(WORKDIR, exist_ok=True)",
         "",
+        "def _write_bundled(rel_path, b64_data):",
+        "    dst = os.path.join(WORKDIR, rel_path)",
+        "    os.makedirs(os.path.dirname(dst), exist_ok=True)",
+        "    with open(dst, 'wb') as f:",
+        "        f.write(base64.b64decode(b64_data))",
+        "",
     ]
-    for name in MODULES:
-        src = open(os.path.join(HERE, name), encoding="utf-8").read()
-        assert "'''" not in src, name
-        lines.append(f"open(os.path.join(WORKDIR, {name!r}), 'w', encoding='utf-8').write(r'''{src}''')")
+    for rel_path in list(MODULES) + _list_taxonomy_files():
+        raw = open(os.path.join(HERE, rel_path), "rb").read()
+        b64 = base64.b64encode(raw).decode("ascii")
+        lines.append(f"_write_bundled({rel_path!r}, {b64!r})")
     lines.append('print("准备好了")')
     return code("\n".join(lines))
 

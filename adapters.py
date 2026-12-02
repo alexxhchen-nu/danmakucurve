@@ -7,7 +7,7 @@ import json
 import math
 import xml.etree.ElementTree as ET
 
-from danmaku import anonymize_sender, bucket_timestamp
+from danmaku import _safe_fromstring, anonymize_sender, bucket_timestamp
 from importers import _prepare_salts, _read_source_text, _sort_and_finalize, _to_unix_ts
 
 
@@ -175,7 +175,7 @@ def parse_niconico_chat(
 
     if stripped.startswith("<"):
         try:
-            root = ET.fromstring(stripped.encode("utf-8"))
+            root = _safe_fromstring(stripped)
         except ET.ParseError as e:
             raise ValueError(f"Niconico XML 解析失败: {e}") from e
         for chat in root.iter("chat"):
@@ -224,9 +224,21 @@ def parse_niconico_chat(
         if not text:
             continue
         if "vposMs" in c and c["vposMs"] is not None:
-            sec = float(c["vposMs"]) / 1000.0
+            raw_vpos = c["vposMs"]
+            if isinstance(raw_vpos, bool):
+                continue
+            try:
+                sec = float(raw_vpos) / 1000.0
+            except (TypeError, ValueError):
+                continue
         elif "vpos" in c and c["vpos"] is not None:
-            sec = float(c["vpos"]) / 100.0
+            raw_vpos = c["vpos"]
+            if isinstance(raw_vpos, bool):
+                continue
+            try:
+                sec = float(raw_vpos) / 100.0
+            except (TypeError, ValueError):
+                continue
         else:
             continue
         if not math.isfinite(sec) or sec < 0:
@@ -246,17 +258,16 @@ def detect_platform_from_text(raw_text):
     if not s:
         return None
     if s.startswith("<"):
-        if "<chat" in s[:2000] and "vpos=" in s[:2000]:
+        if "<chat" in s and "vpos=" in s:
             return "niconico"
-        if "<d " in s[:2000] and "p=" in s[:2000]:
+        if "<d " in s and "p=" in s:
             return "bilibili"
         return None
     if s.startswith("{") or s.startswith("["):
-        head = s[:4000]
-        if "replayChatItemAction" in head or "liveChatTextMessageRenderer" in head or "videoOffsetTimeMsec" in head:
+        if "replayChatItemAction" in s or "liveChatTextMessageRenderer" in s or "videoOffsetTimeMsec" in s:
             return "youtube"
-        if "content_offset_seconds" in head:
+        if "content_offset_seconds" in s:
             return "twitch"
-        if "vposMs" in head or ("threads" in head and "postedAt" in head):
+        if "vposMs" in s or ("threads" in s and "postedAt" in s):
             return "niconico"
     return None

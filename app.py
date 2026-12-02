@@ -8,8 +8,10 @@
 import argparse
 from collections import Counter
 import os
+import re
+import shutil
 import tempfile
-import time
+import threading
 
 from curve import plot, resolve_bin_sec, summarize_peaks
 from danmaku import fetch_xml
@@ -41,7 +43,44 @@ MODEL_CHOICES = [
     "Qwen/Qwen2.5-0.5B-Instruct",
 ]
 
+_ALLOWED_TAXONOMY_IDS = frozenset(TAXONOMY_PRESETS.values())
+
 _LABELER_CACHE = {}
+_LABELER_CACHE_LOCK = threading.Lock()
+
+_MAX_TEMP_DIRS = 20
+_TEMP_DIRS = []
+_TEMP_DIRS_LOCK = threading.Lock()
+
+
+def _make_temp_dir(prefix="danmakucurve_"):
+    """创建临时输出目录并仅保留最近 _MAX_TEMP_DIRS 个，自动清理旧目录。"""
+    new_dir = tempfile.mkdtemp(prefix=prefix)
+    evicted = []
+    with _TEMP_DIRS_LOCK:
+        _TEMP_DIRS.append(new_dir)
+        while len(_TEMP_DIRS) > _MAX_TEMP_DIRS:
+            evicted.append(_TEMP_DIRS.pop(0))
+    for old_dir in evicted:
+        shutil.rmtree(old_dir, ignore_errors=True)
+    return new_dir
+
+
+def _resolve_taxonomy_key(taxonomy_choice):
+    if not taxonomy_choice:
+        return "zh_danmaku_5"
+    if taxonomy_choice in TAXONOMY_PRESETS:
+        return TAXONOMY_PRESETS[taxonomy_choice]
+    if taxonomy_choice in _ALLOWED_TAXONOMY_IDS:
+        return taxonomy_choice
+    raise ValueError(
+        f"不支持的标签体系选项: {taxonomy_choice!r}（仅允许内置模板或自定义模式）"
+    )
+
+
+def _sanitize_filename_stem(name, default="custom_taxonomy"):
+    cleaned = re.sub(r"[^0-9A-Za-z_-]+", "_", str(name or "")).strip("_-")
+    return cleaned or default
 
 
 def _read_uploaded_input(uploaded_file):
@@ -61,17 +100,22 @@ def _read_uploaded_input(uploaded_file):
 def _get_cached_labeler(model_name):
     from llm_label import LLMLabeler
 
-    if model_name not in _LABELER_CACHE:
-        _LABELER_CACHE.clear()
-        _LABELER_CACHE[model_name] = LLMLabeler(model_name)
-    return _LABELER_CACHE[model_name]
+    with _LABELER_CACHE_LOCK:
+        if model_name not in _LABELER_CACHE:
+            _LABELER_CACHE.clear()
+            _LABELER_CACHE[model_name] = LLMLabeler(model_name)
+        return _LABELER_CACHE[model_name]
 
 
 def taxonomy_to_table_rows(taxonomy_choice=None):
     """把内置标签模板转为网页端可编辑表格行 [[标签名, 说明, 示例词, 颜色], ...]。"""
-    key = TAXONOMY_PRESETS.get(taxonomy_choice, taxonomy_choice)
-    if not key or key == "__custom__":
-        key = "zh_danmaku_5"
+    key = _resolve_taxonomy_key(taxonomy_choice)
+    if key == "__custom__":
+        try:
+            import gradio as gr
+            return gr.update()
+        except ImportError:
+            return {"__type__": "update"}
     tax = load_taxonomy(key)
     return [
         [
@@ -93,10 +137,8 @@ def _normalize_table_rows(custom_rows):
 
 
 def resolve_web_taxonomy(taxonomy_choice=None, custom_rows=None, custom_name="custom_taxonomy"):
-    """解析网页端选择的标签体系（支持内置模板名、显示名、YAML 路径或简易表格自定义）。"""
-    if not taxonomy_choice:
-        return load_taxonomy("zh_danmaku_5")
-    mapped = TAXONOMY_PRESETS.get(taxonomy_choice, taxonomy_choice)
+    """解析网页端选择的标签体系（仅支持内置模板或简易表格自定义）。"""
+    mapped = _resolve_taxonomy_key(taxonomy_choice)
     if mapped == "__custom__":
         return build_taxonomy_from_rows(custom_name, _normalize_table_rows(custom_rows))
     return load_taxonomy(mapped)
@@ -105,9 +147,10 @@ def resolve_web_taxonomy(taxonomy_choice=None, custom_rows=None, custom_name="cu
 def export_taxonomy_yaml(taxonomy_choice=None, custom_rows=None, custom_name="custom_taxonomy", out_dir=None):
     """将当前网页端标签体系导出为标准 YAML 文件，返回文件路径。"""
     tax = resolve_web_taxonomy(taxonomy_choice, custom_rows=custom_rows, custom_name=custom_name)
-    work_dir = out_dir or tempfile.mkdtemp(prefix="danmakucurve_tax_")
+    work_dir = out_dir or _make_temp_dir(prefix="danmakucurve_tax_")
     os.makedirs(work_dir, exist_ok=True)
-    yaml_path = os.path.join(work_dir, f"{tax.name}.yaml")
+    safe_name = _sanitize_filename_stem(tax.name)
+    yaml_path = os.path.join(work_dir, f"{safe_name}.yaml")
     with open(yaml_path, "w", encoding="utf-8") as f:
         f.write(tax.to_yaml())
     return yaml_path
@@ -205,7 +248,7 @@ def analyze_danmaku(
         labeled = label_all(rows, taxonomy=tax)
         backend_desc = f"规则+词表（{tax.name}）" if tax.name != "zh_danmaku_5" else "规则+词表"
 
-    work_dir = out_dir or tempfile.mkdtemp(prefix="danmakucurve_")
+    work_dir = out_dir or _make_temp_dir(prefix="danmakucurve_")
     os.makedirs(work_dir, exist_ok=True)
     png_path = os.path.join(work_dir, "curve.png")
     csv_path = os.path.join(work_dir, "labels.csv")
@@ -224,6 +267,7 @@ def analyze_danmaku(
         taxonomy=tax,
         relative_progress=bool(relative_progress),
         auto_bin=is_auto_bin,
+        probs=probs,
     )
 
     counts = Counter(lab for _, _, lab in labeled)

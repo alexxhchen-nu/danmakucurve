@@ -664,3 +664,87 @@ def test_iter2_llm_non_finite_logits_raise_value_error():
     labeler_min.torch = _MinimalTorch()
     with pytest.raises(ValueError):
         labeler_min.label_texts_with_probs(["普通句子"])
+
+
+def test_audit_danmaku_xml_security_timestamps_and_fetch_validation():
+    # 1. Reject DOCTYPE / ENTITY in both parse_xml and parse_xml_with_metadata
+    for bad_xml in (
+        '<?xml version="1.0"?><!DOCTYPE foo [<!ENTITY x "lol">]><i><d p="1.0,1">hi</d></i>',
+        '<!doctype html><i><d p="1.0,1">hi</d></i>',
+        '<!ENTITY a "b"><i><d p="1.0,1">hi</d></i>',
+    ):
+        with pytest.raises(ValueError, match="DOCTYPE|ENTITY"):
+            danmaku.parse_xml(bad_xml)
+        with pytest.raises(ValueError, match="DOCTYPE|ENTITY"):
+            danmaku.parse_xml_with_metadata(bad_xml)
+
+    # 2. Skip non-numeric / negative / NaN / Inf timestamps
+    mixed_xml = (
+        '<i>'
+        '<d p="abc,1,25,16777215,1700001234,0,deadbeef,1">non_num</d>'
+        '<d p="-5.0,1,25,16777215,1700001234,0,deadbeef,2">neg</d>'
+        '<d p="nan,1,25,16777215,1700001234,0,deadbeef,3">nan_ts</d>'
+        '<d p="inf,1,25,16777215,1700001234,0,deadbeef,4">inf_ts</d>'
+        '<d p="2.5,1,25,16777215,1700001234,0,deadbeef,5">valid</d>'
+        '</i>'
+    )
+    assert danmaku.parse_xml(mixed_xml) == [(2.5, "valid")]
+    meta_rows = danmaku.parse_xml_with_metadata(mixed_xml)
+    assert [(r[0], r[1]) for r in meta_rows] == [(2.5, "valid")]
+
+    # 3. fetch_xml validates page bounds and closes requests.get via context manager
+    for bad_page in (0, -1, True):
+        with pytest.raises(ValueError):
+            danmaku.fetch_xml("BV1JjZsYHEHE", page=bad_page)
+
+    exited = []
+
+    class _FakeRaw:
+        def __init__(self, payload):
+            self._payload = payload
+
+        def read(self, decode_content=False):
+            return self._payload
+
+    class _FakeResp:
+        def __init__(self, payload):
+            self.raw = _FakeRaw(payload)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            exited.append(True)
+            return False
+
+        def raise_for_status(self):
+            return None
+
+    pagelist_bytes = json.dumps({"code": 0, "data": [{"cid": 123, "part": "P1"}]}).encode("utf-8")
+    with mock.patch("requests.get", return_value=_FakeResp(pagelist_bytes)):
+        with pytest.raises(ValueError, match="超出范围"):
+            danmaku.fetch_xml("BV1JjZsYHEHE", page=2)
+    assert exited == [True]
+
+
+def test_audit_notebook_bundles_all_required_modules_and_taxonomies():
+    required = {
+        "danmaku.py", "label.py", "curve.py", "llm_label.py", "batch.py",
+        "cache.py", "importers.py", "manifest.py", "taxonomy.py",
+        "app.py", "adapters.py", "calibrate.py", "distill.py", "validate.py", "vllm_label.py",
+    }
+    assert required.issubset(set(make_notebook.MODULES))
+
+    cell_src = "".join(make_notebook.setup_cell()["source"])
+    # Execute only the Python bundling lines (skip !pip / !apt-get magics) into a temp WORKDIR
+    with tempfile.TemporaryDirectory() as d:
+        py_lines = [
+            line for line in cell_src.splitlines()
+            if not line.lstrip().startswith("!") and not line.lstrip().startswith("#@")
+        ]
+        patched = "\n".join(py_lines).replace(f'WORKDIR = "{make_notebook.WORKDIR}"', f"WORKDIR = {d!r}")
+        exec(compile(patched, "<setup_cell>", "exec"), {})
+        for mod in required:
+            assert os.path.isfile(os.path.join(d, mod)), mod
+        for tax_name in ("zh_danmaku_5.yaml", "en_stream_emotions.yaml", "classroom_feedback.yaml"):
+            assert os.path.isfile(os.path.join(d, "taxonomies", tax_name)), tax_name

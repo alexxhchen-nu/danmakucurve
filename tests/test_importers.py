@@ -2,7 +2,7 @@
 import json
 import pytest
 
-from importers import load_corpus, parse_csv, parse_jsonl
+from importers import detect_format, load_corpus, parse_csv, parse_json, parse_jsonl
 
 
 SAMPLE_XML = """<?xml version="1.0" encoding="UTF-8"?>
@@ -206,4 +206,64 @@ def test_cli_batch_and_web_end_to_end_csv_jsonl(tmp_path):
     )
     assert (web_dir2 / "curve.png").is_file()
     assert len(preview2) == 2
+
+
+def test_parse_json_list_wrapper_and_single_dict(tmp_path):
+    # 1. list[dict] .json file
+    list_path = tmp_path / "list.json"
+    list_path.write_text(
+        json.dumps(
+            [
+                {"video_sec": 12.5, "text": "哈哈哈", "send_time": "1700001234", "sender_id": "u_secret"},
+                {"video_sec": 3.0, "text": "   "},
+                {"video_sec": 3.0, "text": "卧槽"},
+            ],
+            ensure_ascii=False,
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    rows, meta = load_corpus(
+        list_path, include_meta=True, bucket_sec=3600, primary_salt="s1", secondary_salt="s2"
+    )
+    assert rows == [(3.0, "卧槽"), (12.5, "哈哈哈")]
+    assert meta[1][0] == "2023-11-14T22:00:00Z"
+    assert meta[1][1] is not None and "u_secret" not in meta[1][1]
+
+    # 2. Pretty-printed wrapper dict {"records": [...]}
+    wrapper_text = json.dumps(
+        {"records": [{"sec": 5.0, "content": "好看"}, {"sec": 1.0, "content": "开场"}]},
+        ensure_ascii=False,
+        indent=2,
+    )
+    assert detect_format(wrapper_text) == "json"
+    rows_w, meta_w = load_corpus(wrapper_text)
+    assert rows_w == [(1.0, "开场"), (5.0, "好看")]
+    assert meta_w is None
+
+    # 3. Single dict record
+    single_rows, _ = parse_json(json.dumps({"video_sec": 7.5, "text": "单条"}, ensure_ascii=False))
+    assert single_rows == [(7.5, "单条")]
+
+
+def test_load_corpus_bytes_input_without_fmt():
+    csv_bytes = "video_sec,text\n10.0,哈哈哈\n2.0,绝了\n".encode("utf-8")
+    rows_csv, _ = load_corpus(csv_bytes)
+    assert rows_csv == [(2.0, "绝了"), (10.0, "哈哈哈")]
+
+    json_bytes = json.dumps([{"video_sec": 4.0, "text": "字节JSON"}], ensure_ascii=False).encode("utf-8")
+    rows_json, _ = load_corpus(json_bytes)
+    assert rows_json == [(4.0, "字节JSON")]
+
+    xml_bytes = SAMPLE_XML.encode("utf-8")
+    rows_xml, _ = load_corpus(xml_bytes)
+    assert rows_xml == [(3.0, "卧槽绝了"), (12.5, "哈哈哈太好笑了")]
+
+
+def test_parse_csv_overflow_columns_do_not_crash():
+    # Extra unquoted comma creates key=None with list value in csv.DictReader
+    raw = "video_sec,text\n1.0,hello,extra1,extra2\n2.0,world\n"
+    rows, meta = parse_csv(raw)
+    assert rows == [(1.0, "hello"), (2.0, "world")]
+    assert meta is None
 

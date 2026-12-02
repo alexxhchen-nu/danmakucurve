@@ -3,7 +3,9 @@ import csv
 import os
 import sys
 import tempfile
+import threading
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -163,6 +165,94 @@ class TestWebAppAndPackaging(unittest.TestCase):
             )
             reloaded_custom = parse_taxonomy_yaml(open(yaml_custom, encoding="utf-8").read())
             self.assertEqual(reloaded_custom.labels, ("赞同", "反对", "中立"))
+
+    def test_llm_backend_passes_probs_to_plot(self):
+        preset = next(iter(app.SAMPLE_PRESETS))
+        fake_probs = {"开心": 0.7, "惊讶": 0.1, "感动": 0.1, "愤怒": 0.0, "无感": 0.1}
+
+        def fake_label_all_llm(rows, labeler, return_probs=True, taxonomy=None):
+            return [(t, txt, "开心", dict(fake_probs)) for t, txt in rows]
+
+        with tempfile.TemporaryDirectory() as d:
+            with (
+                mock.patch.object(app, "_get_cached_labeler", return_value=object()),
+                mock.patch("llm_label.label_all_llm", side_effect=fake_label_all_llm),
+                mock.patch.object(app, "plot", wraps=app.plot) as mock_plot,
+            ):
+                app.analyze_danmaku(
+                    source_mode="内置样例",
+                    preset_name=preset,
+                    bin_sec=5,
+                    backend="Qwen 小模型（需 GPU）",
+                    out_dir=d,
+                )
+            self.assertTrue(mock_plot.called)
+            passed_probs = mock_plot.call_args.kwargs.get("probs")
+            self.assertIsNotNone(passed_probs)
+            self.assertEqual(len(passed_probs), 360)
+            self.assertEqual(passed_probs[0], fake_probs)
+
+    def test_security_export_sanitization_taxonomy_whitelist_and_custom_table_preserve(self):
+        custom_rows = [
+            ["赞同", "同意", "同意", "#7c3aed"],
+            ["中立", "其他", "", "#a1a1aa"],
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            # 1. Path traversal in custom_name is sanitized inside out_dir
+            out_dir = os.path.join(d, "safe_out")
+            yaml_path = app.export_taxonomy_yaml(
+                taxonomy_choice="__custom__",
+                custom_rows=custom_rows,
+                custom_name="../../escape/../../evil",
+                out_dir=out_dir,
+            )
+            self.assertEqual(os.path.dirname(os.path.abspath(yaml_path)), os.path.abspath(out_dir))
+            stem = os.path.splitext(os.path.basename(yaml_path))[0]
+            self.assertRegex(stem, r"^[0-9A-Za-z_-]+$")
+
+            # 2. Arbitrary local file path is rejected by resolve_web_taxonomy & taxonomy_to_table_rows
+            local_yaml = os.path.join(d, "secret.yaml")
+            with open(local_yaml, "w", encoding="utf-8") as f:
+                f.write("name: secret\n")
+            with self.assertRaises(ValueError):
+                app.resolve_web_taxonomy(local_yaml)
+            with self.assertRaises(ValueError):
+                app.taxonomy_to_table_rows(local_yaml)
+            with self.assertRaises(ValueError):
+                app.resolve_web_taxonomy("/etc/passwd")
+
+            # 3. Selecting custom mode preserves user table edits via gr.update() sentinel
+            upd1 = app.taxonomy_to_table_rows("__custom__")
+            upd2 = app.taxonomy_to_table_rows("自定义分类（使用下方表格）")
+            self.assertIsInstance(upd1, dict)
+            self.assertEqual(upd1.get("__type__"), "update")
+            self.assertEqual(upd2, upd1)
+
+    def test_labeler_cache_lock_temp_dir_cleanup_and_no_unused_time(self):
+        self.assertFalse(hasattr(app, "time"))
+        self.assertIsInstance(app._LABELER_CACHE_LOCK, type(threading.Lock()))
+
+        # Bounded temp dir cleanup
+        orig_max = app._MAX_TEMP_DIRS
+        orig_dirs = list(app._TEMP_DIRS)
+        created = []
+        try:
+            app._MAX_TEMP_DIRS = 3
+            app._TEMP_DIRS.clear()
+            for _ in range(5):
+                created.append(app._make_temp_dir(prefix="dc_test_"))
+            self.assertFalse(os.path.exists(created[0]))
+            self.assertFalse(os.path.exists(created[1]))
+            self.assertTrue(os.path.isdir(created[2]))
+            self.assertTrue(os.path.isdir(created[3]))
+            self.assertTrue(os.path.isdir(created[4]))
+        finally:
+            import shutil
+            for p in created:
+                shutil.rmtree(p, ignore_errors=True)
+            app._MAX_TEMP_DIRS = orig_max
+            app._TEMP_DIRS.clear()
+            app._TEMP_DIRS.extend(orig_dirs)
 
 
 if __name__ == "__main__":

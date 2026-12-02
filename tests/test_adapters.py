@@ -1,5 +1,6 @@
 """跨平台语料适配器（adapters.py）离线单元测试。"""
 import json
+import pytest
 
 from adapters import (
     detect_platform_from_text,
@@ -169,4 +170,46 @@ def test_cross_platform_end_to_end_cli_api_and_web(tmp_path):
     )
     assert [r[2] for r in preview] == ["Joy", "Surprise", "Neutral"]
     assert "Joy" in summary
+
+
+def test_detect_platform_long_headers():
+    long_pad = "x" * 6000
+    twitch_long = json.dumps({
+        "video": {"title": long_pad},
+        "comments": [{"content_offset_seconds": 3.0, "message": {"body": "pog"}}],
+    })
+    assert detect_platform_from_text(twitch_long) == "twitch"
+
+    nico_json_long = json.dumps({
+        "meta": {"description": long_pad},
+        "threads": [{"comments": [{"vposMs": 2000, "body": "草"}]}],
+    })
+    assert detect_platform_from_text(nico_json_long) == "niconico"
+
+    nico_xml_long = f'<?xml version="1.0"?><packet><!-- {long_pad} --><chat vpos="100">草</chat></packet>'
+    assert detect_platform_from_text(nico_xml_long) == "niconico"
+
+
+def test_niconico_xml_rejects_doctype_and_entity():
+    bomb = '<?xml version="1.0"?><!DOCTYPE foo [<!ENTITY a "lol">]><packet><chat vpos="100">&a;</chat></packet>'
+    with pytest.raises(ValueError, match="DOCTYPE|ENTITY"):
+        parse_niconico_chat(bomb)
+
+
+def test_niconico_json_skips_non_numeric_and_bool_vpos():
+    payload = json.dumps({
+        "threads": [{
+            "comments": [
+                {"vposMs": "not-a-number", "body": "bad1"},
+                {"vposMs": True, "body": "bad_bool"},
+                {"vposMs": -100, "body": "bad_neg"},
+                {"vpos": False, "body": "bad_vpos_bool"},
+                {"vpos": "nan", "body": "bad_nan"},
+                {"vposMs": 2500, "body": "valid"},
+            ]
+        }]
+    })
+    rows, meta = parse_niconico_chat(payload)
+    assert rows == [(2.5, "valid")]
+    assert meta is None
 
