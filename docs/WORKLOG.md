@@ -1,0 +1,92 @@
+# WORKLOG.md — Timestamped Engineering & Release Traceability Log
+
+All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly from git history and verified command output. Newest entries go at the top.
+
+---
+
+## `2026-12-02T14:05:00-06:00` — Repository Discipline & Continuity Docs
+
+- **Scope**: Added `AGENTS.md`, `HANDOFF.md`, and `docs/WORKLOG.md` for cross-session traceability and engineering invariants.
+- **Why**: Ensure every future session or contributor has a single source of truth for invariants, release procedures, exact commit/tag lineage, and next-up UX work without re-discovering context.
+- **Verification**: Offline `pytest tests -v` (127 passed) and `openspec validate --all --strict` (12/12 specs passed).
+
+---
+
+## `2026-12-02T13:50:39-06:00` — Web UI & UX Backlog Recorded
+
+- **Commit**: `2043cca` (`docs: add Web UI design, result interpretation, and user journey backlog`)
+- **Files**: `docs/scaling-roadmap.md`
+- **Summary**: Added Section 5 backlog covering frontend visual design system, result interpretation UX for non-technical users, and end-to-end user journey polish.
+
+---
+
+## `2026-12-02T13:43:34-06:00` — Release `v1.1.2` (Bundled Samples, Bilingual Simple/Dev Web UI & Tutorial)
+
+- **Commit / Tag**: `2a2d704` / `v1.1.2`
+- **Artifacts**:
+  - PyPI: https://pypi.org/project/danmakucurve/1.1.2/ (Workflow run `46955245578`, passed in 51s)
+  - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.1.2
+  - Release Notes: `docs/releases/v1.1.2.md`
+- **Root Cause Fixed**: `uvx --from "danmakucurve[web]" danmakucurve-web` showed red error boxes on startup because `data/*.xml` was not included in the PyPI wheel. Added `data/__init__.py` and `data = ["*.xml"]` package data in `pyproject.toml`, verified via `uv build --wheel`.
+- **Key Changes**:
+  - `app.py`: Added live `简体中文` / `English` language toggle, `Simple Mode (Non-Developers)` default vs `Developer & Researcher Mode`, embedded 3-step Quick Guide accordion, and dynamic source-input visibility.
+  - `docs/tutorial.md` & `README.md`: Wrote bilingual step-by-step tutorial (`oil-tone` lint: `PASS no wording hints`) with explicit Non-Developer vs Developer/Researcher tracks.
+- **Verification**: `127 passed in 14.66s` (`.venv\Scripts\python.exe -m pytest tests -q`).
+
+---
+
+## `2026-12-02T13:24:04-06:00` — Release `v1.1.1` (18-Finding Audit Fix Patch)
+
+- **Commits / Tag**: `281db89` (`io-web`), `848d314` (`ml-math`), `e448083` (`llm-pipeline`), `ed8be0c` (notebook rebuild), `d25dfbe` (version bump & notes), `29e2480` (CRLF->LF fix) / `v1.1.1`; followed by `0b00686` (`.gitignore` `build/` & `dist/`).
+- **Artifacts**:
+  - PyPI: https://pypi.org/project/danmakucurve/1.1.1/ (Workflow run `46951815341`, passed in 42s)
+  - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.1.1
+  - Release Notes: `docs/releases/v1.1.1.md`
+- **Key Changes**:
+  - Resolved all 18 findings from a full-repository `ponytail-audit` via a 5-worker parallel Swarm (`io-web`, `llm-pipeline`, `ml-math`, `integrator`, `verifier`): Colab full-module bundling, XML entity-expansion blocking, Web UI path traversal / whitelist / soft-prob plotting / cache lock, unified default `taxonomy_hash` cache keys, context truncation sanitization, batched SQLite `get_labels_bulk_ctx`, shared HF/vLLM orchestration, non-default taxonomy distillation scorecard, real `validate.py --include-context` & `fit_temperature` output, precomputed bootstrap `M.T @ M`, and matplotlib font-cache/close-handle fixes.
+  - Normalized CRLF to LF before base64 encoding in `make_notebook.py` (`29e2480`) to fix Linux vs Windows CI notebook-sync mismatch.
+- **Verification**: `126 passed in 12.05s` (+29 new regression tests), `12/12` OpenSpec specs passed, GitHub Actions CI green on Python 3.10 / 3.11 / 3.12, live `uvx --from "danmakucurve==1.1.1" danmakucurve --help` verified by user.
+
+---
+
+## `2026-12-02T12:21:08-06:00` — Release `v1.1.0` (Stage 3 Local Framework, Cross-Platform & PyPI OIDC Launch)
+
+- **Commits / Tag**: `ede5f68` (Stage 3 implementation & OpenSpec archive), `2ce0b26` (`docs/releases/v1.1.0.md`), `cb7f0f2` (CI `pythonpath` fix) / `v1.1.0`; followed by `820e19f` (Python 3.10 `tomli` fallback) and `ca23564` (PyPI badge & `uvx` quick-start in `README.md`).
+- **Artifacts**:
+  - PyPI: https://pypi.org/project/danmakucurve/1.1.0/ (First live OIDC Trusted Publisher upload, run `46939124364`)
+  - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.1.0
+  - OpenSpec Archive: `openspec/changes/archive/2026-12-02-stage3-community-scale-platform`
+- **Key Decisions**: Kept high-accuracy LLM (local GPU or personal Colab GPU) as primary default; scoped `distill.py` as optional zero-human-labor CPU sample mode with automated teacher-vs-student traffic-light scorecard; replaced public shared hosting with local-first framework + personal Colab Gradio launcher.
+- **Verification**: `97 passed`, `12/12` OpenSpec specs valid, live `uvx` install verified in 1.34s.
+
+---
+
+## `2026-12-02T11:24:44-06:00` — Stage 2 Paper-Grade Batch & Architecture Diagram
+
+- **Commit**: `672238e` (`feat: implement Stage 2 paper-grade batch, add architecture diagram, and archive OpenSpec change`)
+- **OpenSpec Archive**: `openspec/changes/archive/2026-12-02-stage2-paper-grade-batch`
+- **Key Changes**: `label_cache_v2`, context-aware prompting, lazy `vllm_label.py`, upgraded `validate.py`, pure stdlib+numpy `calibrate.py` + CI bands in `curve.py`, and `docs/architecture.html` (geometry-verified).
+- **Verification**: `88 passed`, `8/8` OpenSpec specs valid.
+
+---
+
+## `2026-12-01T22:44:10-06:00` — Release `v1.0.0` (General Research Toolkit)
+
+- **Commits / Tag**: `32535b6` / `v1.0.0`; `57017b7` (`docs/releases/v1.0.0.md`)
+- **OpenSpec Archive**: `openspec/changes/archive/2026-12-01-v1-general-research-toolkit`
+- **GitHub Release**: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.0.0
+- **Key Changes**: Platform-agnostic `importers.py`, external YAML `taxonomy.py` + 3 built-in templates, adaptive binning & peak summaries, `manifest.py`, SQLite WAL `cache.py`, resumable `batch.py`, Gradio `app.py`.
+- **Verification**: `70 passed`, `4/4` OpenSpec specs valid.
+
+---
+
+## Entry Template (Copy for Future Milestones)
+
+```markdown
+## `YYYY-MM-DDTHH:MM:SS-06:00` — <Short Milestone Title>
+
+- **Commit / Tag**: `<short-sha>` / `<tag-if-any>`
+- **Files / Scope**: <key files or OpenSpec archive path>
+- **Key Changes & Decisions**: <1-3 concise bullets>
+- **Verification**: <exact command and pass count>
+```

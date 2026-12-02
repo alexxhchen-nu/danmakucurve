@@ -1,0 +1,60 @@
+# AGENTS.md — Repository Discipline & Continuity Guide
+
+- **Repository**: `alexxhchen-nu/danmakucurve` (PyPI: `danmakucurve`)
+- **Last Updated**: `2026-12-02T14:05:00-06:00`
+- **Active Release**: `v1.1.2` (tag `v1.1.2`, commit `2a2d704`)
+
+This file defines the non-negotiable engineering invariants, verification commands, and handoff rules for any AI agent or human contributor working in this repository.
+
+## 1. Repository Map
+
+| Layer | Files | Responsibility |
+|---|---|---|
+| Ingestion & Platform Adapters | `danmaku.py`, `importers.py`, `adapters.py`, `data/*.xml` | Bilibili/Niconico XML, YouTube/Twitch JSON, generic CSV/JSON/JSONL into `(video_sec, text)` |
+| Taxonomy & Labeling | `taxonomy.py`, `taxonomies/*.yaml`, `label.py`, `llm_label.py`, `vllm_label.py`, `distill.py` | External YAML taxonomies, rule/lexicon baseline, Qwen HF/vLLM soft probabilities, optional CPU distilled student |
+| Analysis & Calibration | `curve.py`, `calibrate.py`, `validate.py` | Adaptive/relative binning, Top-3 peak summaries, simplex/temperature calibration with CIs, IAA & cross-genre evaluation |
+| Pipeline, Cache & UI | `run.py`, `batch.py`, `cache.py`, `manifest.py`, `app.py`, `make_notebook.py`, `DanmakuCurve.ipynb` | Single/batch CLI, Python API `run.analyze_corpus`, SQLite WAL cache, `run_manifest.json`, bilingual Gradio Web UI, Colab notebook |
+| Specs, Docs & Continuity | `openspec/specs/`, `docs/tutorial.md`, `docs/scaling-roadmap.md`, `docs/WORKLOG.md`, `HANDOFF.md` | 12 OpenSpec capability specs, bilingual user tutorial, roadmap/backlog, timestamped worklog & session handoff |
+
+## 2. Hard Invariants (Do Not Break)
+
+1. **Three-way version sync**: `pyproject.toml` (`project.version`), `CITATION.cff` (`version`), and `manifest.py` (`TOOL_VERSION`) MUST hold the exact same version string (enforced by `tests/test_packaging.py`).
+2. **Notebook sync & cross-OS LF determinism**: Whenever any bundled Python module or `taxonomies/*.yaml` changes, re-run `.venv\Scripts\python.exe make_notebook.py` (or `python make_notebook.py`) to rebuild `DanmakuCurve.ipynb`. `make_notebook.py` normalizes CRLF to LF before base64 encoding so Linux CI and Windows local runs match identically (enforced by `tests/test_css_improvements.py::test_r5_docs_and_notebook_sync`).
+3. **Bundled package data**: Both `taxonomies/*.yaml` and `data/*.xml` MUST stay declared in `pyproject.toml` (`packages` + `package-data`) so `uvx --from "danmakucurve[web]" danmakucurve-web` works offline out of the box.
+4. **Security & privacy**:
+   - Reject XML containing `<!DOCTYPE` or `<!ENTITY` before `ET.fromstring`.
+   - Never persist raw sender IDs, salts, API keys, or tokens into `run_manifest.json`, CSVs, or git.
+   - Keep Gradio taxonomy selection whitelisted to built-in presets or `__custom__`, and sanitize exported filenames.
+5. **Intended scope**: Keep all bundled samples, docs, and examples strictly non-political (entertainment, daily life, animals, lectures, livestreams).
+
+## 3. Standard Verification Commands
+
+```bash
+# 1. Full offline test suite (Windows venv; on Linux/macOS use `python -m pytest tests -v`)
+.venv\Scripts\python.exe -m pytest tests -v
+
+# 2. Rebuild Colab notebook after editing any bundled module
+.venv\Scripts\python.exe make_notebook.py
+
+# 3. Validate all OpenSpec specifications strictly
+openspec validate --all --strict
+
+# 4. Verify wheel contents include both taxonomies/*.yaml and data/*.xml
+uv build --wheel --out-dir /tmp/dc_wheel_check
+```
+
+## 4. Release Checklist (PyPI OIDC + GitHub Release)
+
+1. Bump version in `pyproject.toml`, `CITATION.cff`, and `manifest.py`.
+2. Write bilingual release notes in `docs/releases/vX.Y.Z.md`.
+3. Rebuild `DanmakuCurve.ipynb` and run full `pytest tests -v` + `openspec validate --all --strict`.
+4. Commit and push `main`; wait for `CI` (Python 3.10 / 3.11 / 3.12) to pass.
+5. Create and push an annotated tag `git tag -a vX.Y.Z -m "DanmakuCurve vX.Y.Z" && git push origin vX.Y.Z` (triggers `.github/workflows/publish-pypi.yml` via PyPI Trusted Publisher OIDC in the `pypi` GitHub environment).
+6. Verify `https://pypi.org/pypi/danmakucurve/X.Y.Z/json` returns HTTP 200, then create the GitHub Release via `gh release create vX.Y.Z --notes-file docs/releases/vX.Y.Z.md --latest`.
+7. Update `HANDOFF.md` and prepend a timestamped entry to `docs/WORKLOG.md`.
+
+## 5. Session Continuity Rule (Mandatory)
+
+At the end of every milestone, release, or multi-file change:
+1. **Update `HANDOFF.md`**: refresh the `Last Updated` ISO-8601 timestamp, `HEAD` commit SHA, live release status, test count, and the `Next Up` checklist.
+2. **Prepend to `docs/WORKLOG.md`**: add a new reverse-chronological entry with ISO-8601 timestamp, exact commit SHA(s), tag/release links, verification evidence (exact command + pass count), and key decisions.
