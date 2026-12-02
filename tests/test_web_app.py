@@ -254,6 +254,25 @@ class TestWebAppAndPackaging(unittest.TestCase):
             app._TEMP_DIRS.clear()
             app._TEMP_DIRS.extend(orig_dirs)
 
+    def test_english_web_mode_and_bundled_data_package(self):
+        preset = next(iter(app.SAMPLE_PRESETS))
+        with tempfile.TemporaryDirectory() as d:
+            png, csv_path, summary, preview = app.analyze_danmaku(
+                source_mode="Sample video",
+                preset_name=preset,
+                bin_sec=5,
+                taxonomy_name="English Stream Emotions",
+                lang="en",
+                out_dir=d,
+            )
+            self.assertTrue(os.path.isfile(png))
+            self.assertTrue(os.path.isfile(csv_path))
+            self.assertIn("Total comments:", summary)
+            self.assertIn("| Label | Count | Share |", summary)
+            self.assertEqual(len(preview), 25)
+        self.assertTrue(os.path.isfile(os.path.join(ROOT, "data", "__init__.py")))
+        self.assertTrue(os.path.isfile(os.path.join(ROOT, "docs", "tutorial.md")))
+
 
 if __name__ == "__main__":
     unittest.main()

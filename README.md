@@ -55,16 +55,21 @@ flowchart LR
 
 ### 🚀 Quick start
 
-**⚡ One-line launch via `uv` / PyPI (no clone needed)**
+> 📖 **New here? Read the step-by-step [User Tutorial (`docs/tutorial.md`)](docs/tutorial.md#english)** — split into a **Non-Developer Guide** (zero code, Colab or bilingual Web UI in Simple Mode) and a **Developer & Researcher Guide** (CLI, Python API, calibration, and distillation).
+
+**🙋 Non-Developer Version (No Code)**
+- **Web UI (local, 3-step Simple Mode + English/Chinese toggle)**:
+  ```bash
+  uvx --from "danmakucurve[web]" danmakucurve-web
+  ```
+  Or double-click `launch_web.bat` (Windows) / `launch_web.command` (macOS) if you cloned the repo.
+- **Google Colab (free GPU, highest accuracy, nothing to install)**: upload `DanmakuCurve.ipynb` to [Google Colab](https://colab.research.google.com/), pick **T4 GPU**, and click **Run all**.
+
+**🧑‍💻 Developer & Researcher Version (CLI & Python)**
 
 ```bash
-# Launch the local web UI directly (zero setup)
-uvx --from "danmakucurve[web]" danmakucurve-web
-
-# Run CLI directly without installing
+# Run CLI directly without installing, or install permanently via uv / pip
 uvx danmakucurve --help
-
-# Or install permanently in an isolated tool environment (or with pip)
 uv tool install "danmakucurve[web]"
 # pip install danmakucurve
 ```
@@ -168,16 +173,21 @@ Please use it only on non-political videos (entertainment, daily life, animals, 
 
 ### 🚀 快速开始
 
-**⚡ 通过 `uv` / PyPI 一行启动（不用克隆仓库）**
+> 📖 **第一次使用？请先看分步 [使用教程（`docs/tutorial.md`）](docs/tutorial.md#简体中文)**，已区分「非技术用户版（不写代码，含中英文简洁网页与 Colab）」和「开发者与研究者版（命令行、Python 接口、比例校准与蒸馏）」。
+
+**🙋 非技术用户版（不写代码）**
+- **本地网页界面（默认 3 步简洁模式，支持中英文切换）**：
+  ```bash
+  uvx --from "danmakucurve[web]" danmakucurve-web
+  ```
+  如果已下载本仓库，也可以直接双击根目录的 `launch_web.bat`（Windows）或 `launch_web.command`（macOS）。
+- **Google Colab（免费显卡，精度最高，不用装软件）**：把 `DanmakuCurve.ipynb` 上传到 [Google Colab](https://colab.research.google.com/)，选 **T4 GPU**，点「全部运行」即可。
+
+**🧑‍💻 开发者与研究者版（命令行与 Python）**
 
 ```bash
-# 零配置直接启动本地网页界面
-uvx --from "danmakucurve[web]" danmakucurve-web
-
-# 零安装直接运行命令行
+# 零安装直接跑命令行，或用 uv / pip 装到本地
 uvx danmakucurve --help
-
-# 或装进独立隔离环境随处调用（也支持 pip）
 uv tool install "danmakucurve[web]"
 # pip install danmakucurve
 ```

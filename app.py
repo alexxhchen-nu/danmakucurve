@@ -36,6 +36,66 @@ TAXONOMY_PRESETS = {
     "自定义分类（使用下方表格）": "__custom__",
 }
 
+TAXONOMY_PRESETS_EN = {
+    "Chinese Danmaku 5 Emotions (default)": "zh_danmaku_5",
+    "English Stream Emotions": "en_stream_emotions",
+    "Classroom Feedback": "classroom_feedback",
+    "Custom taxonomy (table below)": "__custom__",
+}
+
+UI_COPY = {
+    "zh": {
+        "header": (
+            "# 💬 → 📈 DanmakuCurve · 弹幕情绪曲线\n"
+            "把视频弹幕或直播评论按时间整理成情绪变化曲线，用来观察观众在哪些片段最开心、惊讶、感动或不满。"
+            "支持 B 站、YouTube、Twitch、Niconico 以及常见 CSV 表格，请仅用于娱乐、生活、动物、课堂等非政治内容。"
+        ),
+        "guide_title": "📖 3 步快速上手（第一次用先看这里）",
+        "guide_md": (
+            "1. **先用内置样例试跑一次**：保持「内置样例」不变，直接点击下方蓝色的「生成情绪曲线」，几秒钟就能在右侧看到示例曲线和文字统计。\n"
+            "2. **换成自己的数据**：选「B 站链接」贴入视频网址或 BV 号，或者选「上传文件」拖入 B 站 / Niconico 的 XML、YouTube / Twitch 聊天记录 JSON，以及自己整理的 CSV 表格。\n"
+            "3. **下载结果**：右侧会同时给出曲线图片（PNG）和带标注的表格（CSV，Excel 可直接打开）。如果需要调分段秒数、切 Qwen 大模型或自定义标签，在上方切到「完整模式（开发者与研究者）」即可。"
+        ),
+        "source_label": "第一步：选择数据来源",
+        "source_choices": ["内置样例", "B 站链接", "上传文件（XML / CSV / JSONL）"],
+        "preset_label": "选择一个内置样例视频（无需联网）",
+        "url_label": "粘贴 B 站视频链接或 BV 号",
+        "file_label": "上传弹幕或评论文件（支持 XML、CSV、JSONL、YouTube / Twitch JSON）",
+        "tax_label": "第二步：选择情绪分类模板",
+        "run_btn": "生成情绪曲线",
+        "img_label": "情绪变化曲线",
+        "summary_label": "统计摘要与情绪高点",
+        "png_label": "下载曲线图片（PNG）",
+        "csv_label": "下载标注表格（CSV）",
+        "preview_label": "前 25 条标注结果预览",
+    },
+    "en": {
+        "header": (
+            "# 💬 → 📈 DanmakuCurve · Time-Aligned Emotion Curves\n"
+            "Turn video danmaku or livestream chat into a timeline of audience emotions to see when viewers feel joy, surprise, moved, or anger. "
+            "Works with Bilibili, YouTube, Twitch, Niconico, and CSV files. Use only for non-political videos such as entertainment, daily life, animals, or lectures."
+        ),
+        "guide_title": "📖 3-Step Quick Guide (Start Here)",
+        "guide_md": (
+            "1. **Try a built-in sample first**: Keep **Sample video** selected and click **Generate Emotion Curve** below to see an example curve and summary in seconds.\n"
+            "2. **Use your own data**: Pick **Bilibili link** to paste a video URL or BV ID, or pick **Upload file** to drop a Bilibili/Niconico XML, YouTube/Twitch chat JSON, or a CSV table.\n"
+            "3. **Download results**: Grab the chart PNG and the labeled CSV table (opens cleanly in Excel) on the right. Need custom bins, Qwen LLM scoring, or custom labels? Switch to **Developer & Researcher Mode** at the top."
+        ),
+        "source_label": "Step 1: Choose your data source",
+        "source_choices": ["Sample video", "Bilibili link", "Upload file (XML / CSV / JSON)"],
+        "preset_label": "Pick a built-in sample video (works offline)",
+        "url_label": "Paste a Bilibili video URL or BV ID",
+        "file_label": "Upload chat or danmaku file (XML, CSV, JSONL, YouTube / Twitch JSON)",
+        "tax_label": "Step 2: Choose an emotion template",
+        "run_btn": "Generate Emotion Curve",
+        "img_label": "Emotion Curve",
+        "summary_label": "Summary & Peak Moments",
+        "png_label": "Download Chart (PNG)",
+        "csv_label": "Download Labels (CSV)",
+        "preview_label": "First 25 Labeled Comments",
+    },
+}
+
 MODEL_CHOICES = [
     "Qwen/Qwen2.5-1.5B-Instruct",
     "Qwen/Qwen2.5-7B-Instruct",
@@ -71,11 +131,30 @@ def _resolve_taxonomy_key(taxonomy_choice):
         return "zh_danmaku_5"
     if taxonomy_choice in TAXONOMY_PRESETS:
         return TAXONOMY_PRESETS[taxonomy_choice]
+    if taxonomy_choice in TAXONOMY_PRESETS_EN:
+        return TAXONOMY_PRESETS_EN[taxonomy_choice]
     if taxonomy_choice in _ALLOWED_TAXONOMY_IDS:
         return taxonomy_choice
     raise ValueError(
         f"不支持的标签体系选项: {taxonomy_choice!r}（仅允许内置模板或自定义模式）"
     )
+
+
+def _normalize_source_mode(source_mode):
+    mapping = {
+        "内置样例": "sample",
+        "Sample video": "sample",
+        "B 站链接": "url",
+        "Bilibili link": "url",
+        "上传 XML": "upload",
+        "上传文件": "upload",
+        "上传文件（XML / CSV / JSONL）": "upload",
+        "Upload file (XML / CSV / JSON)": "upload",
+        "Upload file": "upload",
+    }
+    if source_mode in mapping:
+        return mapping[source_mode]
+    raise ValueError(f"未知输入来源: {source_mode}")
 
 
 def _sanitize_filename_stem(name, default="custom_taxonomy"):
@@ -156,16 +235,26 @@ def export_taxonomy_yaml(taxonomy_choice=None, custom_rows=None, custom_name="cu
     return yaml_path
 
 
-def _format_summary(title, total, counts, backend_desc, include_meta, labels=None):
+def _format_summary(title, total, counts, backend_desc, include_meta, labels=None, lang="zh"):
     active_labels = list(labels) if labels is not None else LABELS
-    lines = [
-        f"### {title}",
-        f"- 弹幕总数：**{total}** 条 | 标注方式：`{backend_desc}`"
-        + (" | 已包含脱敏元数据" if include_meta else ""),
-        "",
-        "| 情绪 | 条数 | 占比 |",
-        "|---|---:|---:|",
-    ]
+    if lang == "en":
+        lines = [
+            f"### {title}",
+            f"- Total comments: **{total}** | Method: `{backend_desc}`"
+            + (" | Anonymized metadata included" if include_meta else ""),
+            "",
+            "| Label | Count | Share |",
+            "|---|---:|---:|",
+        ]
+    else:
+        lines = [
+            f"### {title}",
+            f"- 弹幕总数：**{total}** 条 | 标注方式：`{backend_desc}`"
+            + (" | 已包含脱敏元数据" if include_meta else ""),
+            "",
+            "| 情绪 | 条数 | 占比 |",
+            "|---|---:|---:|",
+        ]
     for lab in active_labels:
         c = counts.get(lab, 0)
         pct = (c / total * 100.0) if total else 0.0
@@ -191,6 +280,7 @@ def analyze_danmaku(
     auto_bin=False,
     relative_progress=False,
     platform="auto",
+    lang="zh",
 ):
     """核心分析入口，与 Gradio 解耦以便离线单元测试。
 
@@ -201,27 +291,28 @@ def analyze_danmaku(
             raise ValueError(f"分段秒数必须大于 0，当前为: {bin_sec!r}")
         bin_sec = int(bin_sec) if float(bin_sec).is_integer() else float(bin_sec)
 
-    if source_mode == "内置样例":
+    norm_mode = _normalize_source_mode(source_mode)
+    if norm_mode == "sample":
         preset_key = preset_name or next(iter(SAMPLE_PRESETS))
         if preset_key not in SAMPLE_PRESETS:
             raise ValueError(f"未知样例预设: {preset_key}")
         xml_path = SAMPLE_PRESETS[preset_key]
         if not os.path.isfile(xml_path):
-            raise ValueError(f"找不到内置样例文件: {xml_path}")
+            raise ValueError(
+                f"找不到内置样例文件: {xml_path}。请升级 danmakucurve 到最新版，或改用「B 站链接」/「上传文件」。"
+            )
         with open(xml_path, encoding="utf-8-sig") as f:
             raw_text = f.read()
         fmt = "xml"
         title = preset_key
-    elif source_mode == "B 站链接":
+    elif norm_mode == "url":
         target = (url_or_bvid or "").strip()
         if not target:
             raise ValueError("请输入 B 站视频链接或 BV 号")
         title, raw_text = fetch_xml(target)
         fmt = "xml"
-    elif source_mode in ("上传 XML", "上传文件", "上传文件（XML / CSV / JSONL）"):
-        raw_text, title, fmt = _read_uploaded_input(xml_file)
     else:
-        raise ValueError(f"未知输入来源: {source_mode}")
+        raw_text, title, fmt = _read_uploaded_input(xml_file)
 
     rows, metadata = load_corpus(
         raw_text,
@@ -300,7 +391,15 @@ def analyze_danmaku(
         ),
     )
     summary_md = (
-        _format_summary(title, len(labeled), counts, backend_desc, bool(include_meta), labels=active_labels)
+        _format_summary(
+            title,
+            len(labeled),
+            counts,
+            backend_desc,
+            bool(include_meta),
+            labels=active_labels,
+            lang=lang,
+        )
         + "\n\n"
         + peak_summary["markdown"]
     )
@@ -315,78 +414,138 @@ def build_app():
     except ImportError as e:
         raise RuntimeError("未安装 gradio。请先运行：pip install -e \".[web]\"") from e
 
+    zh = UI_COPY["zh"]
     with gr.Blocks(title="DanmakuCurve · 弹幕情绪曲线") as demo:
-        gr.Markdown(
-            "# 💬 → 📈 DanmakuCurve · 弹幕情绪曲线\n"
-            "把 B 站视频弹幕标成 5 种情绪（开心 / 惊讶 / 感动 / 愤怒 / 无感），按视频时间画成情绪曲线。"
-            "仅用于娱乐、生活、动物、鬼畜等非政治视频。"
-        )
+        header_md = gr.Markdown(zh["header"])
+        with gr.Row():
+            lang_switch = gr.Radio(
+                choices=["简体中文", "English"],
+                value="简体中文",
+                label="语言 / Language",
+            )
+            mode_switch = gr.Radio(
+                choices=["简单模式（非技术用户）", "完整模式（开发者与研究者）"],
+                value="简单模式（非技术用户）",
+                label="界面模式 / Interface Mode",
+            )
+        with gr.Accordion(zh["guide_title"], open=True) as guide_acc:
+            guide_md = gr.Markdown(zh["guide_md"])
+
         with gr.Row():
             with gr.Column(scale=1):
                 source_mode = gr.Radio(
-                    choices=["内置样例", "B 站链接", "上传文件（XML / CSV / JSONL）"],
-                    value="内置样例",
-                    label="数据来源",
+                    choices=zh["source_choices"],
+                    value=zh["source_choices"][0],
+                    label=zh["source_label"],
                 )
                 preset_name = gr.Dropdown(
                     choices=list(SAMPLE_PRESETS.keys()),
                     value=next(iter(SAMPLE_PRESETS)),
-                    label="内置样例视频（离线可直接体验）",
+                    label=zh["preset_label"],
+                    visible=True,
                 )
                 url_or_bvid = gr.Textbox(
                     placeholder="https://www.bilibili.com/video/BV1JjZsYHEHE",
-                    label="B 站视频链接或 BV 号（选择「B 站链接」时使用）",
+                    label=zh["url_label"],
+                    visible=False,
                 )
                 xml_file = gr.File(
                     file_types=[".xml", ".csv", ".jsonl", ".ndjson", ".json"],
-                    label="上传语料文件（支持 B 站/Niconico XML、CSV、JSONL、YouTube/Twitch JSON）",
+                    label=zh["file_label"],
+                    visible=False,
                 )
                 taxonomy_choice = gr.Dropdown(
                     choices=list(TAXONOMY_PRESETS.keys()),
                     value="中文弹幕五情绪（默认）",
-                    label="标签体系模板",
+                    label=zh["tax_label"],
                 )
-                with gr.Accordion("自定义分类（免写 YAML，支持一键导出）", open=False):
-                    custom_tax_table = gr.Dataframe(
-                        headers=["标签名", "说明", "示例词", "颜色"],
-                        value=taxonomy_to_table_rows("zh_danmaku_5"),
-                        interactive=True,
-                        label="选择「自定义分类（使用下方表格）」时生效",
+                run_btn = gr.Button(zh["run_btn"], variant="primary")
+
+                with gr.Group(visible=False) as advanced_group:
+                    with gr.Accordion("自定义分类（免写 YAML，支持一键导出）", open=False):
+                        custom_tax_table = gr.Dataframe(
+                            headers=["标签名", "说明", "示例词", "颜色"],
+                            value=taxonomy_to_table_rows("zh_danmaku_5"),
+                            interactive=True,
+                            label="选择「自定义分类（使用下方表格）」时生效",
+                        )
+                        with gr.Row():
+                            export_yaml_btn = gr.Button("一键导出 YAML 配置")
+                            export_yaml_file = gr.File(label="下载 YAML 配置")
+                    with gr.Row():
+                        auto_bin = gr.Checkbox(value=False, label="自动分段（按时长推荐）")
+                        relative_progress = gr.Checkbox(value=False, label="0%–100% 相对进度横轴")
+                    bin_sec = gr.Slider(
+                        minimum=2,
+                        maximum=60,
+                        value=5,
+                        step=1,
+                        label="时间分段（秒，未开自动分段时生效）",
+                    )
+                    backend = gr.Radio(
+                        choices=["词表（离线/最快）", "Qwen 小模型（需 GPU）"],
+                        value="词表（离线/最快）",
+                        label="标注方式",
+                    )
+                    model_name = gr.Dropdown(
+                        choices=MODEL_CHOICES,
+                        value=MODEL_CHOICES[0],
+                        label="Qwen 模型（选择「Qwen 小模型」时使用）",
                     )
                     with gr.Row():
-                        export_yaml_btn = gr.Button("一键导出 YAML 配置")
-                        export_yaml_file = gr.File(label="下载 YAML 配置")
-                with gr.Row():
-                    auto_bin = gr.Checkbox(value=False, label="自动分段（按时长推荐）")
-                    relative_progress = gr.Checkbox(value=False, label="0%–100% 相对进度横轴")
-                bin_sec = gr.Slider(minimum=2, maximum=60, value=5, step=1, label="时间分段（秒，未开自动分段时生效）")
-                backend = gr.Radio(
-                    choices=["词表（离线/最快）", "Qwen 小模型（需 GPU）"],
-                    value="词表（离线/最快）",
-                    label="标注方式",
-                )
-                model_name = gr.Dropdown(
-                    choices=MODEL_CHOICES,
-                    value=MODEL_CHOICES[0],
-                    label="Qwen 模型（选择「Qwen 小模型」时使用）",
-                )
-                with gr.Row():
-                    proportion = gr.Checkbox(value=True, label="情绪占比视图")
-                    show_neutral = gr.Checkbox(value=True, label="显示无感基线")
-                    include_meta = gr.Checkbox(value=False, label="导出脱敏元数据")
-                run_btn = gr.Button("生成情绪曲线", variant="primary")
+                        proportion = gr.Checkbox(value=True, label="情绪占比视图")
+                        show_neutral = gr.Checkbox(value=True, label="显示无感基线")
+                        include_meta = gr.Checkbox(value=False, label="导出脱敏元数据")
 
             with gr.Column(scale=2):
-                out_img = gr.Image(type="filepath", label="情绪曲线")
-                out_summary = gr.Markdown(label="情绪统计")
+                out_img = gr.Image(type="filepath", label=zh["img_label"])
+                out_summary = gr.Markdown(label=zh["summary_label"])
                 with gr.Row():
-                    out_png_file = gr.File(label="下载曲线 PNG")
-                    out_csv_file = gr.File(label="下载标注 CSV")
+                    out_png_file = gr.File(label=zh["png_label"])
+                    out_csv_file = gr.File(label=zh["csv_label"])
                 out_preview = gr.Dataframe(
                     headers=["秒", "弹幕", "情绪"],
-                    label="前 25 条标注预览",
+                    label=zh["preview_label"],
                     interactive=False,
                 )
+
+        def _on_source_change(src):
+            norm = _normalize_source_mode(src)
+            return (
+                gr.update(visible=(norm == "sample")),
+                gr.update(visible=(norm == "url")),
+                gr.update(visible=(norm == "upload")),
+            )
+
+        def _on_mode_change(mode_val):
+            is_dev = ("完整" in str(mode_val)) or ("Developer" in str(mode_val))
+            return gr.update(visible=is_dev)
+
+        def _on_lang_change(lang_val):
+            code = "en" if lang_val == "English" else "zh"
+            c = UI_COPY[code]
+            tax_choices = list(TAXONOMY_PRESETS_EN.keys()) if code == "en" else list(TAXONOMY_PRESETS.keys())
+            mode_choices = (
+                ["Simple Mode (Non-Developers)", "Developer & Researcher Mode (Full Controls)"]
+                if code == "en"
+                else ["简单模式（非技术用户）", "完整模式（开发者与研究者）"]
+            )
+            return (
+                gr.update(value=c["header"]),
+                gr.update(label=c["guide_title"]),
+                gr.update(value=c["guide_md"]),
+                gr.update(choices=mode_choices, value=mode_choices[0]),
+                gr.update(choices=c["source_choices"], value=c["source_choices"][0], label=c["source_label"]),
+                gr.update(label=c["preset_label"], visible=True),
+                gr.update(label=c["url_label"], visible=False),
+                gr.update(label=c["file_label"], visible=False),
+                gr.update(choices=tax_choices, value=tax_choices[0], label=c["tax_label"]),
+                gr.update(value=c["run_btn"]),
+                gr.update(label=c["img_label"]),
+                gr.update(label=c["png_label"]),
+                gr.update(label=c["csv_label"]),
+                gr.update(label=c["preview_label"]),
+            )
 
         def _on_run(
             src_mode,
@@ -403,7 +562,9 @@ def build_app():
             custom_rows,
             use_auto_bin,
             use_rel_prog,
+            lang_val,
         ):
+            code = "en" if lang_val == "English" else "zh"
             png_path, csv_path, summary_md, preview = analyze_danmaku(
                 source_mode=src_mode,
                 preset_name=p_name,
@@ -419,9 +580,40 @@ def build_app():
                 custom_taxonomy_rows=custom_rows,
                 auto_bin=use_auto_bin,
                 relative_progress=use_rel_prog,
+                lang=code,
             )
             return png_path, summary_md, png_path, csv_path, preview
 
+        source_mode.change(
+            fn=_on_source_change,
+            inputs=[source_mode],
+            outputs=[preset_name, url_or_bvid, xml_file],
+        )
+        mode_switch.change(
+            fn=_on_mode_change,
+            inputs=[mode_switch],
+            outputs=[advanced_group],
+        )
+        lang_switch.change(
+            fn=_on_lang_change,
+            inputs=[lang_switch],
+            outputs=[
+                header_md,
+                guide_acc,
+                guide_md,
+                mode_switch,
+                source_mode,
+                preset_name,
+                url_or_bvid,
+                xml_file,
+                taxonomy_choice,
+                run_btn,
+                out_img,
+                out_png_file,
+                out_csv_file,
+                out_preview,
+            ],
+        )
         taxonomy_choice.change(
             fn=taxonomy_to_table_rows,
             inputs=[taxonomy_choice],
@@ -450,6 +642,7 @@ def build_app():
                 custom_tax_table,
                 auto_bin,
                 relative_progress,
+                lang_switch,
             ],
             outputs=[out_img, out_summary, out_png_file, out_csv_file, out_preview],
         )
