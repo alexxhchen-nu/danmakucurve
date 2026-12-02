@@ -35,6 +35,10 @@ export async function fetchHealth(base: string): Promise<{ data: HealthResponse;
   if (!res.ok) {
     throw new Error(`HTTP ${res.status}`);
   }
+  const ct = res.headers.get("content-type") || "";
+  if (!ct.includes("application/json")) {
+    throw new Error("Backend API not reachable at this URL");
+  }
   const data = (await res.json()) as HealthResponse;
   return { data, latencyMs: Math.round(performance.now() - t0) };
 }
@@ -46,6 +50,10 @@ export async function fetchPresets(base: string): Promise<PresetsResponse> {
   });
   if (!res.ok) {
     throw new Error(`Failed to load presets (HTTP ${res.status})`);
+  }
+  const ct = res.headers.get("content-type") || "";
+  if (!ct.includes("application/json")) {
+    throw new Error("Presets endpoint did not return JSON");
   }
   return (await res.json()) as PresetsResponse;
 }

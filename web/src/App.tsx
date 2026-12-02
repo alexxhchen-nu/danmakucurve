@@ -53,6 +53,7 @@ import { PeakCards } from "./components/PeakCards";
 import { CommentInspector } from "./components/CommentInspector";
 import { BackendModal } from "./components/BackendModal";
 import { useAnimatedNumber } from "./hooks/useAnimatedNumber";
+import { DEFAULT_PRESETS } from "./defaultPresets";
 
 const DEFAULT_CUSTOM_ROWS: CustomTaxonomyRow[] = [
   { label: "开心", description: "笑声、玩梗、赞美", examples: "哈哈,笑死,太强了", color: "#7c3aed" },
@@ -119,7 +120,7 @@ export default function App() {
   // Backend connection state
   const [apiBase, setApiBase] = useState<string>(() => getStoredApiBase());
   const [health, setHealth] = useState<HealthResponse | null>(null);
-  const [presets, setPresets] = useState<PresetsResponse | null>(null);
+  const [presets, setPresets] = useState<PresetsResponse>(DEFAULT_PRESETS);
   const [backendModalOpen, setBackendModalOpen] = useState(false);
 
   // Input form state
@@ -205,6 +206,10 @@ export default function App() {
 
   const executeAnalyze = useCallback(
     async (override?: { sourceType?: SourceType; sampleId?: string }) => {
+      if (!health) {
+        setBackendModalOpen(true);
+        return;
+      }
       setLoading(true);
       setError(null);
       setSelectedBin(null);
@@ -247,6 +252,7 @@ export default function App() {
     },
     [
       apiBase,
+      health,
       sourceType,
       sampleId,
       bilibiliUrl,
@@ -836,7 +842,7 @@ export default function App() {
           {/* Primary CTA */}
           <button
             type="button"
-            disabled={loading || !health}
+            disabled={loading}
             onClick={() => executeAnalyze()}
             className="pressable w-full py-2.5 px-4 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-50 text-white text-sm font-medium flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
           >
@@ -845,6 +851,8 @@ export default function App() {
                 <Loader2 className="w-4 h-4 animate-spin" />
                 <span>{t.runningBtn}</span>
               </>
+            ) : !health ? (
+              <span>{lang === "zh" ? "连接后端以开始分析" : "Connect Backend to Analyze"}</span>
             ) : (
               <span>{t.runBtn}</span>
             )}
