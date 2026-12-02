@@ -304,6 +304,49 @@ def bin_proportions(labeled, bin_sec=10, duration=None, taxonomy=None):
     return starts, props
 
 
+def bin_soft_proportions(
+    labeled,
+    probs,
+    bin_sec=10,
+    duration=None,
+    taxonomy=None,
+    relative_progress=False,
+    n_bins=20,
+):
+    """按分箱聚合逐条软概率均值，空分段返回 0.0。"""
+    if len(probs) != len(labeled):
+        raise ValueError(f"probs 长度 ({len(probs)}) 与 labeled ({len(labeled)}) 不一致")
+    labels, _, _ = _resolve_taxonomy_meta(taxonomy)
+    end = duration if duration is not None else (max((r[0] for r in labeled), default=0.0))
+    if relative_progress:
+        n = int(n_bins)
+        step = 100.0 / n
+        starts = [i * step for i in range(n)]
+        sums = {lab: [0.0] * n for lab in labels}
+        cnts = [0] * n
+        for row, p_dict in zip(labeled, probs):
+            idx = 0 if end <= 0 else min(int((row[0] / end) * n), n - 1)
+            cnts[idx] += 1
+            for lab in labels:
+                sums[lab][idx] += float(p_dict.get(lab, 0.0))
+    else:
+        actual_bin_sec, _ = resolve_bin_sec(labeled, bin_sec=bin_sec, duration=end)
+        n = int(end // actual_bin_sec) + 1
+        starts = [i * actual_bin_sec for i in range(n)]
+        sums = {lab: [0.0] * n for lab in labels}
+        cnts = [0] * n
+        for row, p_dict in zip(labeled, probs):
+            idx = min(int(row[0] // actual_bin_sec), n - 1)
+            cnts[idx] += 1
+            for lab in labels:
+                sums[lab][idx] += float(p_dict.get(lab, 0.0))
+    props = {
+        lab: [sums[lab][i] / cnts[i] if cnts[i] > 0 else 0.0 for i in range(n)]
+        for lab in labels
+    }
+    return starts, props
+
+
 def plot(
     labeled,
     out_png,
@@ -315,6 +358,9 @@ def plot(
     relative_progress=False,
     n_bins=20,
     auto_bin=False,
+    probs=None,
+    calibrated_props=None,
+    ci_bounds=None,
 ):
     labels, default_label, colors = _resolve_taxonomy_meta(taxonomy)
     if relative_progress:
@@ -334,15 +380,48 @@ def plot(
     _set_cjk_font()
     fig, ax = plt.subplots(figsize=(11, 4.5), dpi=150)
     labs = [l for l in labels if show_neutral or l != default_label]
-    if proportion:
-        props = {
-            lab: [counts[lab][i] / total[i] if total[i] > 0 else 0.0 for i in range(len(starts))]
-            for lab in labels
-        }
+    use_prop_mode = bool(proportion or calibrated_props is not None or ci_bounds is not None)
+    if use_prop_mode:
+        if calibrated_props is not None:
+            props = calibrated_props
+        elif probs is not None:
+            _, props = bin_soft_proportions(
+                labeled,
+                probs,
+                bin_sec=(actual_bin_sec if actual_bin_sec is not None else 10),
+                taxonomy=taxonomy,
+                relative_progress=relative_progress,
+                n_bins=n_bins,
+            )
+        else:
+            props = {
+                lab: [counts[lab][i] / total[i] if total[i] > 0 else 0.0 for i in range(len(starts))]
+                for lab in labels
+            }
+
+        ci_lo_map = None
+        ci_hi_map = None
+        if ci_bounds is not None:
+            if isinstance(ci_bounds, dict):
+                ci_lo_map = ci_bounds.get("low")
+                ci_hi_map = ci_bounds.get("high")
+            elif isinstance(ci_bounds, (tuple, list)) and len(ci_bounds) == 2:
+                ci_lo_map, ci_hi_map = ci_bounds[0], ci_bounds[1]
+
         for lab in labs:
-            ax.plot(starts, props[lab], marker="o", ms=3, lw=2, color=colors.get(lab, "#6b7280"), label=lab)
+            col = colors.get(lab, "#6b7280")
+            ax.plot(starts, props[lab], marker="o", ms=3, lw=2, color=col, label=lab)
+            if ci_lo_map is not None and ci_hi_map is not None and lab in ci_lo_map and lab in ci_hi_map:
+                raw_lo = ci_lo_map[lab]
+                raw_hi = ci_hi_map[lab]
+                valid = [lo is not None and hi is not None for lo, hi in zip(raw_lo, raw_hi)]
+                if any(valid):
+                    lo_clean = [0.0 if v is None else float(v) for v in raw_lo]
+                    hi_clean = [0.0 if v is None else float(v) for v in raw_hi]
+                    ax.fill_between(starts, lo_clean, hi_clean, where=valid, color=col, alpha=0.18, linewidth=0)
+
         ax.set_ylim(0, 1.05)
-        ax.set_ylabel("情绪占比")
+        ax.set_ylabel("情绪占比（校准）" if calibrated_props is not None else "情绪占比")
         ax2 = ax.twinx()
         ax2.bar(starts, total, width=bar_width, align="edge", color=BAR,
                 alpha=0.65, label="全部弹幕", zorder=0)

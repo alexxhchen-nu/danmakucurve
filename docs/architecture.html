@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DanmakuCurve Architecture — v1.0 &amp; Stage 2</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Noto+Serif:ital@0;1&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-accent:  #7c3aed;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+
+    .frame { max-width: 1200px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+
+    svg { width: 100%; min-width: 960px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Architecture · DanmakuCurve v1.0 &amp; Stage 2</p>
+    <h1>DanmakuCurve Research Pipeline Architecture</h1>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 960 580" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="danmakucurve-arch-title danmakucurve-arch-desc">
+        <title id="danmakucurve-arch-title">DanmakuCurve Research Pipeline Architecture</title>
+        <desc id="danmakucurve-arch-desc">Three-tier architecture showing platform-agnostic corpus ingest and taxonomy configuration feeding the cached soft-probability inference engine, cross-genre validation, simplex proportion calibration, adaptive curve plotting, and run manifest audit.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
+          </marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#7c3aed"/>
+          </marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/>
+          </marker>
+        </defs>
+
+        <!-- Clean paper background -->
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+        <!-- ZONES (drawn before arrows and nodes) -->
+        <!-- Zone 1: Ingest & Config -->
+        <rect x="24" y="28" width="248" height="436" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <rect x="36" y="32" width="116" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="94" y="41" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">INGEST &amp; CONFIG</text>
+
+        <!-- Zone 2: Inference & Cache -->
+        <rect x="336" y="28" width="288" height="436" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <rect x="348" y="32" width="128" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="412" y="41" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">INFERENCE &amp; CACHE</text>
+
+        <!-- Zone 3: Calibrate & Outputs -->
+        <rect x="688" y="28" width="248" height="436" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <rect x="700" y="32" width="144" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="772" y="41" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.14em">CALIBRATE &amp; OUTPUTS</text>
+
+        <!-- ARROWS (orthogonal only, drawn before nodes) -->
+        <!-- 1. Corpus Sources -> Soft-Prob Engine (focal accent path) -->
+        <path d="M 248,112 H 304 Q 312,112 312,120 V 148 Q 312,156 320,156 H 380"
+              fill="none" stroke="#7c3aed" stroke-width="1.2" marker-end="url(#arrow-accent)"/>
+        <rect x="256" y="92" width="40" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="276" y="101" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">ROWS</text>
+
+        <!-- 2. Taxonomy & Context -> Soft-Prob Engine -->
+        <path d="M 248,240 H 304 Q 312,240 312,232 V 196 Q 312,188 320,188 H 380"
+              fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <rect x="252" y="220" width="52" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="278" y="229" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">PROMPTS</text>
+
+        <!-- 3. Soft-Prob Engine -> SQLite WAL Cache (write, dashed) -->
+        <line x1="456" y1="216" x2="456" y2="296"
+              stroke="#4f5d75" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <rect x="404" y="250" width="44" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="426" y="259" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">WRITE</text>
+
+        <!-- 4. SQLite WAL Cache -> Soft-Prob Engine (hit, dashed) -->
+        <line x1="504" y1="296" x2="504" y2="216"
+              stroke="#4f5d75" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <rect x="512" y="250" width="44" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="534" y="259" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">REUSE</text>
+
+        <!-- 5. Soft-Prob Engine -> Simplex Calibrator (focal accent path) -->
+        <line x1="580" y1="156" x2="712" y2="156"
+              stroke="#7c3aed" stroke-width="1.2" marker-end="url(#arrow-accent)"/>
+        <rect x="608" y="136" width="76" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="646" y="145" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">SOFT PROBS</text>
+
+        <!-- 6. Cross-Genre Validate -> Simplex Calibrator (routed cleanly below Zone 2) -->
+        <path d="M 148,424 V 480 Q 148,488 156,488 H 648 Q 656,488 656,480 V 200 Q 656,192 664,192 H 712"
+              fill="none" stroke="#4f5d75" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <rect x="444" y="468" width="72" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="480" y="477" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">VAL MATRIX</text>
+
+        <!-- 7. Simplex Calibrator -> Adaptive Curve (focal accent path) -->
+        <line x1="812" y1="212" x2="812" y2="252"
+              stroke="#7c3aed" stroke-width="1.2" marker-end="url(#arrow-accent)"/>
+        <rect x="820" y="226" width="60" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="850" y="235" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">CI BANDS</text>
+
+        <!-- 8. Adaptive Curve -> Run Manifest (audit trail, dashed) -->
+        <line x1="812" y1="332" x2="812" y2="364"
+              stroke="#4f5d75" stroke-width="1" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+
+        <!-- NODES (drawn after arrows, all coordinates & sizes on 4px grid) -->
+
+        <!-- Node 1: Corpus Sources (input) -->
+        <rect x="48" y="72" width="200" height="80" rx="6" fill="#f5f5f5"/>
+        <rect x="48" y="72" width="200" height="80" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+        <rect x="56" y="78" width="36" height="12" rx="2" fill="transparent" stroke="rgba(90,101,128,0.45)" stroke-width="0.8"/>
+        <text x="74" y="87" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">INPUT</text>
+        <text x="148" y="114" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Corpus Sources</text>
+        <text x="148" y="132" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">xml · csv · jsonl · api</text>
+
+        <!-- Node 2: Taxonomy & Context (backend) -->
+        <rect x="48" y="200" width="200" height="80" rx="6" fill="#f5f5f5"/>
+        <rect x="48" y="200" width="200" height="80" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <rect x="56" y="206" width="40" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
+        <text x="76" y="215" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">CONFIG</text>
+        <text x="148" y="242" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Taxonomy &amp; Context</text>
+        <text x="148" y="260" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">yaml · VideoContext</text>
+
+        <!-- Node 3: Cross-Genre Validate (optional) -->
+        <rect x="48" y="344" width="200" height="80" rx="6" fill="#f5f5f5"/>
+        <rect x="48" y="344" width="200" height="80" rx="6" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.35)" stroke-width="1" stroke-dasharray="4,3"/>
+        <rect x="56" y="350" width="32" height="12" rx="2" fill="transparent" stroke="rgba(79,93,117,0.40)" stroke-width="0.8"/>
+        <text x="72" y="359" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">EVAL</text>
+        <text x="148" y="386" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Cross-Genre Validate</text>
+        <text x="148" y="404" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">validate.py · IAA · CM</text>
+
+        <!-- Node 4: Soft-Prob Engine (focal #1) -->
+        <rect x="380" y="128" width="200" height="88" rx="6" fill="#f5f5f5"/>
+        <rect x="380" y="128" width="200" height="88" rx="6" fill="rgba(124,58,237,0.08)" stroke="#7c3aed" stroke-width="1.2"/>
+        <rect x="388" y="134" width="36" height="12" rx="2" fill="transparent" stroke="rgba(124,58,237,0.45)" stroke-width="0.8"/>
+        <text x="406" y="143" fill="#7c3aed" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">FOCAL</text>
+        <text x="480" y="174" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Soft-Prob Engine</text>
+        <text x="480" y="194" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">rule · HF · vLLM logprobs</text>
+
+        <!-- Node 5: SQLite WAL Cache (store) -->
+        <rect x="380" y="296" width="200" height="80" rx="6" fill="#f5f5f5"/>
+        <rect x="380" y="296" width="200" height="80" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+        <rect x="388" y="302" width="36" height="12" rx="2" fill="transparent" stroke="rgba(79,93,117,0.45)" stroke-width="0.8"/>
+        <text x="406" y="311" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">STORE</text>
+        <text x="480" y="338" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">SQLite WAL Cache</text>
+        <text x="480" y="356" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">fetch + label_cache_v2</text>
+
+        <!-- Node 6: Simplex Calibrator (focal #2) -->
+        <rect x="712" y="132" width="200" height="80" rx="6" fill="#f5f5f5"/>
+        <rect x="712" y="132" width="200" height="80" rx="6" fill="rgba(124,58,237,0.08)" stroke="#7c3aed" stroke-width="1.2"/>
+        <rect x="720" y="138" width="36" height="12" rx="2" fill="transparent" stroke="rgba(124,58,237,0.45)" stroke-width="0.8"/>
+        <text x="738" y="147" fill="#7c3aed" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">FOCAL</text>
+        <text x="812" y="174" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Simplex Calibrator</text>
+        <text x="812" y="192" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">calibrate.py · bootstrap CI</text>
+
+        <!-- Node 7: Adaptive Curve (backend) -->
+        <rect x="712" y="252" width="200" height="80" rx="6" fill="#f5f5f5"/>
+        <rect x="712" y="252" width="200" height="80" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <rect x="720" y="258" width="40" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
+        <text x="740" y="267" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">OUTPUT</text>
+        <text x="812" y="294" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Adaptive Curve</text>
+        <text x="812" y="312" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">PNG · BOM CSV · peaks</text>
+
+        <!-- Node 8: Run Manifest (store) -->
+        <rect x="712" y="364" width="200" height="80" rx="6" fill="#f5f5f5"/>
+        <rect x="712" y="364" width="200" height="80" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+        <rect x="720" y="370" width="36" height="12" rx="2" fill="transparent" stroke="rgba(79,93,117,0.45)" stroke-width="0.8"/>
+        <text x="738" y="379" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">AUDIT</text>
+        <text x="812" y="406" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Run Manifest</text>
+        <text x="812" y="424" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">run_manifest.json</text>
+
+        <!-- LEGEND STRIP (horizontal at bottom) -->
+        <line x1="24" y1="520" x2="936" y2="520" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <text x="24" y="540" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">LEGEND</text>
+
+        <rect x="108" y="532" width="16" height="12" rx="3" fill="rgba(124,58,237,0.08)" stroke="#7c3aed" stroke-width="1.2"/>
+        <text x="132" y="541" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace">FOCAL STAGE</text>
+
+        <rect x="248" y="532" width="16" height="12" rx="3" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="272" y="541" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace">CORE MODULE</text>
+
+        <rect x="388" y="532" width="16" height="12" rx="3" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+        <text x="412" y="541" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace">STATE / AUDIT</text>
+
+        <rect x="540" y="532" width="16" height="12" rx="3" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.35)" stroke-width="1" stroke-dasharray="3,2"/>
+        <text x="564" y="541" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace">OPTIONAL EVAL</text>
+
+        <line x1="696" y1="538" x2="720" y2="538" stroke="#7c3aed" stroke-width="1.2" marker-end="url(#arrow-accent)"/>
+        <text x="728" y="541" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace">PRIMARY FLOW</text>
+
+        <line x1="828" y1="538" x2="852" y2="538" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+        <text x="860" y="541" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace">CACHE / OPT</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>

@@ -143,7 +143,8 @@ class TestBatchMode(unittest.TestCase):
             )
             self.assertEqual(len(r1["results"]), 2)
             self.assertEqual(len(r1["errors"]), 1)
-            self.assertEqual(fetch_calls, ["BV1aaaaaaaaaa", "BV1bbbbbbbbbb", "BV1cccccccccc"])
+            self.assertEqual(set(fetch_calls), {"BV1aaaaaaaaaa", "BV1bbbbbbbbbb", "BV1cccccccccc"})
+            self.assertEqual(len(fetch_calls), 3)
 
             # Round 2: C recovers, resume skips A and B without re-fetching them
             fetch_calls.clear()

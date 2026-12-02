@@ -11,6 +11,7 @@ from curve import bin_counts, plot, resolve_bin_sec, summarize_peaks
 from danmaku import bvid_from_url, fetch_xml
 from importers import detect_format, load_corpus
 from label import LABELS, label_all, write_csv
+from llm_label import build_comment_contexts, compute_context_hash
 from manifest import build_batch_manifest, read_manifest, write_manifest
 from taxonomy import load_taxonomy
 
@@ -191,6 +192,18 @@ def run_batch(
     cache_db=None,
     no_cache=False,
     resume=False,
+    batch_size=None,
+    context_window=0,
+    video_title=None,
+    genre=None,
+    context_bypass_fixed=False,
+    stage2_meta=None,
+    calibrate_method=None,
+    val_report=None,
+    ci_level=0.95,
+    bootstrap_n=200,
+    seed=42,
+    allow_degenerate=False,
 ):
     """批量跑多视频：并发抓取 -> 跨视频去重批量标注 -> 各自画图/存表 -> 写 batch_summary.csv 与 run_manifest.json。"""
     t0 = time.perf_counter()
@@ -284,41 +297,87 @@ def run_batch(
             except Exception as e:
                 errors.append({"target": target, "error": f"{type(e).__name__}: {e}"})
 
-        # 单模跨视频合并去重推理 + SQLite 文本级软概率缓存
-        text_to_scored = None
+        # 单模跨视频合并去重推理 + SQLite 文本级软概率缓存（支持 (context_hash, text) 联合键）
+        key_to_scored = None
         if labeler is not None and parsed:
-            all_unique = list(dict.fromkeys(txt for item in parsed for _, txt in item["rows"]))
-            cache_backend_id = model_id or getattr(labeler, "model_name", None) or used_backend
+            import inspect
+
+            use_ctx_mode = bool(
+                (context_window and int(context_window) > 0)
+                or (video_title and str(video_title).strip())
+                or (genre and str(genre).strip())
+                or context_bypass_fixed
+            )
+            all_keys = []
+            key_to_ctx = {}
+            for item in parsed:
+                item_ctxs = (
+                    build_comment_contexts(
+                        item["rows"],
+                        video_title=(video_title if video_title is not None else item["title"]),
+                        genre=genre or "",
+                        context_window=int(context_window or 0),
+                        bypass_fixed=bool(context_bypass_fixed),
+                    )
+                    if use_ctx_mode
+                    else None
+                )
+                item_keys = []
+                for idx_r, (_, txt) in enumerate(item["rows"]):
+                    ctx_obj = item_ctxs[idx_r] if item_ctxs is not None else None
+                    ctx_h = compute_context_hash(ctx_obj)
+                    k = (ctx_h, txt)
+                    item_keys.append(k)
+                    if k not in key_to_ctx:
+                        key_to_ctx[k] = ctx_obj
+                item["row_keys"] = item_keys
+                all_keys.extend(item_keys)
+
+            unique_keys = list(dict.fromkeys(all_keys))
+            cache_backend_id = (
+                getattr(labeler, "backend_id", None)
+                or model_id
+                or getattr(labeler, "model_name", None)
+                or used_backend
+            )
             cached_map = {}
             if cache_obj is not None:
-                cached_map = cache_obj.get_labels_bulk(cache_backend_id, tax.config_hash, all_unique)
+                cached_map = cache_obj.get_labels_bulk_ctx(cache_backend_id, tax.config_hash, unique_keys)
                 cache_stats["label_hits"] += len(cached_map)
-            missed = [t for t in all_unique if t not in cached_map]
-            cache_stats["label_misses"] += len(missed)
+            missed_keys = [k for k in unique_keys if k not in cached_map]
+            cache_stats["label_misses"] += len(missed_keys)
 
-            text_to_scored = dict(cached_map)
-            if missed:
-                if taxonomy is not None:
-                    try:
-                        scored_missed = labeler.label_texts_with_probs(missed, progress=progress, taxonomy=tax)
-                    except TypeError:
-                        scored_missed = labeler.label_texts_with_probs(missed, progress=progress)
-                else:
-                    scored_missed = labeler.label_texts_with_probs(missed, progress=progress)
+            key_to_scored = dict(cached_map)
+            if missed_keys:
+                missed_texts = [t for _, t in missed_keys]
+                missed_ctxs = [key_to_ctx[k] for k in missed_keys] if use_ctx_mode else None
+                sig = inspect.signature(labeler.label_texts_with_probs)
+                call_kw = {}
+                if "progress" in sig.parameters:
+                    call_kw["progress"] = progress
+                if taxonomy is not None and "taxonomy" in sig.parameters:
+                    call_kw["taxonomy"] = tax
+                if batch_size is not None and "batch_size" in sig.parameters:
+                    call_kw["batch_size"] = int(batch_size)
+                if missed_ctxs is not None and "contexts" in sig.parameters:
+                    call_kw["contexts"] = missed_ctxs
+                if context_bypass_fixed and "bypass_fixed" in sig.parameters:
+                    call_kw["bypass_fixed"] = True
+                scored_missed = labeler.label_texts_with_probs(missed_texts, **call_kw)
                 newly_scored = []
-                for txt, (lab, p_dict) in zip(missed, scored_missed):
-                    text_to_scored[txt] = (lab, p_dict)
-                    newly_scored.append((txt, lab, p_dict))
+                for (ctx_h, txt), (lab, p_dict) in zip(missed_keys, scored_missed):
+                    key_to_scored[(ctx_h, txt)] = (lab, p_dict)
+                    newly_scored.append((ctx_h, txt, lab, p_dict))
                 if cache_obj is not None and newly_scored:
                     cache_obj.put_labels_bulk(cache_backend_id, tax.config_hash, newly_scored)
 
         for item in parsed:
             rows = item["rows"]
-            if text_to_scored is not None:
+            if key_to_scored is not None:
                 labeled = []
                 probs = []
-                for t, txt in rows:
-                    lab, p_dict = text_to_scored[txt]
+                for (t, txt), k in zip(rows, item["row_keys"]):
+                    lab, p_dict = key_to_scored[k]
                     labeled.append((t, txt, lab))
                     probs.append(p_dict)
             else:
@@ -332,16 +391,44 @@ def run_batch(
 
             actual_bin_sec, is_auto_bin = resolve_bin_sec(labeled, bin_sec=bin_sec)
             write_csv(csv_path, labeled, probs=probs, metadata=item["metadata"], taxonomy=tax)
+
+            cal_result = None
+            if calibrate_method:
+                from calibrate import calibrate_bins, write_bin_stats_csv, write_calibrated_json
+
+                cal_result = calibrate_bins(
+                    labeled,
+                    probs=probs,
+                    bin_sec=("auto" if is_auto_bin else actual_bin_sec),
+                    relative_progress=relative_progress,
+                    taxonomy=tax,
+                    method=calibrate_method,
+                    val_report=val_report,
+                    ci_level=ci_level,
+                    bootstrap_n=bootstrap_n,
+                    seed=seed,
+                    allow_degenerate=allow_degenerate,
+                )
+                write_bin_stats_csv(os.path.join(out_dir, f"bin_stats_{item['slug']}.csv"), cal_result)
+                write_calibrated_json(os.path.join(out_dir, f"calibrated_curve_{item['slug']}.json"), cal_result)
+
             plot(
                 labeled,
                 png_path,
                 title=f"《{item['title']}》{len(labeled)} 条弹幕（{used_backend}）",
                 bin_sec=actual_bin_sec,
                 show_neutral=show_neutral,
-                proportion=proportion,
+                proportion=(proportion or cal_result is not None),
                 taxonomy=tax,
                 relative_progress=relative_progress,
                 auto_bin=is_auto_bin,
+                probs=probs,
+                calibrated_props=(cal_result["calibrated_series"] if cal_result is not None else None),
+                ci_bounds=(
+                    (cal_result["ci_low_series"], cal_result["ci_high_series"])
+                    if cal_result is not None
+                    else None
+                ),
             )
 
             counts = Counter(lab for _, _, lab in labeled)
@@ -422,6 +509,7 @@ def run_batch(
         warnings=warnings,
         elapsed_sec=time.perf_counter() - t0,
         outputs={"summary_csv": os.path.basename(summary_csv)},
+        stage2=stage2_meta,
     )
     manifest_path = write_manifest(out_dir, manifest_data)
 

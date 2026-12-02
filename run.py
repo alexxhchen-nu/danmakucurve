@@ -36,6 +36,39 @@ def _build_col_map(a):
     return col_map or None
 
 
+def _resolve_backend(a):
+    """校验 --backend / --llm / --vllm 互斥冲突并返回规范后端名 ('rule' | 'hf' | 'vllm')。"""
+    if a.llm and a.vllm:
+        raise ValueError("参数冲突：--llm 与 --vllm 不能同时指定，请二选一或使用 --backend")
+    if a.llm and a.backend is not None and a.backend != "hf":
+        raise ValueError(f"参数冲突：--llm 与 --backend {a.backend} 矛盾")
+    if a.vllm and a.backend is not None and a.backend != "vllm":
+        raise ValueError(f"参数冲突：--vllm 与 --backend {a.backend} 矛盾")
+    if a.vllm or a.backend == "vllm":
+        return "vllm"
+    if a.llm or a.backend == "hf":
+        return "hf"
+    return "rule"
+
+
+def _make_labeler(backend_kind, model_name=None, taxonomy=None):
+    from llm_label import DEFAULT_MODEL
+
+    chosen_model = model_name or DEFAULT_MODEL
+    if backend_kind == "vllm":
+        from vllm_label import VLLMLabeler
+
+        labeler = VLLMLabeler(model_name=chosen_model, taxonomy=taxonomy)
+        return labeler, f"vllm:{chosen_model.split('/')[-1]}+规则", chosen_model
+    if backend_kind == "hf":
+        from llm_label import LLMLabeler
+
+        labeler = LLMLabeler(model_name=chosen_model, taxonomy=taxonomy) if (model_name or taxonomy is not None) else LLMLabeler()
+        actual_model = getattr(labeler, "model_name", chosen_model)
+        return labeler, actual_model.split("/")[-1] + "+规则", actual_model
+    return None, "规则+词表", None
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     src = ap.add_mutually_exclusive_group(required=True)
@@ -55,7 +88,15 @@ def main(argv=None):
     ap.add_argument("--out-dir", default=os.path.join(HERE, "output", "batch"), help="批量模式输出目录")
     ap.add_argument("--workers", type=int, default=3, help="批量模式并发抓取线程数（默认 3）")
     ap.add_argument("--title", default="")
-    ap.add_argument("--llm", action="store_true", help="使用本地 Qwen 模型标注并在 CSV 中导出 5 类概率")
+    ap.add_argument("--llm", action="store_true", help="使用本地 HuggingFace Qwen 模型标注并在 CSV 中导出软概率（--backend hf 兼容别名）")
+    ap.add_argument("--vllm", action="store_true", help="使用 vLLM 前缀缓存推理后端标注并导出软概率（--backend vllm 快捷开关）")
+    ap.add_argument("--backend", choices=["rule", "hf", "vllm"], default=None, help="标注后端：rule（词表，默认）、hf（HuggingFace）、vllm（vLLM 前缀缓存）")
+    ap.add_argument("--model", default=None, help="可选：HF 或 vLLM 使用的模型 ID（默认 Qwen/Qwen2.5-1.5B-Instruct）")
+    ap.add_argument("--batch-size", type=int, default=None, help="HF/vLLM 批量推理分块大小")
+    ap.add_argument("--context-window", type=int, default=0, help="轻量语境前后邻近弹幕窗口大小（默认 0 关闭）")
+    ap.add_argument("--video-title", default=None, help="可选：注入语境提示的视频标题")
+    ap.add_argument("--genre", default=None, help="可选：注入语境提示与清单记录的视频题材标签")
+    ap.add_argument("--context-bypass-fixed", action="store_true", help="启用语境时跳过非刷屏固定规则（SPAM 仍强制短路）")
     ap.add_argument("--proportion", action="store_true", help="纵轴显示各情绪占总弹幕比例")
     ap.add_argument("--show-neutral", action="store_true", help="在情绪曲线中显示无感基线")
     ap.add_argument("--include-meta", action="store_true", help="在 CSV 中保留时间分桶与双盐脱敏发送者哈希")
@@ -65,25 +106,56 @@ def main(argv=None):
     ap.add_argument("--cache-db", default=DEFAULT_CACHE_DB, help="本地 SQLite 缓存数据库路径（默认 .danmakucurve_cache.sqlite）")
     ap.add_argument("--no-cache", action="store_true", help="禁用 SQLite 抓取与标注缓存，强制重算")
     ap.add_argument("--resume", action="store_true", help="批量模式断点续跑：跳过已有完整 PNG/CSV 的条目，仅补跑未完成项")
+    ap.add_argument("--calibrate", choices=["hard_matrix", "soft_matrix", "temperature", "soft_avg"], default=None, help="可选：启用比例校准与置信区间估计")
+    ap.add_argument("--val-report", default=None, help="validate.py evaluate --json-out 导出的验证报告 JSON 路径")
+    ap.add_argument("--ci-level", type=float, default=0.95, help="置信区间水平（默认 0.95）")
+    ap.add_argument("--bootstrap-n", type=int, default=200, help="Bootstrap 重采样次数（0 表示 Wilson 解析区间，默认 200）")
+    ap.add_argument("--seed", type=int, default=42, help="校准与 Bootstrap 随机种子（默认 42）")
+    ap.add_argument("--allow-degenerate", action="store_true", help="验证矩阵退化时告警并回退未校准比例（默认严格报错）")
     a = ap.parse_args(argv)
 
     t0 = time.perf_counter()
+    try:
+        backend_kind = _resolve_backend(a)
+    except ValueError as e:
+        raise SystemExit(str(e))
+
     col_map = _build_col_map(a)
     tax = load_taxonomy(a.taxonomy) if a.taxonomy else load_taxonomy("zh_danmaku_5")
     active_labels = list(tax.labels)
 
+    context_mode = "off"
+    if a.context_window > 0 or a.video_title or a.genre:
+        context_mode = "window" if a.context_window > 0 else "metadata"
+
     if a.batch:
         from batch import run_batch
 
-        labeler = None
-        backend_name = None
-        model_id = None
-        if a.llm:
-            from llm_label import DEFAULT_MODEL, LLMLabeler
+        labeler, backend_name, model_id = _make_labeler(
+            backend_kind, model_name=a.model, taxonomy=(tax if a.taxonomy else None)
+        )
+        val_rep_batch = None
+        val_sha_batch = None
+        if a.calibrate and a.val_report:
+            import json
+            val_sha_batch = sha256_file(a.val_report)
+            with open(a.val_report, encoding="utf-8-sig") as f:
+                val_rep_batch = json.load(f)
 
-            labeler = LLMLabeler(taxonomy=tax)
-            backend_name = DEFAULT_MODEL.split("/")[-1] + "+规则"
-            model_id = DEFAULT_MODEL
+        stage2_meta = {
+            "inference_engine": backend_kind,
+            "prefix_caching_enabled": bool(getattr(labeler, "prefix_caching_enabled", False)),
+            "batch_size": a.batch_size,
+            "context_mode": context_mode,
+            "context_window": int(a.context_window or 0),
+            "context_bypass_fixed": bool(a.context_bypass_fixed),
+            "genre": a.genre,
+            "calibration_method": a.calibrate,
+            "validation_report_sha256": val_sha_batch,
+            "ci_level": a.ci_level if a.calibrate else None,
+            "bootstrap_n": a.bootstrap_n if a.calibrate else None,
+            "seed": a.seed if a.calibrate else None,
+        }
         report = run_batch(
             a.batch,
             out_dir=a.out_dir,
@@ -97,12 +169,24 @@ def main(argv=None):
             col_map=col_map,
             taxonomy=tax if a.taxonomy else None,
             labeler=labeler,
-            backend_name=backend_name,
+            backend_name=backend_name if labeler is not None else None,
             model_id=model_id,
             max_workers=a.workers,
             cache_db=(None if a.no_cache else a.cache_db),
             no_cache=a.no_cache,
             resume=a.resume,
+            batch_size=a.batch_size,
+            context_window=a.context_window,
+            video_title=a.video_title,
+            genre=a.genre,
+            context_bypass_fixed=a.context_bypass_fixed,
+            stage2_meta=stage2_meta,
+            calibrate_method=a.calibrate,
+            val_report=val_rep_batch,
+            ci_level=a.ci_level,
+            bootstrap_n=a.bootstrap_n,
+            seed=a.seed,
+            allow_degenerate=a.allow_degenerate,
         )
         print(f"批量完成：成功 {len(report['results'])} 个，失败 {len(report['errors'])} 个")
         print(f"汇总表: {report['summary_csv']}")
@@ -162,14 +246,30 @@ def main(argv=None):
 
         probs = None
         model_id = None
-        if a.llm:
-            from llm_label import DEFAULT_MODEL, LLMLabeler, label_all_llm
+        prefix_caching_enabled = False
+        if backend_kind in ("hf", "vllm"):
+            from llm_label import build_comment_contexts, label_all_llm
 
-            labeler = LLMLabeler(taxonomy=tax) if a.taxonomy else LLMLabeler()
-            model_id = getattr(labeler, "model_name", DEFAULT_MODEL)
-            backend_desc = model_id.split("/")[-1] + "+规则"
+            labeler, backend_desc, model_id = _make_labeler(
+                backend_kind, model_name=a.model, taxonomy=(tax if a.taxonomy else None)
+            )
+            prefix_caching_enabled = bool(getattr(labeler, "prefix_caching_enabled", False))
+            ctxs = build_comment_contexts(
+                rows,
+                video_title=(a.video_title if a.video_title is not None else (title if a.context_window > 0 or a.genre else "")),
+                genre=a.genre or "",
+                context_window=a.context_window,
+                bypass_fixed=a.context_bypass_fixed,
+            )
+            call_kw = {"return_probs": True, "cache": cache_obj, "cache_stats": cache_stats}
+            if a.batch_size is not None:
+                call_kw["batch_size"] = a.batch_size
+            if ctxs is not None:
+                call_kw["contexts"] = ctxs
+            if a.context_bypass_fixed:
+                call_kw["bypass_fixed"] = True
             try:
-                scored = label_all_llm(rows, labeler, return_probs=True, cache=cache_obj, cache_stats=cache_stats)
+                scored = label_all_llm(rows, labeler, **call_kw)
             except TypeError:
                 scored = label_all_llm(rows, labeler, return_probs=True)
             labeled = [(t, txt, lab) for t, txt, lab, _ in scored]
@@ -183,16 +283,55 @@ def main(argv=None):
 
     actual_bin_sec, is_auto_bin = resolve_bin_sec(labeled, bin_sec=a.bin)
     write_csv(a.csv, labeled, probs=probs, metadata=metadata, taxonomy=tax)
+
+    cal_result = None
+    val_report_sha256 = None
+    extra_outputs = {}
+    if a.calibrate:
+        import json
+        from calibrate import calibrate_bins, write_bin_stats_csv, write_calibrated_json
+
+        val_rep = None
+        if a.val_report:
+            val_report_sha256 = sha256_file(a.val_report)
+            with open(a.val_report, encoding="utf-8-sig") as f:
+                val_rep = json.load(f)
+        cal_result = calibrate_bins(
+            labeled,
+            probs=probs,
+            bin_sec=("auto" if is_auto_bin else actual_bin_sec),
+            relative_progress=a.relative_progress,
+            taxonomy=tax,
+            method=a.calibrate,
+            val_report=val_rep,
+            ci_level=a.ci_level,
+            bootstrap_n=a.bootstrap_n,
+            seed=a.seed,
+            allow_degenerate=a.allow_degenerate,
+        )
+        out_parent = os.path.dirname(os.path.abspath(a.out)) or HERE
+        bin_stats_path = write_bin_stats_csv(os.path.join(out_parent, "bin_stats.csv"), cal_result)
+        cal_json_path = write_calibrated_json(os.path.join(out_parent, "calibrated_curve.json"), cal_result)
+        extra_outputs["bin_stats_csv"] = os.path.basename(bin_stats_path)
+        extra_outputs["calibrated_curve_json"] = os.path.basename(cal_json_path)
+
     plot(
         labeled,
         a.out,
         title=a.title or title,
         bin_sec=actual_bin_sec,
         show_neutral=a.show_neutral,
-        proportion=a.proportion,
+        proportion=(a.proportion or cal_result is not None),
         taxonomy=tax,
         relative_progress=a.relative_progress,
         auto_bin=is_auto_bin,
+        probs=probs,
+        calibrated_props=(cal_result["calibrated_series"] if cal_result is not None else None),
+        ci_bounds=(
+            (cal_result["ci_low_series"], cal_result["ci_high_series"])
+            if cal_result is not None
+            else None
+        ),
     )
     peak_summary = summarize_peaks(
         labeled,
@@ -228,7 +367,21 @@ def main(argv=None):
         sparsity=peak_summary["sparsity"],
         cache_stats=cache_stats,
         elapsed_sec=time.perf_counter() - t0,
-        outputs={"png": os.path.basename(a.out), "csv": os.path.basename(a.csv)},
+        outputs={"png": os.path.basename(a.out), "csv": os.path.basename(a.csv), **extra_outputs},
+        stage2={
+            "inference_engine": backend_kind,
+            "prefix_caching_enabled": prefix_caching_enabled,
+            "batch_size": a.batch_size,
+            "context_mode": context_mode,
+            "context_window": int(a.context_window or 0),
+            "context_bypass_fixed": bool(a.context_bypass_fixed),
+            "genre": a.genre,
+            "calibration_method": a.calibrate,
+            "validation_report_sha256": val_report_sha256,
+            "ci_level": a.ci_level if a.calibrate else None,
+            "bootstrap_n": a.bootstrap_n if a.calibrate else None,
+            "seed": a.seed if a.calibrate else None,
+        },
     )
     manifest_path = write_manifest(manifest_dir, manifest_data)
 

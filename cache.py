@@ -63,6 +63,20 @@ class DanmakuCache:
                 )
                 """
             )
+            self._conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS label_cache_v2 (
+                    backend_id TEXT NOT NULL,
+                    taxonomy_hash TEXT NOT NULL,
+                    context_hash TEXT NOT NULL,
+                    text TEXT NOT NULL,
+                    label TEXT NOT NULL,
+                    probs_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    PRIMARY KEY (backend_id, taxonomy_hash, context_hash, text)
+                )
+                """
+            )
             self._conn.commit()
 
     def close(self):
@@ -102,8 +116,12 @@ class DanmakuCache:
             )
             self._conn.commit()
 
-    def get_labels_bulk(self, backend_id, taxonomy_hash, texts):
-        """批量查询文本级标注缓存，返回 {text: (label, probs_dict)}。"""
+    def get_labels_bulk(self, backend_id, taxonomy_hash, texts, context_hash=""):
+        """批量查询文本级标注缓存，返回 {text: (label, probs_dict)}。
+
+        优先查 label_cache_v2；仅当 context_hash == "" 且未命中时只读回退旧 label_cache。
+        """
+        ctx = "" if context_hash is None else str(context_hash)
         unique_texts = list(dict.fromkeys(texts))
         if not unique_texts:
             return {}
@@ -113,35 +131,73 @@ class DanmakuCache:
             for i in range(0, len(unique_texts), chunk_size):
                 chunk = unique_texts[i:i + chunk_size]
                 placeholders = ",".join("?" for _ in chunk)
-                sql = (
-                    f"SELECT text, label, probs_json FROM label_cache "
-                    f"WHERE backend_id = ? AND taxonomy_hash = ? AND text IN ({placeholders})"
+                sql_v2 = (
+                    f"SELECT text, label, probs_json FROM label_cache_v2 "
+                    f"WHERE backend_id = ? AND taxonomy_hash = ? AND context_hash = ? AND text IN ({placeholders})"
                 )
-                params = [str(backend_id), str(taxonomy_hash), *chunk]
-                for txt, lab, p_json in self._conn.execute(sql, params):
+                params_v2 = [str(backend_id), str(taxonomy_hash), ctx, *chunk]
+                for txt, lab, p_json in self._conn.execute(sql_v2, params_v2):
                     found[txt] = (lab, json.loads(p_json))
+
+            # 无语境模式下，对 v2 未命中项只读回退 v1.0.0 旧 label_cache
+            if ctx == "":
+                missed = [t for t in unique_texts if t not in found]
+                for i in range(0, len(missed), chunk_size):
+                    chunk = missed[i:i + chunk_size]
+                    placeholders = ",".join("?" for _ in chunk)
+                    sql_v1 = (
+                        f"SELECT text, label, probs_json FROM label_cache "
+                        f"WHERE backend_id = ? AND taxonomy_hash = ? AND text IN ({placeholders})"
+                    )
+                    params_v1 = [str(backend_id), str(taxonomy_hash), *chunk]
+                    for txt, lab, p_json in self._conn.execute(sql_v1, params_v1):
+                        found[txt] = (lab, json.loads(p_json))
         return found
 
-    def put_labels_bulk(self, backend_id, taxonomy_hash, items):
-        """事务批量写入文本级标注缓存，items 为 [(text, label, probs_dict), ...]。"""
-        rows = [
-            (
+    def get_labels_bulk_ctx(self, backend_id, taxonomy_hash, ctx_text_pairs):
+        """按 (context_hash, text) 联合键批量查询，返回 {(context_hash, text): (label, probs_dict)}。"""
+        by_ctx = {}
+        for ctx, txt in ctx_text_pairs:
+            c = "" if ctx is None else str(ctx)
+            by_ctx.setdefault(c, []).append(txt)
+        out = {}
+        for c, texts in by_ctx.items():
+            hits = self.get_labels_bulk(backend_id, taxonomy_hash, texts, context_hash=c)
+            for txt, val in hits.items():
+                out[(c, txt)] = val
+        return out
+
+    def put_labels_bulk(self, backend_id, taxonomy_hash, items, context_hash=""):
+        """事务批量写入 label_cache_v2（仅存未校准原始模型概率）。
+
+        items 支持 3 元组 (text, label, probs_dict) 或 4 元组 (context_hash, text, label, probs_dict)。
+        """
+        default_ctx = "" if context_hash is None else str(context_hash)
+        now = _now_utc()
+        rows = []
+        for item in items:
+            if len(item) == 4:
+                ctx, txt, lab, probs = item
+                ctx_str = "" if ctx is None else str(ctx)
+            else:
+                txt, lab, probs = item
+                ctx_str = default_ctx
+            rows.append((
                 str(backend_id),
                 str(taxonomy_hash),
+                ctx_str,
                 str(txt),
                 str(lab),
                 json.dumps(probs or {}, ensure_ascii=False),
-                _now_utc(),
-            )
-            for txt, lab, probs in items
-        ]
+                now,
+            ))
         if not rows:
             return
         with self._lock:
             self._conn.executemany(
                 """
-                INSERT OR REPLACE INTO label_cache (backend_id, taxonomy_hash, text, label, probs_json, created_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT OR REPLACE INTO label_cache_v2 (backend_id, taxonomy_hash, context_hash, text, label, probs_json, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 rows,
             )

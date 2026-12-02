@@ -53,6 +53,26 @@ def sanitize_manifest(obj):
     return obj
 
 
+def _build_stage2_block(stage2=None):
+    defaults = {
+        "inference_engine": None,
+        "prefix_caching_enabled": False,
+        "batch_size": None,
+        "context_mode": "off",
+        "context_window": 0,
+        "context_bypass_fixed": False,
+        "genre": None,
+        "calibration_method": None,
+        "validation_report_sha256": None,
+        "ci_level": None,
+        "bootstrap_n": None,
+        "seed": None,
+    }
+    if stage2:
+        defaults.update(stage2)
+    return defaults
+
+
 def build_single_manifest(
     *,
     input_source,
@@ -75,6 +95,7 @@ def build_single_manifest(
     cache_stats=None,
     elapsed_sec=0.0,
     outputs=None,
+    stage2=None,
 ):
     counts = dict(label_counts or {})
     if taxonomy is not None:
@@ -132,6 +153,7 @@ def build_single_manifest(
         },
         "sparsity": sparsity or {"warnings": [], "is_sparse": False},
         "cache": cache_stats or {"enabled": False},
+        "stage2": _build_stage2_block(stage2),
         "elapsed_sec": round(float(elapsed_sec), 3),
         "outputs": outputs or {},
     })
@@ -155,6 +177,7 @@ def build_batch_manifest(
     warnings=None,
     elapsed_sec=0.0,
     outputs=None,
+    stage2=None,
 ):
     if taxonomy is not None:
         tax_info = {
@@ -202,6 +225,7 @@ def build_batch_manifest(
             "resumed_skipped": int(resumed_skipped),
         },
         "cache": cache_stats or {"enabled": False},
+        "stage2": _build_stage2_block(stage2),
         "warnings": list(warnings or []),
         "elapsed_sec": round(float(elapsed_sec), 3),
         "outputs": outputs or {},

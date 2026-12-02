@@ -76,3 +76,50 @@ def test_batch_manifest_structure(tmp_path):
     assert loaded["summary"]["succeeded"] == 2
     assert loaded["summary"]["resumed_skipped"] == 1
     assert loaded["cache"]["label_hits"] == 10
+
+
+def test_stage2_manifest_provenance_and_sanitization(tmp_path):
+    tax = load_taxonomy("zh_danmaku_5")
+    stage2_meta = {
+        "inference_engine": "vllm",
+        "prefix_caching_enabled": True,
+        "batch_size": 128,
+        "context_mode": "window",
+        "context_window": 2,
+        "context_bypass_fixed": True,
+        "genre": "food_vlog",
+        "calibration_method": "soft_matrix",
+        "validation_report_sha256": "deadbeef" * 8,
+        "ci_level": 0.95,
+        "bootstrap_n": 200,
+        "seed": 42,
+        "api_key": "SHOULD_BE_STRIPPED",
+        "meta_salt": "SECRET_SALT_STAGE2",
+    }
+    m = build_single_manifest(
+        input_source="food.xml",
+        input_format="xml",
+        backend_name="vllm:Qwen2.5-7B-Instruct",
+        model_id="Qwen/Qwen2.5-7B-Instruct",
+        taxonomy=tax,
+        stage2=stage2_meta,
+    )
+    out = write_manifest(str(tmp_path), m)
+    raw = open(out, encoding="utf-8").read()
+    assert "SHOULD_BE_STRIPPED" not in raw
+    assert "SECRET_SALT_STAGE2" not in raw
+    loaded = json.loads(raw)
+    s2 = loaded["stage2"]
+    assert s2["inference_engine"] == "vllm"
+    assert s2["prefix_caching_enabled"] is True
+    assert s2["batch_size"] == 128
+    assert s2["context_mode"] == "window"
+    assert s2["context_window"] == 2
+    assert s2["context_bypass_fixed"] is True
+    assert s2["genre"] == "food_vlog"
+    assert s2["calibration_method"] == "soft_matrix"
+    assert s2["validation_report_sha256"] == "deadbeef" * 8
+    assert s2["ci_level"] == 0.95
+    assert s2["bootstrap_n"] == 200
+    assert s2["seed"] == 42
+

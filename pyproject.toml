@@ -15,6 +15,7 @@ dependencies = [
     "jieba",
     "cnsenti",
     "PyYAML>=6.0",
+    "numpy",
 ]
 
 [project.optional-dependencies]
@@ -25,6 +26,9 @@ llm = [
     "torch",
     "transformers",
     "accelerate",
+]
+vllm = [
+    "vllm>=0.6",
 ]
 dev = [
     "pytest",
@@ -42,7 +46,9 @@ py-modules = [
     "taxonomy",
     "label",
     "llm_label",
+    "vllm_label",
     "curve",
+    "calibrate",
     "cache",
     "manifest",
     "run",

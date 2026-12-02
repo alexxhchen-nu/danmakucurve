@@ -1,15 +1,20 @@
-"""用免费开源小模型（默认 Qwen2.5-1.5B-Instruct，Apache 2.0）给弹幕标 5 类情绪。
+"""用免费开源小模型（默认 Qwen2.5-1.5B-Instruct，Apache 2.0）给弹幕标 5 类或自定义情绪。
 
 不用 key、不用注册。需要 GPU（Colab 免费 T4 就够）。
-做法：让模型读一条弹幕，只比较 5 个标签第一个字的概率，挑最大的，
-所以输出一定是 5 类之一，不会胡写。
-广告和模板刷屏先判成无感；没绷住、难绷、笑死这类笑的说法先判成开心（词表优先），都不进模型。
+做法：让模型读一条弹幕，只比较各标签第一个字的概率，挑最大的，
+所以输出一定是标签体系之一，不会胡写。
+支持可选轻量视频语境（VideoContext / CommentContext）、防注入清洗、确定性长度截断与前缀缓存友好拼装。
 """
+from dataclasses import dataclass
+import hashlib
+import json
 import math
+import re
 
 from label import LABELS, LAUGH, SPAM
 
 DEFAULT_MODEL = "Qwen/Qwen2.5-1.5B-Instruct"
+PROMPT_TEMPLATE_VERSION = "stage2.v1"
 
 SYSTEM = (
     "你是 B 站弹幕情绪标注员。每次给你一条弹幕，只回答一个词：开心、惊讶、感动、愤怒、无感。\n"
@@ -27,20 +32,231 @@ SYSTEM = (
     "弹幕：今天下雨了 → 无感"
 )
 
+_CONTROL_TOKEN_RE = re.compile(
+    r"<\|(?:im_start|im_end|endoftext|system|user|assistant|eot_id|start_header_id|end_header_id|[^|>]{1,40})\|>",
+    re.I,
+)
+_WHITESPACE_RE = re.compile(r"[\r\n\t]+|\s{2,}")
 
-def _fixed(texts, taxonomy=None):
-    """不用问模型的弹幕：默认刷屏 -> 无感，笑类说法 -> 开心；自定义 taxonomy 时按其规则。"""
+
+@dataclass(frozen=True)
+class VideoContext:
+    video_title: str = ""
+    genre: str = ""
+
+
+@dataclass(frozen=True)
+class CommentContext:
+    video_title: str = ""
+    genre: str = ""
+    prev_texts: tuple = ()
+    next_texts: tuple = ()
+    bypass_fixed: bool = False
+
+
+def sanitize_context_text(text):
+    """防提示词注入清洗：剥离常见聊天控制 token，折叠换行为单空格。"""
+    if text is None:
+        return ""
+    cleaned = _CONTROL_TOKEN_RE.sub(" ", str(text))
+    cleaned = _WHITESPACE_RE.sub(" ", cleaned)
+    return cleaned.strip()
+
+
+def _format_user_parts(title, genre, prev_texts, next_texts, target_text):
+    lines = []
+    info_parts = []
+    if title:
+        info_parts.append(f"标题：{title}")
+    if genre:
+        info_parts.append(f"题材：{genre}")
+    if info_parts:
+        lines.append("[视频信息] " + " | ".join(info_parts))
+    if prev_texts:
+        lines.append("[前文弹幕] " + " ; ".join(prev_texts))
+    if next_texts:
+        lines.append("[后文弹幕] " + " ; ".join(next_texts))
+    lines.append(f"弹幕：{target_text}")
+    return "\n".join(lines)
+
+
+def truncate_context(
+    text,
+    ctx=None,
+    max_title_chars=80,
+    max_neighbor_chars=60,
+    max_total_chars=600,
+):
+    """确定性长度预算与三级裁剪：
+    1. 由外向内成对丢弃最远邻近弹幕；
+    2. 截断剩余邻近文本与视频标题；
+    3. 最后保护目标弹幕，仅当目标弹幕单独超限时截断。
+    返回 (safe_text, trimmed_CommentContext_or_None)。
+    """
+    if ctx is None:
+        return str(text), None
+
+    title = sanitize_context_text(ctx.video_title)[:max_title_chars]
+    genre = sanitize_context_text(ctx.genre)[:40]
+    prev_list = [sanitize_context_text(p)[:max_neighbor_chars] for p in (ctx.prev_texts or ()) if sanitize_context_text(p)]
+    next_list = [sanitize_context_text(n)[:max_neighbor_chars] for n in (ctx.next_texts or ()) if sanitize_context_text(n)]
+    safe_text = sanitize_context_text(text)
+
+    if not (title or genre or prev_list or next_list):
+        if ctx.bypass_fixed:
+            return safe_text, CommentContext(bypass_fixed=True)
+        return str(text), None
+
+    def _cur_len():
+        return len(_format_user_parts(title, genre, prev_list, next_list, safe_text))
+
+    # 阶段 1：由外向内成对丢弃最外层邻近弹幕
+    while _cur_len() > max_total_chars and (prev_list or next_list):
+        if len(prev_list) >= len(next_list) and prev_list:
+            prev_list.pop(0)
+            if _cur_len() > max_total_chars and next_list:
+                next_list.pop(-1)
+        elif next_list:
+            next_list.pop(-1)
+
+    # 阶段 2：裁剪剩余标题与题材
+    if _cur_len() > max_total_chars and title:
+        overflow = _cur_len() - max_total_chars
+        new_len = max(0, len(title) - overflow)
+        title = title[:new_len].strip()
+    if _cur_len() > max_total_chars and genre:
+        overflow = _cur_len() - max_total_chars
+        new_len = max(0, len(genre) - overflow)
+        genre = genre[:new_len].strip()
+
+    # 阶段 3：最后保护目标弹幕，仅在自身仍超限时截断
+    if _cur_len() > max_total_chars:
+        budget = max(1, max_total_chars - len("弹幕："))
+        safe_text = safe_text[:budget]
+
+    trimmed = CommentContext(
+        video_title=title,
+        genre=genre,
+        prev_texts=tuple(prev_list),
+        next_texts=tuple(next_list),
+        bypass_fixed=bool(ctx.bypass_fixed),
+    )
+    return safe_text, trimmed
+
+
+def compute_context_hash(ctx):
+    """计算语境的确定性 SHA-256 哈希；默认关闭态返回空字符串 ""。"""
+    if ctx is None:
+        return ""
+    title = sanitize_context_text(ctx.video_title)
+    genre = sanitize_context_text(ctx.genre)
+    prev_t = [sanitize_context_text(p) for p in (ctx.prev_texts or ()) if sanitize_context_text(p)]
+    next_t = [sanitize_context_text(n) for n in (ctx.next_texts or ()) if sanitize_context_text(n)]
+    bypass = bool(ctx.bypass_fixed)
+    if not (title or genre or prev_t or next_t or bypass):
+        return ""
+    payload = {
+        "prompt_template_version": PROMPT_TEMPLATE_VERSION,
+        "video_title": title,
+        "genre": genre,
+        "prev_texts": prev_t,
+        "next_texts": next_t,
+        "bypass_fixed": bypass,
+    }
+    blob = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(blob).hexdigest()
+
+
+def build_user_message(
+    text,
+    ctx=None,
+    max_title_chars=80,
+    max_neighbor_chars=60,
+    max_total_chars=600,
+):
+    """构造 user 角色消息。无语境时逐字节等价于 v1.0.0 的 '弹幕：{text}'。"""
+    if ctx is None:
+        return f"弹幕：{text}"
+    safe_text, trimmed = truncate_context(
+        text,
+        ctx=ctx,
+        max_title_chars=max_title_chars,
+        max_neighbor_chars=max_neighbor_chars,
+        max_total_chars=max_total_chars,
+    )
+    if trimmed is None or not (trimmed.video_title or trimmed.genre or trimmed.prev_texts or trimmed.next_texts):
+        return f"弹幕：{text}"
+    return _format_user_parts(
+        trimmed.video_title,
+        trimmed.genre,
+        trimmed.prev_texts,
+        trimmed.next_texts,
+        safe_text,
+    )
+
+
+def build_comment_contexts(
+    rows,
+    video_title="",
+    genre="",
+    context_window=0,
+    bypass_fixed=False,
+):
+    """为排序后的 [(sec, text), ...] 构造对齐的 CommentContext 列表；未启用语境时返回 None。"""
+    win = int(context_window or 0)
+    if win < 0:
+        raise ValueError(f"context_window 必须为非负整数，当前为: {context_window!r}")
+    title_clean = sanitize_context_text(video_title)
+    genre_clean = sanitize_context_text(genre)
+    if win == 0 and not title_clean and not genre_clean and not bypass_fixed:
+        return None
+    texts = [r[1] for r in rows]
+    n = len(texts)
+    out = []
+    for i in range(n):
+        prev_t = tuple(texts[max(0, i - win):i]) if win > 0 else ()
+        next_t = tuple(texts[i + 1:min(n, i + 1 + win)]) if win > 0 else ()
+        out.append(
+            CommentContext(
+                video_title=title_clean,
+                genre=genre_clean,
+                prev_texts=prev_t,
+                next_texts=next_t,
+                bypass_fixed=bool(bypass_fixed),
+            )
+        )
+    return out
+
+
+def softmax_from_logprobs(values):
+    """数值稳定的 float32 log-sum-exp softmax，校验有限值，供 HF 与 vLLM 共享。"""
+    floats = [float(v) for v in values]
+    if not floats or not all(math.isfinite(v) for v in floats):
+        raise ValueError("模型输出的 logits/logprobs 包含非有限值（NaN/Inf）")
+    m = max(floats)
+    exps = [math.exp(v - m) for v in floats]
+    s = sum(exps)
+    if not math.isfinite(s) or s <= 0.0:
+        raise ValueError("模型输出的 softmax 归一分母非法")
+    probs = [e / s for e in exps]
+    if not all(math.isfinite(p) for p in probs):
+        raise ValueError("模型输出的 softmax 概率包含非有限值（NaN/Inf）")
+    return probs
+
+
+def _fixed(texts, taxonomy=None, bypass_fixed=False):
+    """不用问模型的弹幕：SPAM 始终短路为兜底标签；LAUGH/fixed_rules 默认短路，bypass_fixed=True 时跳过。"""
     out = {}
     if taxonomy is None:
         for t in texts:
             if SPAM.search(t):
                 out[t] = "无感"
-            elif LAUGH.search(t):
+            elif not bypass_fixed and LAUGH.search(t):
                 out[t] = "开心"
         return out
 
     spam_re = taxonomy.compiled_spam()
-    fixed_rules = taxonomy.compiled_fixed_rules()
+    fixed_rules = () if bypass_fixed else taxonomy.compiled_fixed_rules()
     for t in texts:
         if spam_re and spam_re.search(t):
             out[t] = taxonomy.default_label
@@ -88,6 +304,7 @@ class LLMLabeler:
         from transformers import AutoModelForCausalLM, AutoTokenizer
 
         self.model_name = model_name
+        self.backend_id = model_name
         self.taxonomy = taxonomy
         self.torch = torch
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
@@ -115,14 +332,28 @@ class LLMLabeler:
         labels = list(taxonomy.labels) if taxonomy is not None else LABELS
         self.first_ids = validate_first_tokens(self.tok, labels)
 
-    def _prompt(self, text, taxonomy=None):
+    def _prompt(self, text, taxonomy=None, context=None):
         tax = taxonomy if taxonomy is not None else getattr(self, "taxonomy", None)
         sys_prompt = tax.system_prompt if tax is not None else SYSTEM
-        msgs = [{"role": "system", "content": sys_prompt}, {"role": "user", "content": f"弹幕：{text}"}]
+        user_msg = build_user_message(text, ctx=context)
+        msgs = [{"role": "system", "content": sys_prompt}, {"role": "user", "content": user_msg}]
         return self.tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
 
-    def label_texts_with_probs(self, texts, batch_size=32, progress=None, taxonomy=None, cache=None, cache_stats=None):
-        """[文本] -> [(情绪, {情绪: 概率})]，键顺序与当前标签体系一致。重复弹幕只算一次。"""
+    def label_texts_with_probs(
+        self,
+        texts,
+        batch_size=32,
+        progress=None,
+        taxonomy=None,
+        cache=None,
+        cache_stats=None,
+        contexts=None,
+        bypass_fixed=False,
+    ):
+        """[文本] -> [(情绪, {情绪: 概率})]，键顺序与当前标签体系一致。支持可选语境与联合键缓存。"""
+        if contexts is not None and len(contexts) != len(texts):
+            raise ValueError(f"contexts 长度 ({len(contexts)}) 与 texts ({len(texts)}) 不一致")
+
         tax = taxonomy if taxonomy is not None else getattr(self, "taxonomy", None)
         labels = list(tax.labels) if tax is not None else LABELS
         default_label = tax.default_label if tax is not None else "无感"
@@ -132,33 +363,70 @@ class LLMLabeler:
             else self.first_ids
         )
 
-        fixed = _fixed(texts, taxonomy=tax)
-        out = {
-            t: (lab, {l: (1.0 if l == lab else 0.0) for l in labels})
-            for t, lab in fixed.items()
-        }
-        uniq = [t for t in dict.fromkeys(texts) if t not in out]
+        # 为每条样本计算 (context_hash, text) 联合键与有效 bypass_fixed
+        keys = []
+        key_to_ctx = {}
+        key_to_bypass = {}
+        for idx, t in enumerate(texts):
+            ctx = contexts[idx] if contexts is not None else None
+            eff_bypass = bool(bypass_fixed or (ctx.bypass_fixed if ctx is not None else False))
+            if ctx is not None and eff_bypass and not ctx.bypass_fixed:
+                ctx = CommentContext(
+                    video_title=ctx.video_title,
+                    genre=ctx.genre,
+                    prev_texts=ctx.prev_texts,
+                    next_texts=ctx.next_texts,
+                    bypass_fixed=True,
+                )
+            elif ctx is None and eff_bypass:
+                ctx = CommentContext(bypass_fixed=True)
+            ctx_h = compute_context_hash(ctx)
+            k = (ctx_h, t)
+            keys.append(k)
+            if k not in key_to_ctx:
+                key_to_ctx[k] = ctx
+                key_to_bypass[k] = eff_bypass
 
-        backend_id = getattr(self, "model_name", DEFAULT_MODEL)
+        out = {}
+        # 分别按是否 bypass_fixed 应用短路规则（SPAM 始终短路）
+        for flag in (False, True):
+            sub_keys = [k for k in key_to_ctx if key_to_bypass[k] is flag]
+            if not sub_keys:
+                continue
+            fixed_map = _fixed([t for _, t in sub_keys], taxonomy=tax, bypass_fixed=flag)
+            for k in sub_keys:
+                _, t = k
+                if t in fixed_map:
+                    lab = fixed_map[t]
+                    out[k] = (lab, {l: (1.0 if l == lab else 0.0) for l in labels})
+
+        uniq_keys = [k for k in dict.fromkeys(keys) if k not in out]
+
+        backend_id = getattr(self, "backend_id", getattr(self, "model_name", DEFAULT_MODEL))
         tax_hash = tax.config_hash if tax is not None else "zh_danmaku_5_default"
-        if cache is not None and uniq:
-            cached = cache.get_labels_bulk(backend_id, tax_hash, uniq)
-            for t, val in cached.items():
-                out[t] = val
+        if cache is not None and uniq_keys:
+            if hasattr(cache, "get_labels_bulk_ctx"):
+                cached = cache.get_labels_bulk_ctx(backend_id, tax_hash, uniq_keys)
+            else:
+                hits_flat = cache.get_labels_bulk(backend_id, tax_hash, [t for _, t in uniq_keys])
+                cached = {k: hits_flat[k[1]] for k in uniq_keys if k[0] == "" and k[1] in hits_flat}
+            for k, val in cached.items():
+                out[k] = val
             if cache_stats is not None:
                 cache_stats["label_hits"] = cache_stats.get("label_hits", 0) + len(cached)
-            uniq = [t for t in uniq if t not in cached]
+            uniq_keys = [k for k in uniq_keys if k not in cached]
             if cache_stats is not None:
-                cache_stats["label_misses"] = cache_stats.get("label_misses", 0) + len(uniq)
+                cache_stats["label_misses"] = cache_stats.get("label_misses", 0) + len(uniq_keys)
 
         newly_scored = []
-        if uniq:
+        if uniq_keys:
             ids = self.torch.tensor(first_ids, device=self.device)
-            for i in range(0, len(uniq), batch_size):
-                chunk = uniq[i:i + batch_size]
-                enc = self.tok([self._prompt(t, taxonomy=tax) for t in chunk], return_tensors="pt", padding=True).to(self.device)
+            for i in range(0, len(uniq_keys), batch_size):
+                chunk = uniq_keys[i:i + batch_size]
+                prompts = [self._prompt(t, taxonomy=tax, context=key_to_ctx[(ctx_h, t)]) for ctx_h, t in chunk]
+                enc = self.tok(prompts, return_tensors="pt", padding=True).to(self.device)
                 with self.torch.no_grad():
-                    logits = self.model(**enc).logits[:, -1, :]  # 左侧补齐，最后一位就是下一个字
+                    logits = self.model(**enc).logits[:, -1, :]
                 selected = logits.index_select(1, ids).float()
                 if hasattr(self.torch, "isfinite"):
                     finite_mask = self.torch.isfinite(selected).all()
@@ -168,33 +436,39 @@ class LLMLabeler:
                 if not is_finite:
                     raise ValueError("模型输出的 logits 包含非有限值（NaN/Inf）")
                 probs_batch = self.torch.softmax(selected, dim=1).tolist()
-                for t, probs_row in zip(chunk, probs_batch):
+                for (ctx_h, t), probs_row in zip(chunk, probs_batch):
                     if not all(math.isfinite(p) for p in probs_row):
                         raise ValueError("模型输出的 softmax 概率包含非有限值（NaN/Inf）")
-                    best_idx = max(range(len(labels)), key=lambda k: probs_row[k])
+                    best_idx = max(range(len(labels)), key=lambda idx_k: probs_row[idx_k])
                     prob_dict = {lab: float(p) for lab, p in zip(labels, probs_row)}
-                    out[t] = (labels[best_idx], prob_dict)
-                    newly_scored.append((t, labels[best_idx], prob_dict))
+                    out[(ctx_h, t)] = (labels[best_idx], prob_dict)
+                    newly_scored.append((ctx_h, t, labels[best_idx], prob_dict))
                 if progress:
-                    progress(min(i + batch_size, len(uniq)), len(uniq))
+                    progress(min(i + batch_size, len(uniq_keys)), len(uniq_keys))
             if cache is not None and newly_scored:
                 cache.put_labels_bulk(backend_id, tax_hash, newly_scored)
+
         fallback_probs = {l: (1.0 if l == default_label else 0.0) for l in labels}
         results = []
-        for t in texts:
-            if t in out:
-                lab, probs = out[t]
+        for k in keys:
+            if k in out:
+                lab, probs = out[k]
                 results.append((lab, dict(probs)))
             else:
                 results.append((default_label, dict(fallback_probs)))
         return results
 
-    def label_texts(self, texts, batch_size=32, progress=None, taxonomy=None):
-        """[文本] -> [情绪]。重复的弹幕只算一次。"""
+    def label_texts(self, texts, batch_size=32, progress=None, taxonomy=None, contexts=None, bypass_fixed=False):
+        """[文本] -> [情绪]。"""
         return [
             lab
             for lab, _ in self.label_texts_with_probs(
-                texts, batch_size=batch_size, progress=progress, taxonomy=taxonomy
+                texts,
+                batch_size=batch_size,
+                progress=progress,
+                taxonomy=taxonomy,
+                contexts=contexts,
+                bypass_fixed=bypass_fixed,
             )
         ]
 
@@ -211,8 +485,6 @@ def label_all_llm(rows, labeler, return_probs=False, **kw):
 
 def label_all_api(rows, api_key, base_url, model, batch_size=40):
     """可选：用 OpenAI 兼容接口（Together、Z.ai 等）标注。key 从 Colab Secrets 读，不写进代码。"""
-    import re
-
     import requests
 
     texts = [txt for _, txt in rows]

@@ -121,3 +121,61 @@ def test_llm_labeler_uses_cache_and_no_cache_bypass(tmp_path):
         res3 = labeler.label_texts_with_probs(["interesting point"], taxonomy=tax, cache=None)
         assert call_counter["n"] == 3
         assert res3[0] == res1[0]
+
+
+def test_label_cache_v2_legacy_fallback_context_and_vllm_isolation(tmp_path):
+    """验证 v1.0.0 旧 label_cache 只读回退、context_hash 隔离与 vllm: 命名空间隔离。"""
+    import json
+    import sqlite3
+
+    db = tmp_path / "legacy_v1.sqlite"
+    # 模拟仅含 v1.0.0 label_cache 的既有数据库
+    conn = sqlite3.connect(db)
+    conn.execute(
+        """
+        CREATE TABLE label_cache (
+            backend_id TEXT NOT NULL,
+            taxonomy_hash TEXT NOT NULL,
+            text TEXT NOT NULL,
+            label TEXT NOT NULL,
+            probs_json TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (backend_id, taxonomy_hash, text)
+        )
+        """
+    )
+    legacy_probs = {"开心": 0.85, "惊讶": 0.05, "感动": 0.04, "愤怒": 0.03, "无感": 0.03}
+    conn.execute(
+        "INSERT INTO label_cache VALUES (?, ?, ?, ?, ?, ?)",
+        ("Qwen/Qwen2.5-1.5B-Instruct", "tax_h1", "老弹幕", "开心", json.dumps(legacy_probs), "2026-12-01T00:00:00Z"),
+    )
+    conn.commit()
+    conn.close()
+
+    with DanmakuCache(db) as c:
+        # 无语境 (context_hash == "") 命中旧表只读回退
+        hit_no_ctx = c.get_labels_bulk("Qwen/Qwen2.5-1.5B-Instruct", "tax_h1", ["老弹幕"], context_hash="")
+        assert hit_no_ctx["老弹幕"] == ("开心", legacy_probs)
+
+        # 带语境 (context_hash != "") 绝不误命中旧表
+        miss_with_ctx = c.get_labels_bulk("Qwen/Qwen2.5-1.5B-Instruct", "tax_h1", ["老弹幕"], context_hash="ctx_abc")
+        assert miss_with_ctx == {}
+
+        # vllm: 命名空间与 HF 严格隔离
+        miss_vllm = c.get_labels_bulk("vllm:Qwen/Qwen2.5-1.5B-Instruct", "tax_h1", ["老弹幕"], context_hash="")
+        assert miss_vllm == {}
+
+        # 写入 label_cache_v2 支持 4 元组 (context_hash, text, label, probs)
+        ctx_probs = {"开心": 0.1, "惊讶": 0.1, "感动": 0.1, "愤怒": 0.6, "无感": 0.1}
+        c.put_labels_bulk(
+            "vllm:Qwen/Qwen2.5-1.5B-Instruct",
+            "tax_h1",
+            [("ctx_abc", "老弹幕", "愤怒", ctx_probs)],
+        )
+        hits = c.get_labels_bulk_ctx(
+            "vllm:Qwen/Qwen2.5-1.5B-Instruct",
+            "tax_h1",
+            [("ctx_abc", "老弹幕"), ("ctx_other", "老弹幕")],
+        )
+        assert hits == {("ctx_abc", "老弹幕"): ("愤怒", ctx_probs)}
+

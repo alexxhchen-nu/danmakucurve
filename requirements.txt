@@ -3,4 +3,5 @@ requests
 jieba
 cnsenti
 PyYAML
+numpy
 
