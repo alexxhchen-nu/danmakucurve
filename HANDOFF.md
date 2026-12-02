@@ -1,7 +1,7 @@
 # HANDOFF.md — Live Session Handoff
 
-- **Last Updated**: `2026-12-02T17:27:00-06:00`
-- **Branch / Sync**: `main` synced with `origin/main` (decoupled FastAPI + React/Vite/ECharts Studio Web UI + collapsible sidebar shipped)
+- **Last Updated**: `2026-12-02T17:33:00-06:00`
+- **Branch / Sync**: `main` synced with `origin/main` (decoupled Studio Web UI + collapsible sidebar + Cloudflare Pages & Colab GPU deploy guide shipped)
 - **Latest Live Release**: `v1.1.2` (tag `v1.1.2` @ `2a2d704`)
   - PyPI: https://pypi.org/project/danmakucurve/1.1.2/
   - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.1.2
@@ -23,7 +23,7 @@
 
 ## 2. Next Up (Active Backlog)
 
-1. **Frontend Static Deployment & Colab Tunnel Guide**: Add Cloudflare Pages / Vercel deployment config and a 1-click Colab FastAPI backend launcher.
+1. **Connect Cloudflare Pages in Dashboard**: Bind `alexxhchen-nu/danmakucurve` (`web/` root, `npm run build`, `dist`) for automatic production deploys, and test live Colab GPU tunnel via `docs/web-deploy.md`.
 2. **ECharts Lazy Chunking**: Split ECharts into an async chunk so cold first-load frames stay under 50ms.
 3. **Interactive Hover Popover for Emotion Templates**: Expand the current lightweight hover tooltip on emotion pills into a richer "Learn more" popover when needed.
 

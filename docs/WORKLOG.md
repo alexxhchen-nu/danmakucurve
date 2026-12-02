@@ -4,6 +4,16 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-02T17:33:00-06:00` — Cloudflare Static Deployment Config & Colab GPU Tunnel Guide
+
+- **Files / Scope**: `web/wrangler.jsonc`, `web/public/_redirects`, `web/.env.example`, `docs/web-deploy.md`.
+- **Key Changes & Decisions**:
+  - Added Cloudflare Pages SPA redirect (`web/public/_redirects`), Workers Static Assets config (`web/wrangler.jsonc`), and `.env.example` for optional `VITE_API_BASE`.
+  - Documented zero-account Google Colab T4 GPU FastAPI + Cloudflare Quick Tunnel launcher in `docs/web-deploy.md`.
+- **Verification**: `web/` `tsc -b && vite build` clean (6.05s), `web/dist/_redirects` verified present.
+
+---
+
 ## `2026-12-02T17:27:00-06:00` — Collapsible Data Source Rail & Live ECharts Width Expansion
 
 - **Files / Scope**: `web/src/App.tsx`, `web/src/components/EmotionChart.tsx`, `web/src/index.css`, `web/src/i18n.ts`.
