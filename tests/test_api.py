@@ -121,3 +121,23 @@ def test_security_rejects_xxe_and_unknown_ids():
         files={"file": ("evil.xml", xxe_xml, "application/xml")},
     )
     assert r3.status_code == 400
+
+
+def test_analyze_bilibili_url_unpacking(monkeypatch):
+    sample_xml = '<?xml version="1.0" encoding="UTF-8"?><i><d p="3.5,1,25,16777215,0,0,0,0">哈哈哈哈太强了</d><d p="12.0,1,25,16777215,0,0,0,0">好感动泪目</d></i>'
+    monkeypatch.setattr("api.fetch_xml", lambda url: ("测试视频标题", sample_xml))
+    resp = client.post(
+        "/api/analyze",
+        data={
+            "source_type": "bilibili",
+            "url": "https://www.bilibili.com/video/BV16j421o7Cj/?spm_id_from=333",
+            "taxonomy_id": "zh_danmaku_5",
+            "bin_sec": "auto",
+        },
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["meta"]["title"] == "测试视频标题"
+    assert data["meta"]["source_ref"] == "BV16j421o7Cj"
+    assert data["meta"]["total"] == 2
+

@@ -31,7 +31,7 @@ from curve import (
     resolve_bin_sec,
     summarize_peaks,
 )
-from danmaku import fetch_xml
+from danmaku import bvid_from_url, fetch_xml
 from importers import detect_format, load_corpus
 from label import label_all
 from manifest import TOOL_VERSION, build_single_manifest, sha256_text
@@ -200,11 +200,13 @@ def _load_source_items(
         if not clean_url:
             raise HTTPException(status_code=400, detail="Please provide a Bilibili video URL or BV ID.")
         try:
-            bvid, title, xml_bytes = fetch_xml(clean_url)
+            bvid = bvid_from_url(clean_url)
+            title, xml_text = fetch_xml(clean_url)
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f"Failed to fetch Bilibili danmaku: {exc}") from exc
         tmp_path = None
         try:
+            xml_bytes = xml_text.encode("utf-8") if isinstance(xml_text, str) else bytes(xml_text)
             with tempfile.NamedTemporaryFile(suffix=".xml", delete=False) as tf:
                 tf.write(xml_bytes)
                 tmp_path = tf.name
