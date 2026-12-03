@@ -17,39 +17,39 @@
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-exit: cubic-bezier(0.55, 0, 1, 0.45);
 
-  /* Light Mode — Warm Alabaster, Deep Espresso & Coral-Terracotta */
-  --bg-canvas: #f6f2f0;
+  /* Light Mode — Crisp Lavender-Alabaster & Signature DanmakuCurve Violet */
+  --bg-canvas: #f7f6fb;
   --bg-surface: #ffffff;
-  --bg-subtle: #efe9e6;
-  --border-hairline: #e5dbd6;
-  --border-strong: #d3c2ba;
-  --text-primary: #1a1615;
-  --text-secondary: #574c48;
-  --text-muted: #82736d;
-  --accent-primary: #d96045;
-  --accent-hover: #bf4d34;
-  --accent-soft: rgba(217, 96, 69, 0.11);
-  --hero-bg: #d96045;
+  --bg-subtle: #f0eef8;
+  --border-hairline: #e4e0f0;
+  --border-strong: #cbc3e3;
+  --text-primary: #181426;
+  --text-secondary: #514b66;
+  --text-muted: #7b7491;
+  --accent-primary: #7c3aed;
+  --accent-hover: #6d28d9;
+  --accent-soft: rgba(124, 58, 237, 0.1);
+  --hero-bg: #7c3aed;
   --hero-ink: #ffffff;
-  --hero-muted: rgba(255, 255, 255, 0.84);
+  --hero-muted: rgba(255, 255, 255, 0.86);
 }
 
 .dark {
-  /* Dark Mode — Deep Espresso Charcoal & Luminous Coral */
-  --bg-canvas: #151211;
-  --bg-surface: #1e1917;
-  --bg-subtle: #28211e;
-  --border-hairline: #352b27;
-  --border-strong: #4a3b35;
-  --text-primary: #f6f2f0;
-  --text-secondary: #b8a9a3;
-  --text-muted: #8a7a74;
-  --accent-primary: #e46e53;
-  --accent-hover: #d96045;
-  --accent-soft: rgba(228, 110, 83, 0.16);
-  --hero-bg: #b94a32;
+  /* Dark Mode — Deep Obsidian Violet & Luminous Lavender */
+  --bg-canvas: #110e1a;
+  --bg-surface: #191526;
+  --bg-subtle: #231e35;
+  --border-hairline: #302948;
+  --border-strong: #453b66;
+  --text-primary: #f5f3ff;
+  --text-secondary: #b6afcb;
+  --text-muted: #827a9b;
+  --accent-primary: #8b5cf6;
+  --accent-hover: #7c3aed;
+  --accent-soft: rgba(139, 92, 246, 0.16);
+  --hero-bg: #6d28d9;
   --hero-ink: #ffffff;
-  --hero-muted: rgba(255, 255, 255, 0.84);
+  --hero-muted: rgba(255, 255, 255, 0.86);
 }
 
 html,
@@ -90,7 +90,7 @@ p {
 }
 
 ::selection {
-  background: rgba(217, 96, 69, 0.22);
+  background: rgba(124, 58, 237, 0.2);
   color: inherit;
 }
 

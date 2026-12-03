@@ -74,12 +74,12 @@ export function EmotionChart({
     const { labels, default_label, colors } = meta.taxonomy;
     const visibleLabels = showNeutral ? labels : labels.filter((l) => l !== default_label);
 
-    const textColor = dark ? "#f6f2f0" : "#1a1615";
-    const mutedColor = dark ? "#8a7a74" : "#82736d";
-    const splitLineColor = dark ? "rgba(246, 242, 240, 0.10)" : "rgba(26, 22, 21, 0.08)";
-    const barColor = dark ? "rgba(228, 110, 83, 0.18)" : "rgba(217, 96, 69, 0.13)";
-    const tooltipBg = dark ? "rgba(30, 25, 23, 0.97)" : "rgba(255, 255, 255, 0.98)";
-    const tooltipBorder = dark ? "#4a3b35" : "#e5dbd6";
+    const textColor = dark ? "#f5f3ff" : "#181426";
+    const mutedColor = dark ? "#827a9b" : "#7b7491";
+    const splitLineColor = dark ? "rgba(245, 243, 255, 0.10)" : "rgba(24, 20, 38, 0.08)";
+    const barColor = dark ? "rgba(139, 92, 246, 0.18)" : "rgba(124, 58, 237, 0.12)";
+    const tooltipBg = dark ? "rgba(25, 21, 38, 0.97)" : "rgba(255, 255, 255, 0.98)";
+    const tooltipBorder = dark ? "#453b66" : "#e4e0f0";
 
     const series: echarts.SeriesOption[] = [
       {
@@ -93,7 +93,7 @@ export function EmotionChart({
         },
         emphasis: {
           itemStyle: {
-            color: dark ? "rgba(228, 110, 83, 0.34)" : "rgba(217, 96, 69, 0.25)",
+            color: dark ? "rgba(139, 92, 246, 0.34)" : "rgba(124, 58, 237, 0.24)",
           },
         },
         data: timeline.totals,
@@ -109,8 +109,8 @@ export function EmotionChart({
         {
           xAxis: labelAtBin,
           itemStyle: {
-            color: dark ? "rgba(228, 110, 83, 0.18)" : "rgba(217, 96, 69, 0.10)",
-            borderColor: dark ? "#e46e53" : "#d96045",
+            color: dark ? "rgba(139, 92, 246, 0.18)" : "rgba(124, 58, 237, 0.10)",
+            borderColor: dark ? "#8b5cf6" : "#7c3aed",
             borderWidth: 1,
             borderType: "dashed",
           },
@@ -312,9 +312,9 @@ export function EmotionChart({
           height: 20,
           bottom: 12,
           borderColor: splitLineColor,
-          fillerColor: dark ? "rgba(228, 110, 83, 0.24)" : "rgba(217, 96, 69, 0.15)",
+          fillerColor: dark ? "rgba(139, 92, 246, 0.24)" : "rgba(124, 58, 237, 0.15)",
           handleStyle: {
-            color: dark ? "#e46e53" : "#d96045",
+            color: dark ? "#8b5cf6" : "#7c3aed",
           },
           textStyle: { color: mutedColor, fontSize: 10 },
         },
@@ -342,9 +342,9 @@ export function EmotionChart({
 
   const handleExportPng = () => {
     if (!chartRef.current) return;
-    const bg = dark ? "#1e1917" : "#ffffff";
-    const titleInk = dark ? "#f6f2f0" : "#1a1615";
-    const subInk = dark ? "#9a8a84" : "#6b5e58";
+    const bg = dark ? "#191526" : "#ffffff";
+    const titleInk = dark ? "#f5f3ff" : "#181426";
+    const subInk = dark ? "#9d94b8" : "#645d7a";
 
     const chartUrl = chartRef.current.getDataURL({
       type: "png",
