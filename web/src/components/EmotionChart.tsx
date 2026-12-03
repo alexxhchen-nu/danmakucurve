@@ -1,9 +1,48 @@
 import { useEffect, useRef } from "react";
-import * as echarts from "echarts";
+import * as echarts from "echarts/core";
+import { BarChart, LineChart, type BarSeriesOption, type LineSeriesOption } from "echarts/charts";
+import {
+  DataZoomComponent,
+  GridComponent,
+  LegendComponent,
+  MarkAreaComponent,
+  MarkPointComponent,
+  TooltipComponent,
+  type DataZoomComponentOption,
+  type GridComponentOption,
+  type LegendComponentOption,
+  type MarkAreaComponentOption,
+  type MarkPointComponentOption,
+  type TooltipComponentOption,
+} from "echarts/components";
+import { CanvasRenderer } from "echarts/renderers";
 import { Download, RotateCcw } from "lucide-react";
 import type { AnalyzeResponse, Lang } from "../types";
 import { getCopy, localizeLabel } from "../i18n";
 import { downloadDataUrl, sanitizeStem } from "../utils/export";
+
+echarts.use([
+  LineChart,
+  BarChart,
+  GridComponent,
+  TooltipComponent,
+  LegendComponent,
+  DataZoomComponent,
+  MarkPointComponent,
+  MarkAreaComponent,
+  CanvasRenderer,
+]);
+
+type ChartOption = echarts.ComposeOption<
+  | LineSeriesOption
+  | BarSeriesOption
+  | GridComponentOption
+  | TooltipComponentOption
+  | LegendComponentOption
+  | DataZoomComponentOption
+  | MarkPointComponentOption
+  | MarkAreaComponentOption
+>;
 
 interface EmotionChartProps {
   result: AnalyzeResponse;
@@ -37,7 +76,7 @@ export function EmotionChart({
   onToggleShowNeutral,
 }: EmotionChartProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const chartRef = useRef<echarts.ECharts | null>(null);
+  const chartRef = useRef<echarts.EChartsType | null>(null);
   const t = getCopy(lang);
 
   useEffect(() => {
@@ -81,7 +120,7 @@ export function EmotionChart({
     const tooltipBg = dark ? "rgba(25, 21, 38, 0.97)" : "rgba(255, 255, 255, 0.98)";
     const tooltipBorder = dark ? "#453b66" : "#e4e0f0";
 
-    const series: echarts.SeriesOption[] = [
+    const series: Array<BarSeriesOption | LineSeriesOption> = [
       {
         name: t.totalBarName,
         type: "bar",
@@ -184,7 +223,7 @@ export function EmotionChart({
       });
     });
 
-    const option: echarts.EChartsOption = {
+    const option: ChartOption = {
       backgroundColor: "transparent",
       animationDuration: 460,
       animationEasing: "cubicOut",
@@ -479,3 +518,5 @@ export function EmotionChart({
     </section>
   );
 }
+
+export default EmotionChart;

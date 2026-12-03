@@ -4,6 +4,17 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-03T02:53:00-06:00` — ECharts Tree-Shaken Async Lazy Chunking (`-76%` Cold Bundle) & Interactive Emotion Template Detail Card
+
+- **Parent Commit**: `617126e` (CI green on `main` in 47s; Cloudflare Pages HTTP 200)
+- **Files / Scope**: `web/src/components/EmotionChart.tsx`, `web/src/App.tsx`, `web/vite.config.ts`, `HANDOFF.md`, `docs/WORKLOG.md`.
+- **Key Changes & Decisions**:
+  - Completed both remaining UI backlog items from `HANDOFF.md`: migrated `EmotionChart.tsx` from `import * as echarts from "echarts"` to modular `echarts/core` (`LineChart`, `BarChart`, `Grid`, `Tooltip`, `Legend`, `DataZoom`, `MarkPoint`, `MarkArea`, `CanvasRenderer`) and wrapped `EmotionChart` in `React.lazy` + `<Suspense>` with a dedicated `echarts` Rollup chunk — shrinking cold initial JS from `458.65 kB` gzip down to `110.69 kB` gzip (`-76%`) and total app payload from `458 kB` to `296 kB` gzip with zero Vite chunk warnings.
+  - Replaced the slow browser `title` attribute on preset taxonomy pills with an instant interactive hover/tap detail card displaying each category's plain description and example danmaku chips.
+- **Verification**: `web/` `npm run build` (`tsc -b && vite build` zero warnings in 5.3s).
+
+---
+
 ## `2026-12-03T02:41:00-06:00` — Intuitive 3-Tab AI Key / Serverless GPU / Service UI, Browser-Direct AI & Modal GPU/Secret Support
 
 - **Files / Scope**: `api.py`, `modal_app.py`, `Dockerfile`, `.github/workflows/deploy-api.yml`, `launch_web.bat`, `launch_web.command`, `pyproject.toml`, `discover.py`, `DanmakuCurve.ipynb`, `docs/specs/0001-dynamic-category-discovery.md`, `docs/web-deploy.md`, `tests/test_api.py`, `tests/test_discover.py`, `web/package.json`, `web/vite.config.ts`, `web/src/apiClient.ts`, `web/src/App.tsx`, `web/src/types.ts`, `web/src/utils/clientCustomScore.ts`, `web/src/utils/browserDirectAi.ts`, `web/src/components/BackendModal.tsx`, `web/src/components/DiscoveryReviewCard.tsx`, `web/src/components/EmotionDonutCard.tsx`, `web/src/components/PeakCards.tsx`.

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
   AlertCircle,
@@ -59,7 +59,6 @@ import {
   presetToCustomRows,
   scoreCommentsDirectAi,
 } from "./utils/browserDirectAi";
-import { EmotionChart } from "./components/EmotionChart";
 import { PeakCards } from "./components/PeakCards";
 import { CommentInspector } from "./components/CommentInspector";
 import { BackendModal, type ConfigTab } from "./components/BackendModal";
@@ -67,6 +66,8 @@ import { EmotionDonutCard } from "./components/EmotionDonutCard";
 import { DiscoveryReviewCard } from "./components/DiscoveryReviewCard";
 import { useAnimatedNumber } from "./hooks/useAnimatedNumber";
 import { DEFAULT_PRESETS } from "./defaultPresets";
+
+const EmotionChart = lazy(() => import("./components/EmotionChart"));
 
 const DEFAULT_CUSTOM_ROWS: CustomTaxonomyRow[] = [
   { label: "开心", description: "笑声、玩梗、赞美", examples: "哈哈,笑死,太强了", color: "#7c3aed" },
@@ -184,6 +185,7 @@ export default function App() {
   const [proportion, setProportion] = useState<boolean>(false);
   const [showNeutral, setShowNeutral] = useState<boolean>(false);
   const [selectedBin, setSelectedBin] = useState<number | null>(null);
+  const [focusedTaxLabel, setFocusedTaxLabel] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const t = getCopy(lang);
@@ -1342,33 +1344,76 @@ export default function App() {
                                     : meta.descEn
                                   : activeTax.description}
                               </p>
-                              <div className="flex flex-wrap gap-1.5">
+                                <div className="flex flex-wrap gap-1.5">
                                 {activeTax.labels.map((lab) => {
                                   const color = activeTax.colors[lab] || "#94a3b8";
-                                  const desc = activeTax.descriptions[lab] || "";
-                                  const exs =
-                                    activeTax.examples[lab]?.slice(0, 3).join(", ") || "";
-                                  const tip = [
-                                    desc,
-                                    exs ? (lang === "zh" ? `例如：${exs}` : `e.g. ${exs}`) : "",
-                                  ]
-                                    .filter(Boolean)
-                                    .join(" · ");
+                                  const isFocused = focusedTaxLabel === lab;
                                   return (
-                                    <span
+                                    <button
                                       key={lab}
-                                      title={tip || lab}
-                                      className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[var(--text-primary)] cursor-help"
+                                      type="button"
+                                      onMouseEnter={() => setFocusedTaxLabel(lab)}
+                                      onFocus={() => setFocusedTaxLabel(lab)}
+                                      onClick={() =>
+                                        setFocusedTaxLabel((prev) => (prev === lab ? null : lab))
+                                      }
+                                      className={`pressable inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full border cursor-pointer ${
+                                        isFocused
+                                          ? "bg-[var(--accent-soft)] border-[var(--accent-primary)] text-[var(--accent-primary)] font-medium"
+                                          : "bg-[var(--bg-surface)] border-[var(--border-hairline)] text-[var(--text-primary)]"
+                                      }`}
                                     >
                                       <span
                                         className="w-1.5 h-1.5 rounded-full shrink-0"
                                         style={{ backgroundColor: color }}
                                       />
                                       <span>{localizeLabel(lab, lang)}</span>
-                                    </span>
+                                    </button>
                                   );
                                 })}
                               </div>
+                              {(() => {
+                                const targetLab =
+                                  focusedTaxLabel && activeTax.labels.includes(focusedTaxLabel)
+                                    ? focusedTaxLabel
+                                    : activeTax.labels[0];
+                                if (!targetLab) return null;
+                                const desc = activeTax.descriptions[targetLab] || "";
+                                const exs = activeTax.examples[targetLab]?.slice(0, 5) || [];
+                                if (!desc && exs.length === 0) return null;
+                                return (
+                                  <div className="rounded-md bg-[var(--bg-surface)] border border-[var(--border-hairline)] px-2.5 py-1.5 text-[11px] space-y-1">
+                                    <div className="flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
+                                      <span
+                                        className="w-2 h-2 rounded-full shrink-0"
+                                        style={{
+                                          backgroundColor:
+                                            activeTax.colors[targetLab] || "#94a3b8",
+                                        }}
+                                      />
+                                      <span>{localizeLabel(targetLab, lang)}</span>
+                                      {desc && (
+                                        <span className="font-normal text-[var(--text-secondary)]">
+                                          · {desc}
+                                        </span>
+                                      )}
+                                    </div>
+                                    {exs.length > 0 && (
+                                      <div className="flex flex-wrap items-center gap-1 text-[10px] text-[var(--text-muted)]">
+                                        <span>{lang === "zh" ? "代表弹幕：" : "Examples:"}</span>
+                                        {exs.map((ex) => (
+                                          <span
+                                            key={ex}
+                                            className="px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--text-secondary)]"
+                                          >
+                                            {ex}
+                                          </span>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })()}
                             </div>
                           );
                         })()}
@@ -1801,18 +1846,26 @@ export default function App() {
                 </div>
               </section>
 
-              {/* Interactive ECharts Timeline */}
-              <EmotionChart
-                result={result}
-                lang={lang}
-                dark={dark}
-                proportion={proportion}
-                showNeutral={showNeutral}
-                selectedBin={selectedBin}
-                onSelectBin={setSelectedBin}
-                onToggleProportion={setProportion}
-                onToggleShowNeutral={setShowNeutral}
-              />
+              {/* Interactive ECharts Timeline (Async Lazy Chunk) */}
+              <Suspense
+                fallback={
+                  <section className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 h-[440px] flex items-center justify-center">
+                    <Loader2 className="w-6 h-6 animate-spin text-[var(--accent-primary)]" />
+                  </section>
+                }
+              >
+                <EmotionChart
+                  result={result}
+                  lang={lang}
+                  dark={dark}
+                  proportion={proportion}
+                  showNeutral={showNeutral}
+                  selectedBin={selectedBin}
+                  onSelectBin={setSelectedBin}
+                  onToggleProportion={setProportion}
+                  onToggleShowNeutral={setShowNeutral}
+                />
+              </Suspense>
 
               {/* Peak Moment Guided Interpretation Cards */}
               {result.peaks.length > 0 && (
