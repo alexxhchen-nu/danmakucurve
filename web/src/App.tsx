@@ -393,8 +393,10 @@ export default function App() {
       >
         {/* Left Controls Rail */}
         <aside
-          className={`rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] lg:sticky lg:top-[76px] overflow-hidden ${
-            sidebarCollapsed ? "p-4 lg:p-2" : "p-4"
+          className={`rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] lg:sticky lg:top-[76px] lg:max-h-[calc(100vh-96px)] overflow-x-hidden ${
+            sidebarCollapsed
+              ? "p-4 lg:p-2 lg:overflow-y-hidden"
+              : "p-4 lg:overflow-y-auto lg:overscroll-contain"
           }`}
         >
           {/* Desktop Collapsed 56px Icon Rail */}
