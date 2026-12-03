@@ -4,6 +4,23 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-03T08:21:00-06:00` — Release `v1.3.0` Live on PyPI (OIDC), GitHub Releases & Cloudflare Pages
+
+- **Release Commit & Tag**: `4898fe9` / annotated tag `v1.3.0`
+- **Live Links**:
+  - PyPI: https://pypi.org/project/danmakucurve/1.3.0/ (`HTTP 200`, GitHub Actions run `47071440003`)
+  - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.3.0
+  - Online Studio: https://danmakucurve-studio.pages.dev
+- **Files / Scope**: `pyproject.toml`, `CITATION.cff`, `manifest.py`, `web/package.json`, `DanmakuCurve.ipynb`, `docs/releases/v1.3.0.md`, `AGENTS.md`, `HANDOFF.md`, `docs/WORKLOG.md`.
+- **Verification**:
+  - Local offline suite: **151 / 151 passed** (`.venv\Scripts\python.exe -m pytest tests -q` in 22.51s)
+  - OpenSpec strict validation: **12 / 12 passed** (`openspec validate --all --strict`)
+  - Wheel verification: `danmakucurve-1.3.0-py3-none-any.whl` (32 entries including `discover.py`, `api.py`, `taxonomies/*.yaml`, `data/*.xml`)
+  - GitHub Actions CI (`47071237064`): Python 3.10, 3.11, 3.12 green in 38s
+  - PyPI Trusted Publisher OIDC (`47071440003`): published in 1m7s (`https://pypi.org/pypi/danmakucurve/1.3.0/json` -> `HTTP 200`)
+
+---
+
 ## `2026-12-03T02:53:00-06:00` — ECharts Tree-Shaken Async Lazy Chunking (`-76%` Cold Bundle) & Interactive Emotion Template Detail Card
 
 - **Parent Commit**: `617126e` (CI green on `main` in 47s; Cloudflare Pages HTTP 200)
