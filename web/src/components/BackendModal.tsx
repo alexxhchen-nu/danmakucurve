@@ -5,22 +5,41 @@ import {
   CheckCircle2,
   ChevronDown,
   Copy,
-  Cpu,
   ExternalLink,
   Eye,
   EyeOff,
-  KeyRound,
   Laptop,
+  PlugZap,
   RefreshCw,
-  Server,
+  SlidersHorizontal,
   Sparkles,
   X,
 } from "lucide-react";
 import type { BackendType, HealthResponse, Lang } from "../types";
-import { fetchExternalModels, fetchHealth } from "../apiClient";
-import { fetchModelsDirectFromBrowser } from "../utils/browserDirectAi";
+import {
+  fetchExternalModels,
+  fetchHealth,
+  getSessionServiceAuthKey,
+  normalizeModalBearerKey,
+  setSessionServiceAuthKey,
+} from "../apiClient";
+import {
+  fetchModelsDirectFromBrowser,
+  inferFromApiKey,
+  type ApiProtocol,
+  type AuthHeaderStyle,
+} from "../utils/browserDirectAi";
 
-export type ConfigTab = "apikey" | "gpu" | "service";
+export type ConfigTab = "universal" | "apikey" | "gpu" | "service";
+
+export interface UniversalAiSettings {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  protocol: ApiProtocol;
+  authHeader: AuthHeaderStyle;
+  customHeaders: string;
+}
 
 interface BackendModalProps {
   open: boolean;
@@ -34,6 +53,9 @@ interface BackendModalProps {
   extApiBaseUrl: string;
   extApiKey: string;
   extModelName: string;
+  extProtocol: ApiProtocol;
+  extAuthHeader: AuthHeaderStyle;
+  extCustomHeaders: string;
   onClose: () => void;
   onApplyService: (
     newBase: string,
@@ -41,131 +63,188 @@ interface BackendModalProps {
     nextBackend?: BackendType,
     nextServerModel?: string
   ) => void;
-  onApplyOpenAi: (cfg: {
-    baseUrl: string;
-    apiKey: string;
-    model: string;
-    modeLabel: "apikey" | "gpu";
-  }) => void;
+  onApplyUniversalAi: (cfg: UniversalAiSettings) => void;
   onResetToBuiltIn: () => void;
 }
 
-interface ApiProviderPreset {
+interface QuickPreset {
   id: string;
-  name: string;
-  baseUrl: string;
-  defaultModel: string;
-  keyPortalUrl?: string;
+  labelZh: string;
+  labelEn: string;
+  url: string;
+  model: string;
+  protocol?: ApiProtocol;
+  authHeader?: AuthHeaderStyle;
+  isNativeBackend?: boolean;
+  keyOptional?: boolean;
+  portalUrl?: string;
 }
 
-const API_KEY_PROVIDERS: ApiProviderPreset[] = [
+const UNIVERSAL_PRESETS: QuickPreset[] = [
   {
     id: "deepseek",
-    name: "DeepSeek",
-    baseUrl: "https://api.deepseek.com/v1",
-    defaultModel: "deepseek-chat",
-    keyPortalUrl: "https://platform.deepseek.com/api_keys",
+    labelZh: "DeepSeek",
+    labelEn: "DeepSeek",
+    url: "https://api.deepseek.com/v1",
+    model: "deepseek-chat",
+    portalUrl: "https://platform.deepseek.com/api_keys",
   },
   {
     id: "gemini",
-    name: "Gemini",
-    baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
-    defaultModel: "gemini-2.5-flash",
-    keyPortalUrl: "https://aistudio.google.com/apikey",
+    labelZh: "Gemini",
+    labelEn: "Gemini",
+    url: "https://generativelanguage.googleapis.com/v1beta/openai",
+    model: "gemini-2.5-flash",
+    portalUrl: "https://aistudio.google.com/apikey",
   },
   {
-    id: "siliconflow",
-    name: "硅基流动",
-    baseUrl: "https://api.siliconflow.cn/v1",
-    defaultModel: "Qwen/Qwen2.5-7B-Instruct",
-    keyPortalUrl: "https://cloud.siliconflow.cn/account/ak",
-  },
-  {
-    id: "openrouter",
-    name: "OpenRouter",
-    baseUrl: "https://openrouter.ai/api/v1",
-    defaultModel: "qwen/qwen-2.5-7b-instruct",
-    keyPortalUrl: "https://openrouter.ai/keys",
+    id: "claude",
+    labelZh: "Claude",
+    labelEn: "Claude",
+    url: "https://api.anthropic.com/v1",
+    model: "claude-3-5-haiku-latest",
+    protocol: "anthropic",
+    authHeader: "x-api-key",
+    portalUrl: "https://console.anthropic.com/settings/keys",
   },
   {
     id: "openai",
-    name: "OpenAI",
-    baseUrl: "https://api.openai.com/v1",
-    defaultModel: "gpt-4o-mini",
-    keyPortalUrl: "https://platform.openai.com/api-keys",
+    labelZh: "OpenAI",
+    labelEn: "OpenAI",
+    url: "https://api.openai.com/v1",
+    model: "gpt-4o-mini",
+    portalUrl: "https://platform.openai.com/api-keys",
   },
   {
-    id: "custom",
-    name: "自定义接口",
-    baseUrl: "",
-    defaultModel: "",
-  },
-];
-
-interface GpuProviderPreset {
-  id: string;
-  name: string;
-  placeholderUrl: string;
-  defaultUrl: string;
-  defaultModel: string;
-  isNativeServer?: boolean;
-  portalUrl?: string;
-  hintZh: string;
-  hintEn: string;
-}
-
-const GPU_PROVIDERS: GpuProviderPreset[] = [
-  {
-    id: "modal",
-    name: "Modal 云端显卡",
-    placeholderUrl: "https://你的工作区--danmakucurve-api-danmakuapiservice-serve.modal.run",
-    defaultUrl: "",
-    defaultModel: "Qwen/Qwen2.5-1.5B-Instruct",
-    isNativeServer: true,
-    portalUrl: "https://modal.com/apps",
-    hintZh: "粘贴你的 modal.run 地址，按秒挂载显卡，闲置自动归零不扣费",
-    hintEn: "Paste your modal.run URL. Attaches GPU per request and scales to $0 when idle.",
+    id: "openrouter",
+    labelZh: "OpenRouter",
+    labelEn: "OpenRouter",
+    url: "https://openrouter.ai/api/v1",
+    model: "qwen/qwen-2.5-7b-instruct",
+    portalUrl: "https://openrouter.ai/keys",
   },
   {
-    id: "runpod",
-    name: "RunPod Serverless",
-    placeholderUrl: "https://api.runpod.ai/v2/你的端点ID/openai/v1",
-    defaultUrl: "",
-    defaultModel: "Qwen/Qwen2.5-7B-Instruct",
-    portalUrl: "https://www.runpod.io/console/serverless",
-    hintZh: "粘贴 RunPod vLLM 无服务器端点的 /openai/v1 地址与访问密钥",
-    hintEn: "Paste your RunPod vLLM Serverless /openai/v1 URL and API key.",
+    id: "siliconflow",
+    labelZh: "硅基流动",
+    labelEn: "SiliconFlow",
+    url: "https://api.siliconflow.cn/v1",
+    model: "Qwen/Qwen2.5-7B-Instruct",
+    portalUrl: "https://cloud.siliconflow.cn/account/ak",
   },
   {
-    id: "together",
-    name: "Together GPU",
-    placeholderUrl: "https://api.together.xyz/v1",
-    defaultUrl: "https://api.together.xyz/v1",
-    defaultModel: "Qwen/Qwen2.5-7B-Instruct-Turbo",
-    portalUrl: "https://api.together.ai/settings/api-keys",
-    hintZh: "免自建运维，填入 Together 密钥即可按量调用高速开源显卡模型",
-    hintEn: "Paste your Together API key to run open-weight GPU models on demand.",
+    id: "dashscope",
+    labelZh: "阿里百炼",
+    labelEn: "DashScope",
+    url: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    model: "qwen-plus",
+    portalUrl: "https://bailian.console.aliyun.com/?apiKey=1",
+  },
+  {
+    id: "volcengine",
+    labelZh: "火山豆包",
+    labelEn: "Volcengine",
+    url: "https://ark.cn-beijing.volces.com/api/v3",
+    model: "doubao-1-5-lite-32k-250115",
+    portalUrl: "https://console.volcengine.com/ark",
+  },
+  {
+    id: "zhipu",
+    labelZh: "智谱 GLM",
+    labelEn: "Zhipu GLM",
+    url: "https://open.bigmodel.cn/api/paas/v4",
+    model: "glm-4-flash",
+    portalUrl: "https://open.bigmodel.cn/usercenter/apikeys",
+  },
+  {
+    id: "kimi",
+    labelZh: "Kimi",
+    labelEn: "Moonshot",
+    url: "https://api.moonshot.cn/v1",
+    model: "moonshot-v1-8k",
+    portalUrl: "https://platform.moonshot.cn/console/api-keys",
+  },
+  {
+    id: "hf",
+    labelZh: "Hugging Face",
+    labelEn: "Hugging Face",
+    url: "https://router.huggingface.co/v1",
+    model: "Qwen/Qwen2.5-7B-Instruct",
+    portalUrl: "https://huggingface.co/settings/tokens",
   },
   {
     id: "groq",
-    name: "Groq 极速卡",
-    placeholderUrl: "https://api.groq.com/openai/v1",
-    defaultUrl: "https://api.groq.com/openai/v1",
-    defaultModel: "llama-3.3-70b-versatile",
+    labelZh: "Groq",
+    labelEn: "Groq",
+    url: "https://api.groq.com/openai/v1",
+    model: "llama-3.3-70b-versatile",
     portalUrl: "https://console.groq.com/keys",
-    hintZh: "超低延迟推理卡，填入 Groq 密钥即可秒级完成数百条弹幕归类",
-    hintEn: "Ultra-low latency inference; paste your Groq API key.",
+  },
+  {
+    id: "together",
+    labelZh: "Together",
+    labelEn: "Together",
+    url: "https://api.together.xyz/v1",
+    model: "Qwen/Qwen2.5-7B-Instruct-Turbo",
+    portalUrl: "https://api.together.ai/settings/api-keys",
+  },
+  {
+    id: "modal",
+    labelZh: "Modal",
+    labelEn: "Modal",
+    url: "",
+    model: "Qwen/Qwen2.5-7B-Instruct",
+    keyOptional: true,
+    portalUrl: "https://modal.com/settings/proxy-auth-tokens",
+  },
+  {
+    id: "runpod",
+    labelZh: "RunPod",
+    labelEn: "RunPod",
+    url: "",
+    model: "Qwen/Qwen2.5-7B-Instruct",
+    portalUrl: "https://www.runpod.io/console/serverless",
+  },
+  {
+    id: "ollama",
+    labelZh: "本机 Ollama",
+    labelEn: "Local Ollama",
+    url: "http://127.0.0.1:11434/v1",
+    model: "qwen2.5:7b",
+    keyOptional: true,
+  },
+  {
+    id: "lmstudio",
+    labelZh: "LM Studio",
+    labelEn: "LM Studio",
+    url: "http://127.0.0.1:1234/v1",
+    model: "local-model",
+    keyOptional: true,
+  },
+  {
+    id: "local_backend",
+    labelZh: "本机后端 (8765)",
+    labelEn: "Local Server",
+    url: "http://127.0.0.1:8765",
+    model: "",
+    isNativeBackend: true,
+    keyOptional: true,
+  },
+  {
+    id: "custom",
+    labelZh: "任意自定义",
+    labelEn: "Any Custom",
+    url: "",
+    model: "",
+    keyOptional: true,
   },
 ];
 
 const COLAB_NOTEBOOK_URL =
   "https://colab.research.google.com/github/alexxhchen-nu/danmakucurve/blob/main/DanmakuCurve.ipynb";
-const MODAL_CPU_CMD = "pip install modal && modal setup && modal deploy modal_app.py";
-const MODAL_GPU_CMD = "MODAL_GPU=T4 modal deploy modal_app.py";
+const MODAL_DEPLOY_CMD = "MODAL_GPU=T4 modal deploy modal_app.py";
 
 export function BackendModal({
   open,
-  initialTab = "apikey",
   lang,
   currentBase,
   currentHealth,
@@ -175,68 +254,54 @@ export function BackendModal({
   extApiBaseUrl,
   extApiKey,
   extModelName,
+  extProtocol,
+  extAuthHeader,
+  extCustomHeaders,
   onClose,
   onApplyService,
-  onApplyOpenAi,
+  onApplyUniversalAi,
   onResetToBuiltIn,
 }: BackendModalProps) {
   const isZh = lang === "zh";
-  const [activeTab, setActiveTab] = useState<ConfigTab>(initialTab);
 
-  // Tab 1: API Key state
-  const matchedProvider =
-    API_KEY_PROVIDERS.find((p) => p.baseUrl && p.baseUrl === extApiBaseUrl) ||
-    API_KEY_PROVIDERS[0];
-  const [selectedProviderId, setSelectedProviderId] = useState<string>(matchedProvider.id);
-  const [keyBaseUrl, setKeyBaseUrl] = useState<string>(
-    extApiBaseUrl || API_KEY_PROVIDERS[0].baseUrl
-  );
-  const [keySecret, setKeySecret] = useState<string>(extApiKey);
+  const [presetId, setPresetId] = useState<string>("deepseek");
+  const [endpointUrl, setEndpointUrl] = useState<string>(extApiBaseUrl);
+  const [apiKey, setApiKey] = useState<string>(extApiKey);
   const [showKey, setShowKey] = useState<boolean>(false);
-  const [keyModel, setKeyModel] = useState<string>(
-    extModelName || API_KEY_PROVIDERS[0].defaultModel
-  );
+  const [modelInput, setModelInput] = useState<string>(extModelName);
+  const [protocol, setProtocol] = useState<ApiProtocol>(extProtocol);
+  const [authHeader, setAuthHeader] = useState<AuthHeaderStyle>(extAuthHeader);
+  const [customHeaders, setCustomHeaders] = useState<string>(extCustomHeaders);
   const [fetchedModels, setFetchedModels] = useState<string[]>([]);
-  const [loadingModels, setLoadingModels] = useState<boolean>(false);
+  const [probingModels, setProbingModels] = useState<boolean>(false);
 
-  // Tab 2: Serverless GPU state
-  const [gpuPresetId, setGpuPresetId] = useState<string>("modal");
-  const [gpuUrl, setGpuUrl] = useState<string>(
-    currentBase.includes("modal.run") ? currentBase : ""
-  );
-  const [gpuKey, setGpuKey] = useState<string>(extApiKey);
-  const [gpuModel, setGpuModel] = useState<string>("Qwen/Qwen2.5-7B-Instruct");
-  const [showGpuDeployHelp, setShowGpuDeployHelp] = useState<boolean>(false);
-
-  // Tab 3: Service backend state
+  // Separate optional Bilibili / Native Server connection drawer
+  const [advancedOpen, setAdvancedOpen] = useState<boolean>(false);
+  const [biliServerOpen, setBiliServerOpen] = useState<boolean>(false);
   const [serviceUrl, setServiceUrl] = useState<string>(currentBase);
-  const [serviceBackendChoice, setServiceBackendChoice] = useState<BackendType>(
-    backend === "openai" ? "semantic" : backend
-  );
-  const [serviceServerModel, setServiceServerModel] = useState<string>(modelName);
-  const [showServiceDeployHelp, setShowServiceDeployHelp] = useState<boolean>(false);
+  const [serviceKey, setServiceKey] = useState<string>(() => getSessionServiceAuthKey());
 
-  // Shared feedback
   const [busy, setBusy] = useState<boolean>(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copied, setCopied] = useState<boolean>(false);
 
   const [rendered, setRendered] = useState(open);
   const [phase, setPhase] = useState<"opening" | "open" | "closing">(open ? "open" : "closing");
 
   useEffect(() => {
     if (open) {
-      setActiveTab(initialTab);
+      setEndpointUrl(backend === "openai" ? extApiBaseUrl : currentBase || extApiBaseUrl);
+      setApiKey(extApiKey);
+      setModelInput(extModelName);
+      setProtocol(extProtocol);
+      setAuthHeader(extAuthHeader);
+      setCustomHeaders(extCustomHeaders);
       setServiceUrl(currentBase);
-      setKeySecret(extApiKey);
-      setKeyBaseUrl(extApiBaseUrl || API_KEY_PROVIDERS[0].baseUrl);
-      setKeyModel(extModelName || API_KEY_PROVIDERS[0].defaultModel);
-      const found = API_KEY_PROVIDERS.find((p) => p.baseUrl && p.baseUrl === extApiBaseUrl);
-      setSelectedProviderId(found ? found.id : extApiBaseUrl ? "custom" : "deepseek");
-      if (currentBase.includes("modal.run") || currentBase.includes("trycloudflare.com")) {
-        setGpuUrl(currentBase);
-      }
+      const matched = UNIVERSAL_PRESETS.find(
+        (p) => p.url && p.url === (backend === "openai" ? extApiBaseUrl : currentBase)
+      );
+      setPresetId(matched ? matched.id : "custom");
       setStatusMsg(null);
       setErrorMsg(null);
       setRendered(true);
@@ -250,120 +315,127 @@ export function BackendModal({
       const timer = window.setTimeout(() => setRendered(false), 170);
       return () => window.clearTimeout(timer);
     }
-  }, [open, initialTab, currentBase, extApiBaseUrl, extApiKey, extModelName, rendered]);
+  }, [
+    open,
+    backend,
+    currentBase,
+    extApiBaseUrl,
+    extApiKey,
+    extModelName,
+    extProtocol,
+    extAuthHeader,
+    extCustomHeaders,
+    rendered,
+  ]);
 
   if (!rendered) return null;
 
-  const copyCmd = async (id: string, text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedId(id);
-      window.setTimeout(() => setCopiedId(null), 2000);
-    } catch {
-      // ignore clipboard error
-    }
-  };
+  const activePreset = UNIVERSAL_PRESETS.find((p) => p.id === presetId) || UNIVERSAL_PRESETS[0];
+  const inferredKeyInfo = inferFromApiKey(apiKey);
 
-  const activeApiProvider =
-    API_KEY_PROVIDERS.find((p) => p.id === selectedProviderId) || API_KEY_PROVIDERS[0];
-  const activeGpuPreset =
-    GPU_PROVIDERS.find((p) => p.id === gpuPresetId) || GPU_PROVIDERS[0];
-
-  const handleFetchModelsForKeyTab = async () => {
-    const cleanUrl = keyBaseUrl.trim();
-    if (!cleanUrl) {
-      setErrorMsg(isZh ? "请先填写接口地址" : "Enter an API URL first");
-      return;
-    }
-    if (!keySecret.trim() && !currentHealth?.server_api_key) {
-      setErrorMsg(isZh ? "请先粘贴密钥再拉取模型列表" : "Paste your API key first");
-      return;
-    }
-    setLoadingModels(true);
-    setErrorMsg(null);
-    try {
-      const list = currentHealth
-        ? await fetchExternalModels(currentBase, cleanUrl, keySecret)
-        : await fetchModelsDirectFromBrowser(cleanUrl, keySecret);
-      setFetchedModels(list);
-      if (list.length > 0 && !list.includes(keyModel)) {
-        setKeyModel(list[0]);
-      }
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
-    } finally {
-      setLoadingModels(false);
-    }
-  };
-
-  const handleSaveApiKey = async () => {
-    const cleanUrl = keyBaseUrl.trim().replace(/\/+$/, "");
-    const cleanKey = keySecret.trim();
-    const cleanModel = keyModel.trim();
-    if (!cleanUrl) {
-      setErrorMsg(isZh ? "请选择服务商或填写接口地址" : "Select a provider or enter URL");
-      return;
-    }
-    if (!cleanKey && !currentHealth?.server_api_key) {
-      setErrorMsg(isZh ? "请粘贴你的 API 密钥" : "Please paste your API key");
-      return;
-    }
-    if (!cleanModel) {
-      setErrorMsg(isZh ? "请填写模型名称" : "Please enter a model name");
-      return;
-    }
-    setBusy(true);
+  const handleSelectPreset = (p: QuickPreset) => {
+    setPresetId(p.id);
+    setEndpointUrl(p.url);
+    if (p.model) setModelInput(p.model);
+    setProtocol(p.protocol || "auto");
+    setAuthHeader(p.authHeader || "auto");
+    setFetchedModels([]);
     setErrorMsg(null);
     setStatusMsg(null);
+  };
+
+  const handleProbeModels = async () => {
+    const cleanUrl = endpointUrl.trim().replace(/\/+$/, "");
+    const cleanKey = normalizeModalBearerKey(apiKey);
+    if (!cleanUrl && !inferredKeyInfo) {
+      setErrorMsg(isZh ? "请先填写服务网址，或粘贴可识别的模型密钥" : "Enter a URL or recognizable API key first");
+      return;
+    }
+    setProbingModels(true);
+    setErrorMsg(null);
     try {
-      // Lightweight non-blocking verification via /models if supported
-      try {
-        if (currentHealth) {
-          await fetchExternalModels(currentBase, cleanUrl, cleanKey);
-        } else {
-          await fetchModelsDirectFromBrowser(cleanUrl, cleanKey);
+      // First check if URL is a DanmakuCurve backend
+      if (cleanUrl && !cleanUrl.endsWith("/v1") && !cleanUrl.includes(".modal.direct")) {
+        try {
+          setSessionServiceAuthKey(apiKey);
+          const { data } = await fetchHealth(cleanUrl);
+          setStatusMsg(
+            isZh
+              ? `已识别为 DanmakuCurve 后端（支持 ${data.backends.join(", ")}），无需填模型名可直接连接`
+              : `Detected DanmakuCurve server (${data.backends.join(", ")})`
+          );
+          return;
+        } catch {
+          // Proceed as model API
         }
-      } catch (probeErr) {
-        const msg = probeErr instanceof Error ? probeErr.message : String(probeErr);
-        if (msg.includes("401") || msg.includes("403")) {
-          throw new Error(isZh ? "密钥验证未通过（401/403），请检查是否复制完整" : "Invalid API key (401/403)");
-        }
-        // Some providers omit GET /models; allow saving if not an auth failure
+      }
+      const list = currentHealth
+        ? await fetchExternalModels(
+            currentBase,
+            cleanUrl,
+            cleanKey,
+            protocol,
+            authHeader,
+            customHeaders
+          )
+        : await fetchModelsDirectFromBrowser(cleanUrl, cleanKey, {
+            protocol,
+            authHeader,
+            customHeaders,
+          });
+      setFetchedModels(list);
+      if (list.length > 0 && (!modelInput.trim() || !list.includes(modelInput))) {
+        setModelInput(list[0]);
       }
       setStatusMsg(
-        isZh
-          ? `已启用 ${activeApiProvider.name} · ${cleanModel}`
-          : `Enabled ${activeApiProvider.name} · ${cleanModel}`
+        isZh ? `探测成功，共发现 ${list.length} 个可用模型` : `Found ${list.length} models`
       );
-      window.setTimeout(() => {
-        onApplyOpenAi({
-          baseUrl: cleanUrl,
-          apiKey: cleanKey,
-          model: cleanModel,
-          modeLabel: "apikey",
-        });
-      }, 280);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
     } finally {
-      setBusy(false);
+      setProbingModels(false);
     }
   };
 
-  const handleConnectServerlessGpu = async () => {
-    const target = gpuUrl.trim().replace(/\/+$/, "");
-    if (!target) {
-      setErrorMsg(isZh ? "请填写云端显卡服务网址" : "Please enter the Serverless GPU URL");
+  const handleAutoConnectAndSave = async () => {
+    const cleanUrl = endpointUrl.trim().replace(/\/+$/, "");
+    const rawKey = apiKey.trim();
+
+    if (/^ak-[A-Za-z0-9_-]+/.test(rawKey)) {
+      setErrorMsg(
+        isZh
+          ? "检测到 ak- 开头的 Modal 部署令牌。网页调用请在 Modal Proxy Auth Tokens 创建 wk- 与 ws- 密钥；ak- 仅用于命令行部署。"
+          : "Detected an ak- CLI deploy token. Create a wk- + ws- Proxy Auth Token for endpoint calls."
+      );
       return;
     }
+
+    if (!cleanUrl && !inferredKeyInfo) {
+      setErrorMsg(
+        isZh
+          ? "请粘贴任意服务网址，或粘贴可自动识别的 API 密钥"
+          : "Paste any endpoint URL or an identifiable API key"
+      );
+      return;
+    }
+
     setBusy(true);
     setErrorMsg(null);
     setStatusMsg(null);
     try {
-      // 1. First probe whether this is a DanmakuCurve Modal / Colab FastAPI GPU server
-      if (!target.endsWith("/v1")) {
+      // Case A: Auto-probe whether this URL is a DanmakuCurve FastAPI server (Modal / Colab / Docker / Local)
+      if (
+        cleanUrl &&
+        !cleanUrl.endsWith("/v1") &&
+        !cleanUrl.endsWith("/chat/completions") &&
+        !cleanUrl.endsWith("/messages") &&
+        !cleanUrl.includes(".modal.direct") &&
+        !cleanUrl.includes(":11434") &&
+        !cleanUrl.includes(":1234")
+      ) {
         try {
-          const { data, latencyMs } = await fetchHealth(target);
+          setSessionServiceAuthKey(rawKey);
+          const { data, latencyMs } = await fetchHealth(cleanUrl);
           const preferred: BackendType = data.backends.includes("vllm")
             ? "vllm"
             : data.backends.includes("hf")
@@ -373,41 +445,78 @@ export function BackendModal({
             : "rule";
           setStatusMsg(
             isZh
-              ? `已连上云端服务（${latencyMs} ms${data.gpu_available ? " · GPU 已就绪" : ""}）`
-              : `Connected (${latencyMs} ms${data.gpu_available ? " · GPU active" : ""})`
+              ? `已连上计算后端（${latencyMs} ms · 支持 ${data.backends.join(", ")}）`
+              : `Connected server (${latencyMs} ms · ${data.backends.join(", ")})`
           );
           window.setTimeout(() => {
-            onApplyService(target, data, preferred, serviceServerModel);
-          }, 300);
+            onApplyService(cleanUrl, data, preferred, modelName);
+          }, 260);
           return;
         } catch {
-          // Not a DanmakuCurve FastAPI root; treat as OpenAI-compatible GPU /v1 endpoint
+          // Not a DanmakuCurve backend; continue as Universal Model / GPU API!
         }
       }
 
-      // 2. Connect as OpenAI-compatible Serverless GPU endpoint (RunPod / Together / Groq / Modal vLLM)
-      const normalizedV1 = target.endsWith("/v1") ? target : `${target}/v1`;
-      if (
-        (gpuPresetId === "together" || gpuPresetId === "groq" || gpuPresetId === "runpod") &&
-        !gpuKey.trim()
-      ) {
+      // Case B: Universal Model / Serverless GPU / Local Ollama / Custom Gateway Endpoint
+      const resolvedUrl = cleanUrl || inferredKeyInfo?.baseUrl || "";
+      const normalizedKey = normalizeModalBearerKey(rawKey);
+      const isLocal =
+        resolvedUrl.includes("127.0.0.1") || resolvedUrl.includes("localhost");
+
+      if (!normalizedKey && !isLocal && !customHeaders.trim() && !currentHealth?.server_api_key) {
         throw new Error(
-          isZh ? "请粘贴该显卡平台的访问密钥（API Key）" : "Please paste your GPU endpoint API key"
+          isZh
+            ? "远程接口请填写访问密钥（或展开高级选项填写自定义请求头；本机 Ollama / LM Studio 可留空）"
+            : "API key or custom header required for remote endpoints (optional for localhost)"
         );
       }
-      setStatusMsg(
-        isZh
-          ? `已启用无服务器显卡 · ${gpuModel.trim() || activeGpuPreset.defaultModel}`
-          : `Enabled Serverless GPU · ${gpuModel.trim() || activeGpuPreset.defaultModel}`
-      );
+
+      let finalModel = modelInput.trim() || inferredKeyInfo?.defaultModel || "";
+      // Try lightweight model list check to validate auth & auto-pick first model if blank
+      try {
+        const models = currentHealth
+          ? await fetchExternalModels(
+              currentBase,
+              resolvedUrl,
+              normalizedKey,
+              protocol,
+              authHeader,
+              customHeaders
+            )
+          : await fetchModelsDirectFromBrowser(resolvedUrl, normalizedKey, {
+              protocol,
+              authHeader,
+              customHeaders,
+            });
+        if (!finalModel && models.length > 0) {
+          finalModel = models[0];
+          setModelInput(finalModel);
+        }
+      } catch (probeErr) {
+        const msg = probeErr instanceof Error ? probeErr.message : String(probeErr);
+        if (msg.includes("401") || msg.includes("403")) {
+          throw new Error(
+            isZh ? "鉴权失败（401/403），请检查密钥或高级请求头设置" : "Authentication failed (401/403)"
+          );
+        }
+        // Many gateways disable GET /models while allowing POST /chat/completions; allow proceeding!
+      }
+
+      if (!finalModel) {
+        finalModel = protocol === "anthropic" ? "claude-3-5-haiku-latest" : "gpt-4o-mini";
+      }
+
+      setStatusMsg(isZh ? `已启用 · ${finalModel}` : `Enabled · ${finalModel}`);
       window.setTimeout(() => {
-        onApplyOpenAi({
-          baseUrl: normalizedV1,
-          apiKey: gpuKey.trim(),
-          model: gpuModel.trim() || activeGpuPreset.defaultModel,
-          modeLabel: "gpu",
+        onApplyUniversalAi({
+          baseUrl: resolvedUrl,
+          apiKey: normalizedKey,
+          model: finalModel,
+          protocol,
+          authHeader,
+          customHeaders,
         });
-      }, 280);
+      }, 250);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
     } finally {
@@ -415,31 +524,32 @@ export function BackendModal({
     }
   };
 
-  const handleConnectService = async (overrideUrl?: string) => {
+  const handleConnectBiliServerOnly = async (overrideUrl?: string) => {
     const target = (overrideUrl ?? serviceUrl).trim().replace(/\/+$/, "");
     if (overrideUrl !== undefined) setServiceUrl(target);
     if (!target) {
-      onApplyService("", null, "rule");
+      setSessionServiceAuthKey("");
+      onApplyService("", null, backend === "openai" ? "openai" : "rule");
       return;
     }
     setBusy(true);
     setErrorMsg(null);
-    setStatusMsg(null);
     try {
+      setSessionServiceAuthKey(serviceKey);
       const { data, latencyMs } = await fetchHealth(target);
-      const nextBackend: BackendType = data.backends.includes(serviceBackendChoice)
-        ? serviceBackendChoice
-        : data.backends.includes("semantic")
-        ? "semantic"
-        : "rule";
       setStatusMsg(
-        isZh
-          ? `已连接 · ${latencyMs} ms · 支持 ${data.backends.join(", ")}`
-          : `Connected · ${latencyMs} ms · ${data.backends.join(", ")}`
+        isZh ? `B 站抓取后端已连接（${latencyMs} ms）` : `Backend connected (${latencyMs} ms)`
       );
-      window.setTimeout(() => {
-        onApplyService(target, data, nextBackend, serviceServerModel);
-      }, 300);
+      onApplyService(
+        target,
+        data,
+        backend === "openai"
+          ? "openai"
+          : data.backends.includes("semantic")
+          ? "semantic"
+          : "rule",
+        modelName
+      );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
     } finally {
@@ -459,71 +569,29 @@ export function BackendModal({
     >
       <div
         data-state={phase}
-        className="modal-panel w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 shadow-xl space-y-4"
+        className="modal-panel w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 shadow-xl space-y-4"
       >
         {/* Header */}
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="font-display text-base font-semibold text-[var(--text-primary)]">
-            {isZh ? "配置 AI 密钥与云端算力" : "Configure AI Key & Cloud Compute"}
-          </h3>
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <div className="flex items-center gap-2">
+              <PlugZap className="w-4 h-4 text-[var(--accent-primary)]" />
+              <h3 className="font-display text-base font-semibold text-[var(--text-primary)]">
+                {isZh ? "通用模型与算力接入" : "Universal AI, GPU & Server Setup"}
+              </h3>
+            </div>
+            <p className="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">
+              {isZh
+                ? "支持任意云端大模型、无服务器显卡、本机 Ollama / LM Studio、自建转发网关或计算后端。点下方快捷填充或直接粘贴你的地址与密钥即可。"
+                : "Bring any cloud API, Serverless GPU, local Ollama / LM Studio, custom gateway, or DanmakuCurve server."}
+            </p>
+          </div>
           <button
             type="button"
             onClick={onClose}
             className="pressable p-1 rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] cursor-pointer"
           >
             <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* 3 Visual Segmented Tabs */}
-        <div className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--bg-subtle)] p-1 text-xs">
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab("apikey");
-              setErrorMsg(null);
-              setStatusMsg(null);
-            }}
-            className={`pressable flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg cursor-pointer ${
-              activeTab === "apikey"
-                ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold shadow-xs"
-                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            }`}
-          >
-            <KeyRound className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-            <span>{isZh ? "AI 密钥" : "API Key"}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab("gpu");
-              setErrorMsg(null);
-              setStatusMsg(null);
-            }}
-            className={`pressable flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg cursor-pointer ${
-              activeTab === "gpu"
-                ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold shadow-xs"
-                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            }`}
-          >
-            <Cpu className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-            <span>{isZh ? "无服务器显卡" : "Serverless GPU"}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab("service");
-              setErrorMsg(null);
-              setStatusMsg(null);
-            }}
-            className={`pressable flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg cursor-pointer ${
-              activeTab === "service"
-                ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold shadow-xs"
-                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            }`}
-          >
-            <Server className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-            <span>{isZh ? "B 站与后端" : "Service URL"}</span>
           </button>
         </div>
 
@@ -541,140 +609,151 @@ export function BackendModal({
           </div>
         )}
 
-        {/* ================= TAB 1: API KEY ================= */}
-        {activeTab === "apikey" && (
-          <div className="space-y-3.5">
-            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-              {isZh
-                ? "选一家平台并粘贴密钥即可直接做动态话题归纳与情绪识别。无需搭建服务器，密钥只留在当前网页内存里，关闭即清空。"
-                : "Pick a provider and paste your API key for instant topic discovery and scoring. Keys stay in browser memory only."}
-            </p>
-
-            {/* 1-Click Provider Pills */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-medium text-[var(--text-primary)]">
-                  {isZh ? "选择模型平台" : "Provider"}
-                </label>
-                {activeApiProvider.keyPortalUrl && (
-                  <a
-                    href={activeApiProvider.keyPortalUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-[11px] text-[var(--accent-primary)] hover:underline"
-                  >
-                    <span>
-                      {isZh ? `去 ${activeApiProvider.name} 获取密钥` : `Get ${activeApiProvider.name} key`}
-                    </span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
-                )}
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {API_KEY_PROVIDERS.map((p) => {
-                  const active = selectedProviderId === p.id;
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedProviderId(p.id);
-                        if (p.baseUrl) setKeyBaseUrl(p.baseUrl);
-                        if (p.defaultModel) setKeyModel(p.defaultModel);
-                        setFetchedModels([]);
-                      }}
-                      className={`pressable text-xs px-3 py-1.5 rounded-lg border cursor-pointer ${
-                        active
-                          ? "border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-primary)] font-semibold"
-                          : "border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                      }`}
-                    >
-                      {p.id === "custom" && !isZh ? "Custom" : p.name}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Only show raw URL when "Custom" is selected */}
-            {selectedProviderId === "custom" && (
-              <div className="space-y-1">
-                <label className="block text-xs font-medium text-[var(--text-primary)]">
-                  {isZh ? "接口地址（兼容 OpenAI /v1）" : "API Base URL (/v1)"}
-                </label>
-                <input
-                  type="text"
-                  value={keyBaseUrl}
-                  onChange={(e) => setKeyBaseUrl(e.target.value)}
-                  placeholder="https://api.example.com/v1"
-                  className="w-full px-3 py-2 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
-                />
-              </div>
+        {/* Quick-Fill Chips (Pure convenience, never restrictive) */}
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-medium text-[var(--text-muted)]">
+              {isZh ? "一键填入常见平台（也可直接跳过手填任意地址）" : "Quick-fill presets (or paste any URL below)"}
+            </span>
+            {activePreset.portalUrl && (
+              <a
+                href={activePreset.portalUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-[11px] text-[var(--accent-primary)] hover:underline"
+              >
+                <span>
+                  {isZh ? `打开 ${activePreset.labelZh} 获取密钥` : `Get ${activePreset.labelEn} key`}
+                </span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
             )}
-
-            {/* Key Input with Eye Toggle */}
-            <div className="space-y-1">
-              <label className="block text-xs font-medium text-[var(--text-primary)]">
-                {isZh ? "API 密钥" : "API Key"}
-              </label>
-              <div className="relative flex items-center">
-                <input
-                  type={showKey ? "text" : "password"}
-                  autoComplete="off"
-                  value={keySecret}
-                  onChange={(e) => setKeySecret(e.target.value)}
-                  placeholder={
-                    currentHealth?.server_api_key
-                      ? isZh
-                        ? "云端已预置默认密钥，留空即可直接启用"
-                        : "Server default key active (leave blank or override)"
-                      : isZh
-                      ? "粘贴 sk-... 或平台密钥"
-                      : "Paste sk-... key"
-                  }
-                  className="w-full pl-3 pr-9 py-2 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
-                />
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {UNIVERSAL_PRESETS.map((p) => {
+              const active = presetId === p.id;
+              return (
                 <button
+                  key={p.id}
                   type="button"
-                  onClick={() => setShowKey((s) => !s)}
-                  className="absolute right-2.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
-                  aria-label="Toggle visibility"
+                  onClick={() => handleSelectPreset(p)}
+                  className={`pressable text-[11px] px-2.5 py-1 rounded-lg border cursor-pointer ${
+                    active
+                      ? "border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-primary)] font-semibold"
+                      : "border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
                 >
-                  {showKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  {isZh ? p.labelZh : p.labelEn}
                 </button>
-              </div>
-            </div>
+              );
+            })}
+          </div>
+        </div>
 
-            {/* Model Picker */}
+        {/* 3 Universal Inputs */}
+        <div className="space-y-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/40 p-3.5">
+          {/* 1. Universal Endpoint URL */}
+          <div className="space-y-1">
+            <label className="block text-xs font-medium text-[var(--text-primary)]">
+              {isZh ? "1. 接口或服务网址（支持任意地址）" : "1. Endpoint or Server URL (any URL)"}
+            </label>
+            <input
+              type="text"
+              value={endpointUrl}
+              onChange={(e) => {
+                setEndpointUrl(e.target.value);
+                setPresetId("custom");
+              }}
+              placeholder={
+                presetId === "modal"
+                  ? "https://xxx.modal.run  或  https://xxx.modal.direct/v1"
+                  : presetId === "runpod"
+                  ? "https://api.runpod.ai/v2/你的端点ID/openai/v1"
+                  : "https://api.example.com/v1  或  http://127.0.0.1:11434"
+              }
+              className="w-full px-3 py-2 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
+            />
+            {!endpointUrl.trim() && inferredKeyInfo && (
+              <p className="text-[11px] text-emerald-600 dark:text-emerald-400">
+                {isZh
+                  ? `已根据密钥前缀自动匹配 ${inferredKeyInfo.providerLabel}（${inferredKeyInfo.baseUrl}）`
+                  : `Auto-detected ${inferredKeyInfo.providerLabel} from key prefix`}
+              </p>
+            )}
+          </div>
+
+          {/* 2. Universal Key / Token */}
+          <div className="space-y-1">
+            <label className="block text-xs font-medium text-[var(--text-primary)]">
+              {isZh
+                ? "2. 访问密钥 / Token（本机 Ollama、LM Studio 或免密后端可留空）"
+                : "2. API Key / Token (leave blank for Ollama, LM Studio, or public servers)"}
+            </label>
+            <div className="relative flex items-center">
+              <input
+                type={showKey ? "text" : "password"}
+                autoComplete="off"
+                value={apiKey}
+                onChange={(e) => setApiKey(e.target.value)}
+                placeholder={
+                  currentHealth?.server_api_key
+                    ? isZh
+                      ? "服务端已配置默认密钥，可留空或填入你自己的密钥覆盖"
+                      : "Server default key ready (leave blank or override)"
+                    : activePreset.keyOptional
+                    ? isZh
+                      ? "免密服务可留空；Modal 支持粘贴 wk-... 与 ws-..."
+                      : "Optional; for Modal paste wk-... and ws-..."
+                    : isZh
+                    ? "粘贴任意平台密钥（仅保存在当前页面内存，关闭即清空）"
+                    : "Paste key (kept in browser memory only)"
+                }
+                className="w-full pl-3 pr-9 py-2 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
+              />
+              <button
+                type="button"
+                onClick={() => setShowKey((s) => !s)}
+                className="absolute right-2.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                aria-label="Toggle key visibility"
+              >
+                {showKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+              </button>
+            </div>
+          </div>
+
+          {/* 3. Model Name + Live Probe */}
+          {!activePreset.isNativeBackend && (
             <div className="space-y-1">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-medium text-[var(--text-primary)]">
-                  {isZh ? "使用模型" : "Model"}
+                  {isZh
+                    ? "3. 模型名称（连自建后端可留空，或点右侧自动探测）"
+                    : "3. Model Name (or click Auto-Detect)"}
                 </label>
                 <button
                   type="button"
-                  disabled={loadingModels}
-                  onClick={() => void handleFetchModelsForKeyTab()}
+                  disabled={probingModels}
+                  onClick={() => void handleProbeModels()}
                   className="inline-flex items-center gap-1 text-[11px] text-[var(--accent-primary)] hover:underline cursor-pointer disabled:opacity-50"
                 >
-                  <RefreshCw className={`w-3 h-3 ${loadingModels ? "animate-spin" : ""}`} />
+                  <RefreshCw className={`w-3 h-3 ${probingModels ? "animate-spin" : ""}`} />
                   <span>
                     {isZh
                       ? fetchedModels.length > 0
-                        ? `已拉取 ${fetchedModels.length} 个模型`
-                        : "拉取可用模型列表"
-                      : "Fetch available models"}
+                        ? `已探测 ${fetchedModels.length} 个模型`
+                        : "自动探测模型"
+                      : "Probe models"}
                   </span>
                 </button>
               </div>
               {fetchedModels.length > 0 ? (
                 <select
-                  value={keyModel}
-                  onChange={(e) => setKeyModel(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)]"
+                  value={modelInput}
+                  onChange={(e) => setModelInput(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)]"
                 >
-                  {!fetchedModels.includes(keyModel) && keyModel && (
-                    <option value={keyModel}>{keyModel}</option>
+                  {!fetchedModels.includes(modelInput) && modelInput && (
+                    <option value={modelInput}>{modelInput}</option>
                   )}
                   {fetchedModels.map((m) => (
                     <option key={m} value={m}>
@@ -685,402 +764,228 @@ export function BackendModal({
               ) : (
                 <input
                   type="text"
-                  value={keyModel}
-                  onChange={(e) => setKeyModel(e.target.value)}
-                  placeholder="deepseek-chat"
-                  className="w-full px-3 py-2 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)]"
+                  value={modelInput}
+                  onChange={(e) => setModelInput(e.target.value)}
+                  placeholder={isZh ? "如 deepseek-chat / qwen2.5:7b / claude-3-5-haiku-latest" : "e.g. gpt-4o-mini / qwen2.5:7b"}
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)]"
                 />
               )}
             </div>
+          )}
 
-            {/* Save CTA */}
-            <div className="flex items-center gap-2 pt-1">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void handleSaveApiKey()}
-                className="pressable flex-1 py-2.5 px-4 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
-              >
-                {busy
-                  ? "..."
-                  : isZh
-                  ? "验证并启用 AI 密钥"
-                  : "Verify & Enable API Key"}
-              </button>
-              {backend === "openai" && (
-                <button
-                  type="button"
-                  onClick={onResetToBuiltIn}
-                  className="pressable py-2.5 px-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
-                >
-                  {isZh ? "停用密钥" : "Disable"}
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* ================= TAB 2: SERVERLESS GPU ================= */}
-        {activeTab === "gpu" && (
-          <div className="space-y-3.5">
-            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-              {isZh
-                ? "连接按秒计费的无服务器显卡，处理数千条弹幕更快且闲置零费用。选好平台后粘贴地址或密钥即可。"
-                : "Connect on-demand Serverless GPU endpoints that bill per second and cost $0 when idle."}
-            </p>
-
-            {/* GPU Platform Chips */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-medium text-[var(--text-primary)]">
-                  {isZh ? "选择无服务器显卡平台" : "Serverless GPU Platform"}
-                </label>
-                {activeGpuPreset.portalUrl && (
-                  <a
-                    href={activeGpuPreset.portalUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-[11px] text-[var(--accent-primary)] hover:underline"
-                  >
-                    <span>{isZh ? "打开控制台" : "Open Console"}</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
-                )}
-              </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                {GPU_PROVIDERS.map((g) => {
-                  const active = gpuPresetId === g.id;
-                  return (
-                    <button
-                      key={g.id}
-                      type="button"
-                      onClick={() => {
-                        setGpuPresetId(g.id);
-                        if (g.defaultUrl) setGpuUrl(g.defaultUrl);
-                        else if (
-                          gpuUrl === "https://api.together.xyz/v1" ||
-                          gpuUrl === "https://api.groq.com/openai/v1"
-                        ) {
-                          setGpuUrl("");
-                        }
-                        setGpuModel(g.defaultModel);
-                      }}
-                      className={`pressable text-left px-3 py-2 rounded-lg border text-xs cursor-pointer ${
-                        active
-                          ? "border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-primary)] font-semibold"
-                          : "border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                      }`}
-                    >
-                      {g.name}
-                    </button>
-                  );
-                })}
-              </div>
-              <p className="text-[11px] text-[var(--text-muted)]">
-                {isZh ? activeGpuPreset.hintZh : activeGpuPreset.hintEn}
-              </p>
-            </div>
-
-            {/* Endpoint URL */}
-            <div className="space-y-1">
-              <label className="block text-xs font-medium text-[var(--text-primary)]">
-                {isZh ? "显卡服务网址" : "GPU Endpoint URL"}
-              </label>
-              <input
-                type="text"
-                value={gpuUrl}
-                onChange={(e) => setGpuUrl(e.target.value)}
-                placeholder={activeGpuPreset.placeholderUrl}
-                className="w-full px-3 py-2 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
-              />
-            </div>
-
-            {/* GPU API Key / Token (only required for commercial GPU endpoints) */}
-            {!activeGpuPreset.isNativeServer && (
-              <>
-                <div className="space-y-1">
-                  <label className="block text-xs font-medium text-[var(--text-primary)]">
-                    {isZh ? "平台访问密钥" : "Endpoint API Key"}
-                  </label>
-                  <input
-                    type="password"
-                    autoComplete="off"
-                    value={gpuKey}
-                    onChange={(e) => setGpuKey(e.target.value)}
-                    placeholder={isZh ? "粘贴平台 API Key" : "Paste GPU API key"}
-                    className="w-full px-3 py-2 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)]"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="block text-xs font-medium text-[var(--text-primary)]">
-                    {isZh ? "显卡模型名称" : "GPU Model Name"}
-                  </label>
-                  <input
-                    type="text"
-                    value={gpuModel}
-                    onChange={(e) => setGpuModel(e.target.value)}
-                    className="w-full px-3 py-2 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)]"
-                  />
-                </div>
-              </>
-            )}
-
+          {/* Collapsible Protocol & Custom Headers (so 100% of custom gateways work!) */}
+          <div className="pt-1">
             <button
               type="button"
-              disabled={busy}
-              onClick={() => void handleConnectServerlessGpu()}
-              className="pressable w-full py-2.5 px-4 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+              onClick={() => setAdvancedOpen((v) => !v)}
+              className="inline-flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
             >
-              {busy ? "..." : isZh ? "连接并启用无服务器显卡" : "Connect & Enable Serverless GPU"}
+              <SlidersHorizontal className="w-3 h-3" />
+              <span>
+                {isZh
+                  ? "高级协议格式与自定义请求头（企业网关 / Azure / Cloudflare Access 等）"
+                  : "Advanced protocol & custom HTTP headers"}
+              </span>
+              <ChevronDown
+                className={`w-3 h-3 transition-transform ${advancedOpen ? "rotate-180" : ""}`}
+              />
             </button>
 
-            {/* Non-intimidating collapsible helper for free Colab GPU or 1-line Modal GPU deploy */}
-            <div className="pt-2 border-t border-[var(--border-hairline)]">
+            {advancedOpen && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2.5">
+                <div className="space-y-1">
+                  <label className="block text-[11px] text-[var(--text-secondary)]">
+                    {isZh ? "接口协议" : "API Protocol"}
+                  </label>
+                  <select
+                    value={protocol}
+                    onChange={(e) => setProtocol(e.target.value as ApiProtocol)}
+                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)]"
+                  >
+                    <option value="auto">{isZh ? "自动识别（推荐）" : "Auto-detect"}</option>
+                    <option value="openai">OpenAI /chat/completions</option>
+                    <option value="anthropic">Anthropic /v1/messages</option>
+                    <option value="ollama">Ollama /api/chat</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="block text-[11px] text-[var(--text-secondary)]">
+                    {isZh ? "鉴权请求头" : "Auth Header"}
+                  </label>
+                  <select
+                    value={authHeader}
+                    onChange={(e) => setAuthHeader(e.target.value as AuthHeaderStyle)}
+                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)]"
+                  >
+                    <option value="auto">{isZh ? "自动识别（推荐）" : "Auto-detect"}</option>
+                    <option value="bearer">Authorization: Bearer</option>
+                    <option value="x-api-key">x-api-key (Anthropic)</option>
+                    <option value="api-key">api-key (Azure)</option>
+                    <option value="modal">Modal-Key + Modal-Secret</option>
+                    <option value="none">{isZh ? "不带鉴权头" : "None"}</option>
+                  </select>
+                </div>
+                <div className="sm:col-span-2 space-y-1">
+                  <label className="block text-[11px] text-[var(--text-secondary)]">
+                    {isZh
+                      ? "附加自定义请求头（每行写 Header: Value，或填 JSON）"
+                      : "Extra HTTP Headers (Header: Value per line, or JSON)"}
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={customHeaders}
+                    onChange={(e) => setCustomHeaders(e.target.value)}
+                    placeholder={"CF-Access-Client-Id: xxx\nX-Custom-Gateway: yyy"}
+                    className="w-full px-2.5 py-1.5 text-xs font-mono-num rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)]"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Primary Universal Action Buttons */}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleAutoConnectAndSave()}
+            className="pressable flex-1 py-2.5 px-4 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+          >
+            {busy ? "..." : isZh ? "自动识别并启用" : "Auto-Detect & Enable"}
+          </button>
+          {(backend === "openai" || currentHealth) && (
+            <button
+              type="button"
+              onClick={onResetToBuiltIn}
+              className="pressable py-2.5 px-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              {isZh ? "切回内置词表" : "Use Built-in"}
+            </button>
+          )}
+        </div>
+
+        {/* When connected to a DanmakuCurve backend, let user toggle server engines cleanly */}
+        {currentHealth && availableServerModels.length >= 0 && (
+          <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/50 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-[var(--text-secondary)]">
+              {isZh
+                ? `当前已连后端（支持直接抓 B 站链接 · ${currentHealth.backends.join(", ")}）`
+                : `Backend connected (${currentHealth.backends.join(", ")})`}
+            </span>
+            <div className="flex items-center gap-1">
+              {currentHealth.backends.includes("semantic") && (
+                <button
+                  type="button"
+                  onClick={() => onApplyService(currentBase, currentHealth, "semantic", modelName)}
+                  className={`px-2 py-0.5 rounded border text-[11px] cursor-pointer ${
+                    backend === "semantic"
+                      ? "border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-primary)] font-medium"
+                      : "border-[var(--border-hairline)] bg-[var(--bg-surface)]"
+                  }`}
+                >
+                  {isZh ? "双语句向量" : "Semantic"}
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => setShowGpuDeployHelp((v) => !v)}
-                className="w-full flex items-center justify-between text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer py-1"
+                onClick={() => {
+                  setSessionServiceAuthKey("");
+                  onApplyService("", null, backend === "openai" ? "openai" : "rule");
+                }}
+                className="px-2 py-0.5 rounded text-[11px] text-[var(--text-muted)] hover:text-rose-500 cursor-pointer"
               >
-                <span>
-                  {isZh
-                    ? "还没有显卡地址？点此免费启动 Colab T4 显卡或一键部署 Modal"
-                    : "Need a free GPU URL? Launch Colab T4 or 1-line Modal GPU"}
-                </span>
-                <ChevronDown
-                  className={`w-3.5 h-3.5 transition-transform ${
-                    showGpuDeployHelp ? "rotate-180" : ""
-                  }`}
-                />
+                {isZh ? "断开后端" : "Disconnect"}
               </button>
-              {showGpuDeployHelp && (
-                <div className="space-y-2 pt-2">
-                  <a
-                    href={COLAB_NOTEBOOK_URL}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="pressable w-full flex items-center justify-between px-3 py-2 rounded-lg bg-[var(--bg-subtle)] hover:bg-[var(--accent-soft)] text-xs text-[var(--text-primary)]"
-                  >
-                    <span className="inline-flex items-center gap-1.5 font-medium">
-                      <Sparkles className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                      <span>
-                        {isZh
-                          ? "免安装打开 Google Colab 免费显卡（点第 5 格复制地址）"
-                          : "Open Free Google Colab T4 GPU (run Cell 5)"}
-                      </span>
-                    </span>
-                    <ExternalLink className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                  </a>
-                  <div className="flex items-center gap-1.5 rounded-lg bg-[var(--bg-subtle)] px-2.5 py-1.5 text-[11px]">
-                    <code className="flex-1 truncate font-mono-num text-[var(--text-secondary)]">
-                      {MODAL_GPU_CMD}
-                    </code>
-                    <button
-                      type="button"
-                      onClick={() => copyCmd("modal-gpu", MODAL_GPU_CMD)}
-                      className="pressable shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-hairline)] cursor-pointer"
-                    >
-                      {copiedId === "modal-gpu" ? (
-                        <Check className="w-3 h-3 text-emerald-600" />
-                      ) : (
-                        <Copy className="w-3 h-3" />
-                      )}
-                      <span>{isZh ? "复制" : "Copy"}</span>
-                    </button>
-                  </div>
-                </div>
-              )}
             </div>
           </div>
         )}
 
-        {/* ================= TAB 3: SERVICE BACKEND ================= */}
-        {activeTab === "service" && (
-          <div className="space-y-3.5">
-            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+        {/* Optional Footer: Connect Bilibili Fetcher / Free Colab GPU / Modal Deploy */}
+        <div className="pt-2 border-t border-[var(--border-hairline)]">
+          <button
+            type="button"
+            onClick={() => setBiliServerOpen((v) => !v)}
+            className="w-full flex items-center justify-between text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer py-1"
+          >
+            <span>
               {isZh
-                ? "用于直接粘贴 B 站视频链接抓取弹幕，并免费运行内置中英双语句向量引擎（无需大模型密钥）。"
-                : "Connect a DanmakuCurve backend to fetch live Bilibili URLs and run built-in bilingual semantic clustering for free."}
-            </p>
+                ? "需要抓取实时 B 站链接或使用免费 Colab 显卡？点此同时挂载抓取后端"
+                : "Need live Bilibili URL fetching or free Colab T4 GPU?"}
+            </span>
+            <ChevronDown
+              className={`w-3.5 h-3.5 transition-transform ${biliServerOpen ? "rotate-180" : ""}`}
+            />
+          </button>
 
-            <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-[var(--text-primary)]">
-                {isZh ? "后端服务网址" : "Service URL"}
-              </label>
+          {biliServerOpen && (
+            <div className="space-y-2 pt-2">
               <div className="flex items-center gap-2">
                 <input
                   type="text"
                   value={serviceUrl}
                   onChange={(e) => setServiceUrl(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !busy) {
-                      e.preventDefault();
-                      void handleConnectService();
-                    }
-                  }}
                   placeholder="https://xxx.modal.run  /  http://127.0.0.1:8765"
-                  className="flex-1 px-3 py-2 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
+                  className="flex-1 px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]"
                 />
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => void handleConnectService()}
-                  className="pressable shrink-0 px-4 py-2 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                  onClick={() => void handleConnectBiliServerOnly()}
+                  className="pressable px-3 py-1.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-hairline)] hover:border-[var(--accent-primary)] text-xs font-medium cursor-pointer"
                 >
-                  {busy ? "..." : isZh ? "测试并连接" : "Connect"}
+                  {isZh ? "挂载后端" : "Attach"}
                 </button>
               </div>
-
-              {/* 1-Click Quick Shortcuts */}
-              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+              {serviceUrl.includes("modal.run") && (
+                <input
+                  type="password"
+                  autoComplete="off"
+                  value={serviceKey}
+                  onChange={(e) => setServiceKey(e.target.value)}
+                  placeholder={isZh ? "可选：Modal 代理密钥 wk-... ws-..." : "Optional: Modal Proxy key"}
+                  className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]"
+                />
+              )}
+              <div className="flex flex-wrap items-center gap-2 text-[11px]">
                 <button
                   type="button"
-                  onClick={() => void handleConnectService("http://127.0.0.1:8765")}
-                  className="pressable inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-md bg-[var(--bg-subtle)] hover:bg-[var(--accent-soft)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] cursor-pointer"
+                  onClick={() => void handleConnectBiliServerOnly("http://127.0.0.1:8765")}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[var(--bg-subtle)] hover:bg-[var(--accent-soft)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] cursor-pointer"
                 >
                   <Laptop className="w-3 h-3" />
-                  <span>{isZh ? "一键连本机 (8765)" : "Local :8765"}</span>
+                  <span>{isZh ? "一键连本机 8765" : "Local :8765"}</span>
                 </button>
                 <a
                   href={COLAB_NOTEBOOK_URL}
                   target="_blank"
                   rel="noreferrer"
-                  className="pressable inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-md bg-[var(--bg-subtle)] hover:bg-[var(--accent-soft)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)]"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[var(--bg-subtle)] hover:bg-[var(--accent-soft)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)]"
                 >
-                  <Sparkles className="w-3 h-3" />
-                  <span>{isZh ? "启动免费 Colab 服务" : "Free Colab"}</span>
+                  <Sparkles className="w-3 h-3 text-[var(--accent-primary)]" />
+                  <span>{isZh ? "打开免费 Colab T4 显卡" : "Free Colab T4 GPU"}</span>
                   <ExternalLink className="w-2.5 h-2.5" />
                 </a>
-                {currentHealth && (
-                  <button
-                    type="button"
-                    onClick={() => onApplyService("", null, "rule")}
-                    className="pressable inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-md bg-[var(--bg-subtle)] text-[var(--text-muted)] hover:text-rose-500 cursor-pointer"
-                  >
-                    <span>{isZh ? "断开服务" : "Disconnect"}</span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(MODAL_DEPLOY_CMD);
+                      setCopied(true);
+                      window.setTimeout(() => setCopied(false), 1800);
+                    } catch {
+                      // ignore
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[var(--bg-subtle)] text-[var(--text-secondary)] cursor-pointer"
+                >
+                  {copied ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                  <span>{copied ? (isZh ? "已复制 Modal 命令" : "Copied") : (isZh ? "复制 Modal 显卡部署命令" : "Copy Modal GPU cmd")}</span>
+                </button>
               </div>
             </div>
-
-            {/* When connected, let user pick server's built-in engine cleanly */}
-            {currentHealth && (
-              <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/60 p-3 space-y-2">
-                <div className="text-xs font-medium text-[var(--text-primary)]">
-                  {isZh ? "服务端默认识别方式" : "Server Scoring Engine"}
-                </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {currentHealth.backends.includes("semantic") && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setServiceBackendChoice("semantic");
-                        onApplyService(currentBase, currentHealth, "semantic", serviceServerModel);
-                      }}
-                      className={`pressable text-left px-3 py-2 rounded-lg border text-xs cursor-pointer ${
-                        backend === "semantic"
-                          ? "border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-primary)] font-semibold"
-                          : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)]"
-                      }`}
-                    >
-                      {isZh ? "双语句向量（推荐）" : "Semantic Embeddings"}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setServiceBackendChoice("rule");
-                      onApplyService(currentBase, currentHealth, "rule", serviceServerModel);
-                    }}
-                    className={`pressable text-left px-3 py-2 rounded-lg border text-xs cursor-pointer ${
-                      backend === "rule"
-                        ? "border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-primary)] font-semibold"
-                        : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)]"
-                    }`}
-                  >
-                    {isZh ? "极速词表匹配" : "Fast Lexicon"}
-                  </button>
-                  {(currentHealth.backends.includes("hf") ||
-                    currentHealth.backends.includes("vllm")) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const gpuB: BackendType = currentHealth.backends.includes("vllm")
-                          ? "vllm"
-                          : "hf";
-                        setServiceBackendChoice(gpuB);
-                        onApplyService(currentBase, currentHealth, gpuB, serviceServerModel);
-                      }}
-                      className={`pressable col-span-2 text-left px-3 py-2 rounded-lg border text-xs cursor-pointer ${
-                        backend === "hf" || backend === "vllm"
-                          ? "border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-primary)] font-semibold"
-                          : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)]"
-                      }`}
-                    >
-                      {isZh ? "云端显卡开源大模型（Qwen2.5）" : "Server GPU Model (Qwen2.5)"}
-                    </button>
-                  )}
-                </div>
-                {(backend === "hf" || backend === "vllm") && availableServerModels.length > 0 && (
-                  <select
-                    value={serviceServerModel}
-                    onChange={(e) => {
-                      setServiceServerModel(e.target.value);
-                      onApplyService(currentBase, currentHealth, backend, e.target.value);
-                    }}
-                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
-                  >
-                    {availableServerModels.map((m) => (
-                      <option key={m} value={m}>
-                        {m}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </div>
-            )}
-
-            {/* Collapsible self-hosting Modal helper */}
-            <div className="pt-2 border-t border-[var(--border-hairline)]">
-              <button
-                type="button"
-                onClick={() => setShowServiceDeployHelp((v) => !v)}
-                className="w-full flex items-center justify-between text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer py-1"
-              >
-                <span>
-                  {isZh
-                    ? "站长自建长期在线的 Modal 后端（一键命令）"
-                    : "Self-host permanent Modal backend (1-line command)"}
-                </span>
-                <ChevronDown
-                  className={`w-3.5 h-3.5 transition-transform ${
-                    showServiceDeployHelp ? "rotate-180" : ""
-                  }`}
-                />
-              </button>
-              {showServiceDeployHelp && (
-                <div className="space-y-1.5 pt-2">
-                  <div className="flex items-center gap-1.5 rounded-lg bg-[var(--bg-subtle)] px-2.5 py-1.5 text-[11px]">
-                    <code className="flex-1 truncate font-mono-num text-[var(--text-secondary)]">
-                      {MODAL_CPU_CMD}
-                    </code>
-                    <button
-                      type="button"
-                      onClick={() => copyCmd("modal-cpu", MODAL_CPU_CMD)}
-                      className="pressable shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-hairline)] cursor-pointer"
-                    >
-                      {copiedId === "modal-cpu" ? (
-                        <Check className="w-3 h-3 text-emerald-600" />
-                      ) : (
-                        <Copy className="w-3 h-3" />
-                      )}
-                      <span>{isZh ? "复制" : "Copy"}</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
     </div>
   );

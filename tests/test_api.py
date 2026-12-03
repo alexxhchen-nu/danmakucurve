@@ -466,6 +466,106 @@ def test_server_side_api_key_secret_fallback(monkeypatch):
     assert server_secret not in r_ana.text
 
 
+def test_universal_endpoints_anthropic_ollama_modal_and_custom_headers(monkeypatch):
+    # 1. Anthropic key prefix auto-inference (blank api_base_url -> api.anthropic.com/v1/messages + x-api-key)
+    seen_req: dict = {}
+
+    class _AnthropicResp:
+        status_code = 200
+        text = ""
+
+        def json(self):
+            return {"content": [{"type": "text", "text": '["开心"]'}]}
+
+    def _fake_anthropic_post(url, headers=None, json=None, timeout=None):
+        seen_req["url"] = url
+        seen_req["headers"] = dict(headers or {})
+        seen_req["json"] = json
+        return _AnthropicResp()
+
+    monkeypatch.setattr("requests.post", _fake_anthropic_post)
+    ant_key = "sk-ant-api03-secret-test-key"
+    csv_bytes = "video_sec,text\n1.0,哈哈哈哈\n".encode("utf-8")
+    r_ant = client.post(
+        "/api/analyze",
+        data={
+            "source_type": "upload",
+            "taxonomy_id": "zh_danmaku_5",
+            "backend": "openai",
+            "api_base_url": "",
+            "api_key": ant_key,
+            "custom_headers_json": "X-Gateway-Trace: trace-123\nHost: evil.example.com",
+        },
+        files={"file": ("one.csv", csv_bytes, "text/csv")},
+    )
+    assert r_ant.status_code == 200
+    assert seen_req["url"] == "https://api.anthropic.com/v1/messages"
+    assert seen_req["headers"]["x-api-key"] == ant_key
+    assert seen_req["headers"]["anthropic-version"] == "2023-06-01"
+    assert seen_req["headers"]["X-Gateway-Trace"] == "trace-123"
+    assert "Host" not in seen_req["headers"]
+    assert ant_key not in r_ant.text
+
+    # 2. Keyless local Ollama (http://localhost:11434 with empty api_key -> /api/tags fallback + /v1/chat/completions)
+    class _NotFoundResp:
+        status_code = 404
+        text = "not found"
+
+        def json(self):
+            return {}
+
+    class _OllamaTagsResp:
+        status_code = 200
+        text = ""
+
+        def json(self):
+            return {"models": [{"name": "qwen2.5:7b"}, {"name": "llama3.2:3b"}]}
+
+    monkeypatch.setattr(
+        "requests.get",
+        lambda url, headers=None, timeout=None: _OllamaTagsResp() if url.endswith("/api/tags") else _NotFoundResp(),
+    )
+    r_ollama_models = client.post(
+        "/api/external/models",
+        data={"api_base_url": "http://localhost:11434", "api_key": ""},
+    )
+    assert r_ollama_models.status_code == 200
+    assert r_ollama_models.json()["models"] == ["llama3.2:3b", "qwen2.5:7b"]
+
+    # 3. Modal Proxy Auth pair ("wk-abc ws-xyz" -> "Bearer wk-abc.ws-xyz")
+    class _ModalResp:
+        status_code = 200
+        text = ""
+
+        def json(self):
+            return {"choices": [{"message": {"content": '["感动"]'}}]}
+
+    monkeypatch.setattr(
+        "requests.post",
+        lambda url, headers=None, json=None, timeout=None: (
+            seen_req.update({"modal_url": url, "modal_auth": (headers or {}).get("Authorization", "")})
+            or _ModalResp()
+        ),
+    )
+    r_modal = client.post(
+        "/api/analyze",
+        data={
+            "source_type": "upload",
+            "taxonomy_id": "zh_danmaku_5",
+            "backend": "openai",
+            "api_base_url": "https://demo.us-west-2.modal.direct/v1",
+            "api_key": "wk-demo123 ws-secret456",
+            "model_name": "Qwen/Qwen2.5-7B-Instruct",
+        },
+        files={"file": ("one.csv", csv_bytes, "text/csv")},
+    )
+    assert r_modal.status_code == 200
+    assert seen_req["modal_url"] == "https://demo.us-west-2.modal.direct/v1/chat/completions"
+    assert seen_req["modal_auth"] == "Bearer wk-demo123.ws-secret456"
+    assert "ws-secret456" not in r_modal.text
+
+
+
 
 
 

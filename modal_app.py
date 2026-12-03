@@ -29,6 +29,11 @@ REMOTE_APP_DIR = "/app"
 
 MODAL_GPU = os.environ.get("MODAL_GPU", "").strip() or None
 MODAL_SECRET_NAME = os.environ.get("MODAL_SECRET_NAME", "").strip()
+MODAL_REQUIRE_PROXY_AUTH = os.environ.get("MODAL_REQUIRE_PROXY_AUTH", "").strip().lower() in (
+    "1",
+    "true",
+    "yes",
+)
 
 BASE_PACKAGES = [
     "fastapi>=0.110",
@@ -132,7 +137,7 @@ class DanmakuApiService:
         discover._load_fastembed_embedder("BAAI/bge-small-zh-v1.5")
         self._asgi_app = api.app
 
-    @modal.asgi_app()
+    @modal.asgi_app(requires_proxy_auth=MODAL_REQUIRE_PROXY_AUTH)
     def serve(self):
         if not hasattr(self, "_asgi_app"):
             if REMOTE_APP_DIR not in sys.path:

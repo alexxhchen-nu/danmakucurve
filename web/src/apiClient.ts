@@ -2,6 +2,44 @@ import type { AnalyzeResponse, DiscoverResponse, HealthResponse, PresetsResponse
 
 const STORAGE_KEY = "danmakucurve_api_base";
 
+// In-memory only (never persisted to disk/localStorage) for Modal Proxy Auth (wk-... + ws-...)
+let _sessionServiceAuthKey = "";
+
+export function parseModalProxyPair(raw: string): { keyId: string; keySecret: string } | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const m = trimmed.match(/^(wk-[A-Za-z0-9_-]+)[\s.:,/]+(ws-[A-Za-z0-9_-]+)$/);
+  if (m) return { keyId: m[1], keySecret: m[2] };
+  return null;
+}
+
+export function normalizeModalBearerKey(raw: string): string {
+  const pair = parseModalProxyPair(raw);
+  return pair ? `${pair.keyId}.${pair.keySecret}` : raw.trim();
+}
+
+export function setSessionServiceAuthKey(raw: string): void {
+  _sessionServiceAuthKey = raw.trim();
+}
+
+export function getSessionServiceAuthKey(): string {
+  return _sessionServiceAuthKey;
+}
+
+function buildServiceAuthHeaders(extra?: Record<string, string>): Record<string, string> {
+  const headers: Record<string, string> = { ...(extra || {}) };
+  if (_sessionServiceAuthKey) {
+    const pair = parseModalProxyPair(_sessionServiceAuthKey);
+    if (pair) {
+      headers["Modal-Key"] = pair.keyId;
+      headers["Modal-Secret"] = pair.keySecret;
+    } else {
+      headers.Authorization = `Bearer ${_sessionServiceAuthKey}`;
+    }
+  }
+  return headers;
+}
+
 export function getStoredApiBase(): string {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
@@ -73,7 +111,7 @@ export async function fetchHealth(base: string): Promise<{ data: HealthResponse;
   const t0 = performance.now();
   const res = await fetch(buildUrl(base, "/api/health"), {
     method: "GET",
-    headers: { Accept: "application/json" },
+    headers: buildServiceAuthHeaders({ Accept: "application/json" }),
     signal: timeoutSignal(base),
   });
   if (!res.ok) {
@@ -93,7 +131,7 @@ export async function fetchHealth(base: string): Promise<{ data: HealthResponse;
 export async function fetchPresets(base: string): Promise<PresetsResponse> {
   const res = await fetch(buildUrl(base, "/api/presets"), {
     method: "GET",
-    headers: { Accept: "application/json" },
+    headers: buildServiceAuthHeaders({ Accept: "application/json" }),
     signal: timeoutSignal(base),
   });
   if (!res.ok) {
@@ -109,6 +147,7 @@ export async function fetchPresets(base: string): Promise<PresetsResponse> {
 export async function runAnalyze(base: string, formData: FormData): Promise<AnalyzeResponse> {
   const res = await fetch(buildUrl(base, "/api/analyze"), {
     method: "POST",
+    headers: buildServiceAuthHeaders(),
     body: formData,
   });
   if (!res.ok) {
@@ -127,6 +166,7 @@ export async function runAnalyze(base: string, formData: FormData): Promise<Anal
 export async function runDiscover(base: string, formData: FormData): Promise<DiscoverResponse> {
   const res = await fetch(buildUrl(base, "/api/discover"), {
     method: "POST",
+    headers: buildServiceAuthHeaders(),
     body: formData,
   });
   if (!res.ok) {
@@ -145,13 +185,22 @@ export async function runDiscover(base: string, formData: FormData): Promise<Dis
 export async function fetchExternalModels(
   base: string,
   apiBaseUrl: string,
-  apiKey: string
+  apiKey: string,
+  apiProtocol = "auto",
+  authHeader = "auto",
+  customHeaders = ""
 ): Promise<string[]> {
   const fd = new FormData();
   fd.append("api_base_url", apiBaseUrl.trim());
   fd.append("api_key", apiKey.trim());
+  fd.append("api_protocol", apiProtocol);
+  fd.append("auth_header", authHeader);
+  if (customHeaders.trim()) {
+    fd.append("custom_headers_json", customHeaders.trim());
+  }
   const res = await fetch(buildUrl(base, "/api/external/models"), {
     method: "POST",
+    headers: buildServiceAuthHeaders(),
     body: fd,
   });
   if (!res.ok) {

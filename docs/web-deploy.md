@@ -51,6 +51,9 @@ MODAL_GPU=T4 modal deploy modal_app.py
 # 可选 2：预置云端大模型 API Key（访客无需在网页里自填密钥）
 modal secret create danmakucurve-llm DANMAKUCURVE_LLM_API_KEY=sk-... DANMAKUCURVE_LLM_API_BASE=https://api.deepseek.com/v1
 MODAL_SECRET_NAME=danmakucurve-llm modal deploy modal_app.py
+
+# 可选 3：开启 Modal 代理鉴权锁（仅持有 wk-... 与 ws-... 代理密钥者可调用）
+MODAL_REQUIRE_PROXY_AUTH=1 modal deploy modal_app.py
 ```
 
 部署完成后复制终端打印的 `https://<workspace>--danmakucurve-api-danmakuapiservice-serve.modal.run`，填入 Cloudflare Pages 环境变量 `VITE_API_BASE`（或在网页右上角连接弹窗中保存）即可。

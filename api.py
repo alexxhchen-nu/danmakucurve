@@ -37,7 +37,16 @@ from curve import (
     summarize_peaks,
 )
 from danmaku import bvid_from_url, fetch_xml
-from discover import SEMANTIC_MODEL_SPECS, detect_semantic_lang, discover_taxonomy, score_corpus_semantic
+from discover import (
+    SEMANTIC_MODEL_SPECS,
+    call_universal_llm,
+    detect_semantic_lang,
+    discover_taxonomy,
+    infer_provider_from_key,
+    list_universal_models,
+    resolve_universal_endpoint,
+    score_corpus_semantic,
+)
 from importers import detect_format, load_corpus
 from label import label_all
 from manifest import TOOL_VERSION, build_single_manifest, sha256_text
@@ -208,30 +217,57 @@ def _resolve_openai_creds(
     api_key: Optional[str],
     model_name: Optional[str] = None,
 ) -> tuple[str, str, str]:
-    resolved_base = (api_base_url or "").strip() or os.environ.get(
-        "DANMAKUCURVE_LLM_API_BASE", "https://api.deepseek.com/v1"
-    ).strip()
-    resolved_key = (api_key or "").strip() or os.environ.get(
-        "DANMAKUCURVE_LLM_API_KEY", ""
-    ).strip()
-    resolved_model = (model_name or "").strip() or os.environ.get(
-        "DANMAKUCURVE_LLM_MODEL", "deepseek-chat"
-    ).strip()
+    client_key = (api_key or "").strip()
+    server_key = os.environ.get("DANMAKUCURVE_LLM_API_KEY", "").strip()
+    resolved_key = client_key or server_key
+
+    inferred_base, _, inferred_model = infer_provider_from_key(resolved_key)
+    client_base = (api_base_url or "").strip()
+    if client_base:
+        resolved_base = client_base
+    elif inferred_base:
+        resolved_base = inferred_base
+    elif server_key and not client_key:
+        resolved_base = os.environ.get("DANMAKUCURVE_LLM_API_BASE", "https://api.deepseek.com/v1").strip()
+    else:
+        resolved_base = ""
+
+    client_model = (model_name or "").strip()
+    if client_model:
+        resolved_model = client_model
+    elif inferred_model:
+        resolved_model = inferred_model
+    elif server_key and not client_key:
+        resolved_model = os.environ.get("DANMAKUCURVE_LLM_MODEL", "deepseek-chat").strip()
+    else:
+        resolved_model = "gpt-4o-mini"
     return resolved_base, resolved_key, resolved_model
 
 
-def _label_with_openai_compat(items, taxonomy, api_base_url: str, api_key: str, model_name: str, batch_size: int = 40):
-    """Classify (sec, text) items in batches using any OpenAI-compatible /chat/completions API."""
-    import requests
-
+def _label_with_openai_compat(
+    items,
+    taxonomy,
+    api_base_url: str,
+    api_key: str,
+    model_name: str,
+    api_protocol: str = "auto",
+    auth_header: str = "auto",
+    custom_headers: Optional[str] = None,
+    batch_size: int = 40,
+):
+    """Classify (sec, text) items in batches using any OpenAI / Anthropic / Ollama / custom endpoint."""
     eff_base, eff_key, eff_model = _resolve_openai_creds(api_base_url, api_key, model_name)
-    base = _validate_external_api_base(eff_base)
-    if not eff_key:
-        raise HTTPException(status_code=400, detail="api_key is required for external API labeling.")
-    if not eff_model:
-        raise HTTPException(status_code=400, detail="model_name is required for external API labeling.")
-    api_key = eff_key
-    model_name = eff_model
+    try:
+        spec = resolve_universal_endpoint(
+            api_base_url=eff_base,
+            api_key=eff_key,
+            model_name=eff_model,
+            api_protocol=api_protocol,
+            auth_header=auth_header,
+            custom_headers=custom_headers,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     valid_labels = list(taxonomy.labels)
     valid_set = set(valid_labels)
@@ -245,44 +281,32 @@ def _label_with_openai_compat(items, taxonomy, api_base_url: str, api_key: str, 
         f"Return ONLY a JSON array of label strings with the exact same length and order as the input array. No markdown, no extra text."
     )
 
-    endpoint = base if base.endswith("/chat/completions") else f"{base}/chat/completions"
-    headers = {
-        "Authorization": f"Bearer {api_key.strip()}",
-        "Content-Type": "application/json",
-    }
-
     labeled = []
     for start in range(0, len(items), batch_size):
         chunk = items[start : start + batch_size]
         texts = [str(row[1]) for row in chunk]
-        payload = {
-            "model": model_name.strip(),
-            "temperature": 0,
-            "messages": [
-                {"role": "system", "content": sys_prompt},
-                {"role": "user", "content": json.dumps(texts, ensure_ascii=False)},
-            ],
-        }
         try:
-            resp = requests.post(endpoint, headers=headers, json=payload, timeout=45)
+            content = call_universal_llm(
+                system_prompt=sys_prompt,
+                user_prompt=json.dumps(texts, ensure_ascii=False),
+                api_base_url=spec["base"],
+                api_key=eff_key,
+                model_name=spec["model"],
+                temperature=0.0,
+                api_protocol=api_protocol,
+                auth_header=auth_header,
+                custom_headers=custom_headers,
+                timeout=45,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         except Exception as exc:
             raise HTTPException(status_code=502, detail=f"External API request failed: {exc}") from exc
 
-        if resp.status_code >= 400:
-            snippet = (resp.text or "")[:240]
-            raise HTTPException(
-                status_code=502,
-                detail=f"External API returned HTTP {resp.status_code}: {snippet}",
-            )
-
         try:
-            body = resp.json()
-            content = body["choices"][0]["message"]["content"].strip()
-            # Strip optional markdown code fences
             content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content, flags=re.I | re.S).strip()
             parsed = json.loads(content)
             if isinstance(parsed, dict):
-                # Some models wrap array inside {"labels": [...]}
                 parsed = next((v for v in parsed.values() if isinstance(v, list)), [])
             if not isinstance(parsed, list):
                 parsed = []
@@ -469,40 +493,25 @@ def create_app() -> FastAPI:
         request: Request,
         api_base_url: str = Form(""),
         api_key: str = Form(""),
+        api_protocol: str = Form("auto"),
+        auth_header: str = Form("auto"),
+        custom_headers_json: str = Form(""),
     ):
         _enforce_rate_limit(request)
-        import requests
-
         eff_base, eff_key, _ = _resolve_openai_creds(api_base_url, api_key, None)
-        base = _validate_external_api_base(eff_base)
-        if not eff_key:
-            raise HTTPException(status_code=400, detail="api_key is required to list models.")
-        endpoint = base if base.endswith("/models") else f"{base}/models"
         try:
-            resp = requests.get(
-                endpoint,
-                headers={"Authorization": f"Bearer {eff_key}"},
+            models = list_universal_models(
+                api_base_url=eff_base,
+                api_key=eff_key,
+                api_protocol=api_protocol,
+                auth_header=auth_header,
+                custom_headers=custom_headers_json,
                 timeout=15,
             )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         except Exception as exc:
             raise HTTPException(status_code=502, detail=f"Failed to fetch models: {exc}") from exc
-        if resp.status_code >= 400:
-            raise HTTPException(
-                status_code=502,
-                detail=f"Provider returned HTTP {resp.status_code}: {(resp.text or '')[:200]}",
-            )
-        try:
-            payload = resp.json()
-            raw_list = payload.get("data", payload if isinstance(payload, list) else [])
-            models = sorted(
-                {
-                    str(item["id"]).strip()
-                    for item in raw_list
-                    if isinstance(item, dict) and item.get("id")
-                }
-            )
-        except Exception as exc:
-            raise HTTPException(status_code=502, detail=f"Failed to parse model list: {exc}") from exc
         return {"models": models}
 
     @app.get("/api/presets")
@@ -553,6 +562,9 @@ def create_app() -> FastAPI:
         model_name: Optional[str] = Form(None),
         api_base_url: Optional[str] = Form(None),
         api_key: Optional[str] = Form(None),
+        api_protocol: str = Form("auto"),
+        auth_header: str = Form("auto"),
+        custom_headers_json: Optional[str] = Form(None),
         title: Optional[str] = Form(None),
         lang: str = Form("auto"),
     ):
@@ -596,6 +608,9 @@ def create_app() -> FastAPI:
                     api_base_url=eff_disc_base,
                     api_key=eff_disc_key,
                     model_name=eff_disc_model,
+                    api_protocol=api_protocol,
+                    auth_header=auth_header,
+                    custom_headers=custom_headers_json,
                     lang=lang,
                     cache=cache_db,
                 )
@@ -635,6 +650,9 @@ def create_app() -> FastAPI:
         model_name: Optional[str] = Form(None),
         api_base_url: Optional[str] = Form(None),
         api_key: Optional[str] = Form(None),
+        api_protocol: str = Form("auto"),
+        auth_header: str = Form("auto"),
+        custom_headers_json: Optional[str] = Form(None),
         title: Optional[str] = Form(None),
         lang: str = Form("auto"),
     ):
@@ -680,13 +698,17 @@ def create_app() -> FastAPI:
                     detail=f"Semantic backend requires fastembed: {exc}. Install with pip install \"danmakucurve[discover]\".",
                 ) from exc
         elif backend_clean == "openai":
-            chosen_model = (model_name or "gpt-4o-mini").strip()
+            _, _, resolved_mod = _resolve_openai_creds(api_base_url, api_key, model_name)
+            chosen_model = resolved_mod
             labeled = _label_with_openai_compat(
                 items=items,
                 taxonomy=taxonomy,
                 api_base_url=api_base_url or "",
                 api_key=api_key or "",
                 model_name=chosen_model,
+                api_protocol=api_protocol,
+                auth_header=auth_header,
+                custom_headers=custom_headers_json,
             )
         elif backend_clean in {"hf", "vllm"}:
             caps = _detect_capabilities()

@@ -6,13 +6,11 @@ import {
   Cat,
   ChevronDown,
   Clock,
-  Cpu,
   Database,
   FileJson,
   FileSpreadsheet,
   Flame,
   Globe,
-  KeyRound,
   Link2,
   Loader2,
   MessageSquare,
@@ -22,6 +20,7 @@ import {
   PanelLeftOpen,
   Pencil,
   Play,
+  PlugZap,
   Plus,
   Server,
   SlidersHorizontal,
@@ -58,6 +57,8 @@ import {
   parseUploadedDanmakuFile,
   presetToCustomRows,
   scoreCommentsDirectAi,
+  type ApiProtocol,
+  type AuthHeaderStyle,
 } from "./utils/browserDirectAi";
 import { PeakCards } from "./components/PeakCards";
 import { CommentInspector } from "./components/CommentInspector";
@@ -104,14 +105,26 @@ function providerShortName(baseUrl: string): string {
   const u = baseUrl.toLowerCase();
   if (u.includes("deepseek")) return "DeepSeek";
   if (u.includes("generativelanguage.googleapis.com")) return "Gemini";
+  if (u.includes("anthropic.com")) return "Claude";
   if (u.includes("siliconflow")) return "硅基流动";
+  if (u.includes("dashscope.aliyuncs.com")) return "阿里百炼";
+  if (u.includes("volces.com")) return "火山豆包";
+  if (u.includes("bigmodel.cn")) return "智谱 GLM";
+  if (u.includes("moonshot.cn")) return "Kimi";
+  if (u.includes("huggingface.co")) return "Hugging Face";
   if (u.includes("openrouter")) return "OpenRouter";
   if (u.includes("openai.com")) return "OpenAI";
-  if (u.includes("together")) return "Together GPU";
-  if (u.includes("groq")) return "Groq GPU";
-  if (u.includes("runpod")) return "RunPod GPU";
-  if (u.includes("modal.run")) return "Modal GPU";
-  return "AI API";
+  if (u.includes("together")) return "Together";
+  if (u.includes("groq")) return "Groq";
+  if (u.includes("runpod")) return "RunPod";
+  if (u.includes("modal.run") || u.includes("modal.direct")) return "Modal";
+  if (u.includes(":11434")) return "Ollama";
+  if (u.includes(":1234")) return "LM Studio";
+  try {
+    return new URL(baseUrl).hostname.replace(/^api\./, "");
+  } catch {
+    return "Custom AI";
+  }
 }
 
 function cleanSampleTitle(raw: string): string {
@@ -151,8 +164,7 @@ export default function App() {
   const [latencyMs, setLatencyMs] = useState<number | null>(null);
   const [presets, setPresets] = useState<PresetsResponse>(DEFAULT_PRESETS);
   const [backendModalOpen, setBackendModalOpen] = useState(false);
-  const [backendModalTab, setBackendModalTab] = useState<ConfigTab>("apikey");
-  const [openAiModeLabel, setOpenAiModeLabel] = useState<"apikey" | "gpu">("apikey");
+  const [backendModalTab, setBackendModalTab] = useState<ConfigTab>("universal");
 
   // Input form state
   const [sourceType, setSourceType] = useState<SourceType>("sample");
@@ -172,6 +184,9 @@ export default function App() {
   const [extApiBaseUrl, setExtApiBaseUrl] = useState<string>("https://api.deepseek.com/v1");
   const [extApiKey, setExtApiKey] = useState<string>("");
   const [extModelName, setExtModelName] = useState<string>("deepseek-chat");
+  const [extProtocol, setExtProtocol] = useState<ApiProtocol>("auto");
+  const [extAuthHeader, setExtAuthHeader] = useState<AuthHeaderStyle>("auto");
+  const [extCustomHeaders, setExtCustomHeaders] = useState<string>("");
   const [titleOverride, setTitleOverride] = useState<string>("");
 
   // Visualization & Result state
@@ -252,10 +267,20 @@ export default function App() {
     }
   }, []);
 
-  const openConfigModal = useCallback((tab: ConfigTab) => {
+  const openConfigModal = useCallback((tab: ConfigTab = "universal") => {
     setBackendModalTab(tab);
     setBackendModalOpen(true);
   }, []);
+
+  const isUniversalAiActive =
+    backend === "openai" &&
+    Boolean(
+      extApiKey.trim() ||
+        extCustomHeaders.trim() ||
+        health?.server_api_key ||
+        extApiBaseUrl.includes("127.0.0.1") ||
+        extApiBaseUrl.includes("localhost")
+    );
 
   useEffect(() => {
     loadBackendInfo(apiBase);
@@ -287,7 +312,7 @@ export default function App() {
           setLoading(true);
           setSelectedBin(null);
           try {
-            if (activeSource === "sample" && !(backend === "openai" && extApiKey.trim())) {
+            if (activeSource === "sample" && !isUniversalAiActive) {
               const [discRes, sampleRes] = await Promise.all([
                 fetch(`/demo/discover_${activeSample}.json`),
                 fetch(`/demo/${activeSample}.json`),
@@ -330,14 +355,20 @@ export default function App() {
                   relativeProgress
                 );
               }
-              if (backend === "openai" && extApiKey.trim()) {
+              if (isUniversalAiActive) {
+                const uniOpts = {
+                  protocol: extProtocol,
+                  authHeader: extAuthHeader,
+                  customHeaders: extCustomHeaders,
+                };
                 const disc = await discoverTopicsDirect(
                   rawItems,
                   discoverMaxCategories,
                   extApiBaseUrl,
                   extApiKey,
                   extModelName,
-                  baseShell.meta.title
+                  baseShell.meta.title,
+                  uniOpts
                 );
                 const mappedRows: CustomTaxonomyRow[] = disc.categories.map((c) => ({
                   label: c.label,
@@ -357,7 +388,8 @@ export default function App() {
                   mappedRows,
                   extApiBaseUrl,
                   extApiKey,
-                  extModelName
+                  extModelName,
+                  uniOpts
                 );
                 setResult(scored);
               } else {
@@ -392,6 +424,9 @@ export default function App() {
             discFd.append("api_base_url", extApiBaseUrl.trim());
             discFd.append("api_key", extApiKey.trim());
             discFd.append("model_name", extModelName.trim());
+            discFd.append("api_protocol", extProtocol);
+            discFd.append("auth_header", extAuthHeader);
+            if (extCustomHeaders.trim()) discFd.append("custom_headers_json", extCustomHeaders.trim());
           }
           if (titleOverride.trim()) discFd.append("title", titleOverride.trim());
 
@@ -430,6 +465,9 @@ export default function App() {
             anaFd.append("api_base_url", extApiBaseUrl.trim());
             anaFd.append("api_key", extApiKey.trim());
             anaFd.append("model_name", extModelName.trim());
+            anaFd.append("api_protocol", extProtocol);
+            anaFd.append("auth_header", extAuthHeader);
+            if (extCustomHeaders.trim()) anaFd.append("custom_headers_json", extCustomHeaders.trim());
           } else if (effBackend === "hf" || effBackend === "vllm") {
             anaFd.append("model_name", modelName);
           }
@@ -480,13 +518,18 @@ export default function App() {
                   presets.taxonomies.find((tx) => tx.id === activeTaxonomy) || presets.taxonomies[0]
                 );
 
-          if (backend === "openai" && extApiKey.trim()) {
+          if (isUniversalAiActive) {
             const aiRes = await scoreCommentsDirectAi(
               baseData,
               targetRows,
               extApiBaseUrl,
               extApiKey,
-              extModelName
+              extModelName,
+              {
+                protocol: extProtocol,
+                authHeader: extAuthHeader,
+                customHeaders: extCustomHeaders,
+              }
             );
             setResult(aiRes);
           } else if (activeSource === "sample" && activeTaxonomy === "zh_danmaku_5") {
@@ -538,6 +581,9 @@ export default function App() {
         fd.append("api_base_url", extApiBaseUrl.trim());
         fd.append("api_key", extApiKey.trim());
         fd.append("model_name", extModelName.trim());
+        fd.append("api_protocol", extProtocol);
+        fd.append("auth_header", extAuthHeader);
+        if (extCustomHeaders.trim()) fd.append("custom_headers_json", extCustomHeaders.trim());
       } else if (effectiveBackend === "hf" || effectiveBackend === "vllm") {
         fd.append("model_name", modelName);
       }
@@ -573,6 +619,10 @@ export default function App() {
       extApiBaseUrl,
       extApiKey,
       extModelName,
+      extProtocol,
+      extAuthHeader,
+      extCustomHeaders,
+      isUniversalAiActive,
       titleOverride,
       lang,
       openConfigModal,
@@ -601,7 +651,7 @@ export default function App() {
         setDiscoverLoading(true);
         try {
           let disc: DiscoverResponse;
-          if (activeSource === "sample" && !(backend === "openai" && extApiKey.trim())) {
+          if (activeSource === "sample" && !isUniversalAiActive) {
             const res = await fetch(`/demo/discover_${activeSample}.json`);
             if (!res.ok) throw new Error(`Discovery snapshot unavailable (HTTP ${res.status})`);
             disc = (await res.json()) as DiscoverResponse;
@@ -618,8 +668,8 @@ export default function App() {
               rawItems = await parseUploadedDanmakuFile(activeFile);
               title = titleOverride.trim() || activeFile.name.replace(/\.[^.]+$/, "");
             }
-            if (!(backend === "openai" && extApiKey.trim())) {
-              openConfigModal("apikey");
+            if (!isUniversalAiActive) {
+              openConfigModal("universal");
               return;
             }
             disc = await discoverTopicsDirect(
@@ -628,7 +678,12 @@ export default function App() {
               extApiBaseUrl,
               extApiKey,
               extModelName,
-              title
+              title,
+              {
+                protocol: extProtocol,
+                authHeader: extAuthHeader,
+                customHeaders: extCustomHeaders,
+              }
             );
           }
           const mappedRows: CustomTaxonomyRow[] = disc.categories.map((c) => ({
@@ -681,6 +736,9 @@ export default function App() {
         fd.append("api_base_url", extApiBaseUrl.trim());
         fd.append("api_key", extApiKey.trim());
         fd.append("model_name", extModelName.trim());
+        fd.append("api_protocol", extProtocol);
+        fd.append("auth_header", extAuthHeader);
+        if (extCustomHeaders.trim()) fd.append("custom_headers_json", extCustomHeaders.trim());
       }
       if (titleOverride.trim()) {
         fd.append("title", titleOverride.trim());
@@ -731,6 +789,10 @@ export default function App() {
       extApiBaseUrl,
       extApiKey,
       extModelName,
+      extProtocol,
+      extAuthHeader,
+      extCustomHeaders,
+      isUniversalAiActive,
       titleOverride,
       lang,
       openConfigModal,
@@ -805,18 +867,10 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2">
-            {/* Unified AI Key / Serverless GPU / Service Pill */}
+            {/* Universal AI / GPU / Server Connection Pill */}
             <button
               type="button"
-              onClick={() =>
-                openConfigModal(
-                  backend === "openai"
-                    ? openAiModeLabel
-                    : connectionState === "connected"
-                    ? "service"
-                    : "apikey"
-                )
-              }
+              onClick={() => openConfigModal("universal")}
               title={latencyMs ? `${t.backendConfigTitle} (${latencyMs} ms)` : t.backendConfigTitle}
               className="pressable inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] hover:border-[var(--border-strong)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer whitespace-nowrap"
             >
@@ -825,27 +879,16 @@ export default function App() {
               ) : (
                 <span
                   className={`w-2 h-2 rounded-full shrink-0 ${
-                    (backend === "openai" && (extApiKey.trim() || health?.server_api_key)) ||
-                    connectionState === "connected"
+                    isUniversalAiActive || connectionState === "connected"
                       ? "bg-emerald-500"
                       : "bg-amber-400"
                   }`}
                 />
               )}
-              {backend === "openai" && openAiModeLabel === "gpu" ? (
-                <Cpu className="w-3.5 h-3.5 shrink-0 text-[var(--accent-primary)]" />
-              ) : backend === "openai" ? (
-                <KeyRound className="w-3.5 h-3.5 shrink-0 text-[var(--accent-primary)]" />
-              ) : (
-                <Server className="w-3.5 h-3.5 shrink-0" />
-              )}
+              <PlugZap className="w-3.5 h-3.5 shrink-0 text-[var(--accent-primary)]" />
               <span className="hidden sm:inline font-medium">
-                {backend === "openai" && (extApiKey.trim() || health?.server_api_key)
-                  ? openAiModeLabel === "gpu"
-                    ? lang === "zh"
-                      ? "无服务器显卡"
-                      : "Serverless GPU"
-                    : providerShortName(extApiBaseUrl)
+                {isUniversalAiActive
+                  ? providerShortName(extApiBaseUrl)
                   : connectionState === "connected"
                   ? apiBase.includes("modal.run")
                     ? "Modal"
@@ -853,8 +896,8 @@ export default function App() {
                     ? "已连服务"
                     : "Connected"
                   : lang === "zh"
-                  ? "配置 AI 与算力"
-                  : "AI & Compute"}
+                  ? "接入模型与算力"
+                  : "Connect AI / GPU"}
               </span>
             </button>
 
@@ -1182,14 +1225,14 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Intuitive 1-Click AI Key / Serverless GPU / Service Bar right on sidebar */}
+              {/* Single Universal Model / GPU / Server Connection Card right on sidebar */}
               <div className="pt-2 border-t border-[var(--border-hairline)] space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-[var(--text-primary)]">
-                    {lang === "zh" ? "AI 与算力" : "AI & Compute"}
+                    {lang === "zh" ? "算力与模型" : "Model & Compute"}
                   </span>
-                  <span className="text-[11px] text-[var(--text-muted)] truncate max-w-[155px]">
-                    {backend === "openai" && (extApiKey.trim() || health?.server_api_key)
+                  <span className="text-[11px] text-[var(--text-muted)] truncate max-w-[165px]">
+                    {isUniversalAiActive
                       ? `${providerShortName(extApiBaseUrl)} · ${extModelName}`
                       : backend === "hf" || backend === "vllm"
                       ? `GPU · ${modelName.split("/").pop()}`
@@ -1206,47 +1249,25 @@ export default function App() {
                       : "Built-in Fast"}
                   </span>
                 </div>
-                <div className="grid grid-cols-3 gap-1 text-[11px]">
-                  <button
-                    type="button"
-                    onClick={() => openConfigModal("apikey")}
-                    className={`pressable flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg border cursor-pointer ${
-                      backend === "openai" && openAiModeLabel === "apikey" && (extApiKey.trim() || health?.server_api_key)
-                        ? "border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-primary)] font-semibold"
-                        : "border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                    }`}
-                  >
-                    <KeyRound className="w-3 h-3 shrink-0" />
-                    <span className="truncate">{lang === "zh" ? "AI 密钥" : "API Key"}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openConfigModal("gpu")}
-                    className={`pressable flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg border cursor-pointer ${
-                      (backend === "openai" && openAiModeLabel === "gpu") ||
-                      backend === "hf" ||
-                      backend === "vllm" ||
-                      Boolean(health?.gpu_available)
-                        ? "border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-primary)] font-semibold"
-                        : "border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                    }`}
-                  >
-                    <Cpu className="w-3 h-3 shrink-0" />
-                    <span className="truncate">{lang === "zh" ? "无服务器显卡" : "Cloud GPU"}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openConfigModal("service")}
-                    className={`pressable flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg border cursor-pointer ${
-                      connectionState === "connected" && backend !== "openai"
-                        ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-semibold"
-                        : "border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                    }`}
-                  >
-                    <Server className="w-3 h-3 shrink-0" />
-                    <span className="truncate">{lang === "zh" ? "B 站后端" : "Service"}</span>
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => openConfigModal("universal")}
+                  className={`pressable w-full flex items-center justify-between gap-2 py-2 px-3 rounded-lg border text-xs cursor-pointer ${
+                    isUniversalAiActive || connectionState === "connected"
+                      ? "border-[var(--accent-primary)]/40 bg-[var(--accent-soft)]/60 text-[var(--text-primary)] font-medium"
+                      : "border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1.5 truncate">
+                    <PlugZap className="w-3.5 h-3.5 shrink-0 text-[var(--accent-primary)]" />
+                    <span className="truncate">
+                      {lang === "zh"
+                        ? "接入任意模型 / 显卡 / 服务"
+                        : "Connect Any Model / GPU / Server"}
+                    </span>
+                  </span>
+                  <Server className="w-3.5 h-3.5 shrink-0 text-[var(--text-muted)]" />
+                </button>
               </div>
 
               {/* 2. Collapsible More Options */}
@@ -1889,7 +1910,7 @@ export default function App() {
         </main>
       </div>
 
-      {/* Unified AI Key / Serverless GPU / Service Config Modal */}
+      {/* Universal Model / GPU / Server Config Modal */}
       <BackendModal
         open={backendModalOpen}
         initialTab={backendModalTab}
@@ -1902,6 +1923,9 @@ export default function App() {
         extApiBaseUrl={extApiBaseUrl}
         extApiKey={extApiKey}
         extModelName={extModelName}
+        extProtocol={extProtocol}
+        extAuthHeader={extAuthHeader}
+        extCustomHeaders={extCustomHeaders}
         onClose={() => setBackendModalOpen(false)}
         onApplyService={(newBase, testedHealth, nextBackend, nextServerModel) => {
           setStoredApiBase(newBase);
@@ -1912,16 +1936,19 @@ export default function App() {
           if (nextServerModel) setModelName(nextServerModel);
           setBackendModalOpen(false);
         }}
-        onApplyOpenAi={({ baseUrl, apiKey, model, modeLabel }) => {
-          setExtApiBaseUrl(baseUrl);
-          setExtApiKey(apiKey);
-          setExtModelName(model);
-          setOpenAiModeLabel(modeLabel);
+        onApplyUniversalAi={(cfg) => {
+          setExtApiBaseUrl(cfg.baseUrl);
+          setExtApiKey(cfg.apiKey);
+          setExtModelName(cfg.model);
+          setExtProtocol(cfg.protocol);
+          setExtAuthHeader(cfg.authHeader);
+          setExtCustomHeaders(cfg.customHeaders);
           setBackend("openai");
           setBackendModalOpen(false);
         }}
         onResetToBuiltIn={() => {
           setExtApiKey("");
+          setExtCustomHeaders("");
           setBackend(health?.backends.includes("semantic") ? "semantic" : "rule");
           setBackendModalOpen(false);
         }}

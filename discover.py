@@ -221,14 +221,83 @@ _EMBEDDER_CACHE: dict[str, object] = {}
 _EMBEDDER_LOCK = threading.Lock()
 
 
+_FORBIDDEN_CUSTOM_HEADERS = frozenset(
+    {"host", "content-length", "transfer-encoding", "connection", "keep-alive", "upgrade"}
+)
+
+
+def infer_provider_from_key(api_key: str) -> tuple[str, str, str]:
+    """根据常见密钥前缀自动推断 (base_url, protocol, default_model)，方便用户只粘密钥即用。"""
+    k = (api_key or "").strip()
+    if k.startswith("sk-ant-"):
+        return ("https://api.anthropic.com/v1", "anthropic", "claude-3-5-haiku-latest")
+    if k.startswith("AIza"):
+        return ("https://generativelanguage.googleapis.com/v1beta/openai", "openai", "gemini-2.5-flash")
+    if k.startswith("hf_"):
+        return ("https://router.huggingface.co/v1", "openai", "Qwen/Qwen2.5-7B-Instruct")
+    if k.startswith("gsk_"):
+        return ("https://api.groq.com/openai/v1", "openai", "llama-3.3-70b-versatile")
+    if k.startswith("sk-or-"):
+        return ("https://openrouter.ai/api/v1", "openai", "qwen/qwen-2.5-7b-instruct")
+    if k.startswith("fw_"):
+        return (
+            "https://api.fireworks.ai/inference/v1",
+            "openai",
+            "accounts/fireworks/models/qwen2p5-7b-instruct",
+        )
+    if k.startswith("csk-"):
+        return ("https://api.cerebras.ai/v1", "openai", "llama3.1-8b")
+    return ("", "auto", "")
+
+
+def normalize_modal_key_str(raw_key: str) -> str:
+    trimmed = (raw_key or "").strip()
+    m = re.match(r"^(wk-[A-Za-z0-9_-]+)[\s.:,/]+(ws-[A-Za-z0-9_-]+)$", trimmed)
+    return f"{m.group(1)}.{m.group(2)}" if m else trimmed
+
+
+def parse_custom_headers(raw: str | dict | None) -> dict[str, str]:
+    """解析用户自定义请求头（支持 JSON 对象或每行 'Key: Value'），过滤危险跳段头。"""
+    if not raw:
+        return {}
+    out: dict[str, str] = {}
+    if isinstance(raw, dict):
+        items = list(raw.items())
+    else:
+        txt = str(raw).strip()
+        if not txt:
+            return {}
+        if txt.startswith("{"):
+            parsed = json.loads(txt)
+            if not isinstance(parsed, dict):
+                raise ValueError("custom_headers 必须是 JSON 对象或 Key: Value 文本")
+            items = list(parsed.items())
+        else:
+            items = []
+            for line in txt.splitlines():
+                line = line.strip()
+                if not line or ":" not in line:
+                    continue
+                k, v = line.split(":", 1)
+                items.append((k, v))
+    for k, v in items:
+        ks = str(k).strip()
+        vs = str(v).strip()
+        if not ks or ks.lower() in _FORBIDDEN_CUSTOM_HEADERS or "\r" in ks or "\n" in ks or "\r" in vs or "\n" in vs:
+            continue
+        out[ks] = vs
+    return out
+
+
 def validate_external_api_base(url: str) -> str:
-    """校验 OpenAI 兼容接口地址并拦截内网/元数据 SSRF 目标。"""
+    """校验通用外部模型接口地址并拦截内网/云元数据 SSRF 目标（放行 localhost 供 Ollama / LM Studio 使用）。"""
     cleaned = (url or "").strip().rstrip("/")
     parsed = urlparse(cleaned)
     if parsed.scheme not in {"https", "http"} or not parsed.hostname:
         raise ValueError("api_base_url 必须是合法的 http(s) URL")
     host = parsed.hostname.lower()
-    if parsed.scheme == "http" and host not in {"localhost", "127.0.0.1"}:
+    allow_lan = os.environ.get("DANMAKUCURVE_ALLOW_LAN_ENDPOINTS", "").strip() in {"1", "true", "yes"}
+    if parsed.scheme == "http" and host not in {"localhost", "127.0.0.1"} and not allow_lan:
         raise ValueError("外部 API 地址必须使用 https://（localhost 除外）")
     try:
         ip = ipaddress.ip_address(host)
@@ -236,13 +305,228 @@ def validate_external_api_base(url: str) -> str:
             ip.is_link_local
             or ip.is_multicast
             or ip.is_reserved
-            or (ip.is_private and host not in {"localhost", "127.0.0.1"})
+            or (ip.is_private and host not in {"localhost", "127.0.0.1"} and not allow_lan)
         ):
             raise ValueError("已拦截不可路由或内网私有 API 主机地址")
     except ValueError as exc:
         if "已拦截" in str(exc):
             raise
     return cleaned
+
+
+def resolve_universal_endpoint(
+    api_base_url: str,
+    api_key: str,
+    model_name: str,
+    api_protocol: str = "auto",
+    auth_header: str = "auto",
+    custom_headers: str | dict | None = None,
+) -> dict:
+    """将任意服务地址、密钥、协议与请求头统一解析为可直接调用的标准请求描述。"""
+    raw_key = normalize_modal_key_str(api_key or "")
+    inferred_base, inferred_proto, inferred_model = infer_provider_from_key(raw_key)
+    raw_base = (api_base_url or "").strip() or inferred_base
+    if not raw_base:
+        raise ValueError("请提供接口地址 api_base_url 或可自动识别的 API 密钥")
+
+    base = validate_external_api_base(raw_base)
+    parsed = urlparse(base)
+    host = (parsed.hostname or "").lower()
+    is_local = host in {"localhost", "127.0.0.1"}
+
+    proto = (api_protocol or "auto").strip().lower()
+    if proto not in {"auto", "openai", "anthropic", "ollama"}:
+        raise ValueError(f"不支持的 api_protocol: {proto!r}")
+    if proto == "auto":
+        if "anthropic.com" in host or base.endswith("/messages"):
+            proto = "anthropic"
+        elif base.endswith("/api/chat") or base.endswith("/api/generate"):
+            proto = "ollama"
+        elif inferred_proto != "auto" and not (api_base_url or "").strip():
+            proto = inferred_proto
+        else:
+            proto = "openai"
+
+    eff_model = (model_name or "").strip() or inferred_model
+    if not eff_model:
+        eff_model = "claude-3-5-haiku-latest" if proto == "anthropic" else "gpt-4o-mini"
+
+    extra_hdrs = parse_custom_headers(custom_headers)
+    if not raw_key and not is_local and not extra_hdrs:
+        raise ValueError("调用远程 API 时需提供 api_key 或自定义鉴权请求头（本地 localhost 服务可留空）")
+
+    # Construct chat endpoint & models endpoint cleanly (auto-appending /v1 when bare root host is given)
+    path = (parsed.path or "").rstrip("/")
+    if proto == "anthropic":
+        if base.endswith("/messages"):
+            chat_url = base
+            root_v1 = base[: -len("/messages")]
+        elif path.endswith("/v1"):
+            chat_url = f"{base}/messages"
+            root_v1 = base
+        else:
+            chat_url = f"{base}/v1/messages"
+            root_v1 = f"{base}/v1"
+        models_url = f"{root_v1}/models"
+    elif proto == "ollama":
+        root = re.sub(r"/api/(?:chat|generate|tags)$", "", base)
+        chat_url = f"{root}/api/chat"
+        models_url = f"{root}/api/tags"
+    else:
+        if base.endswith("/chat/completions"):
+            chat_url = base
+            v1_base = base[: -len("/chat/completions")]
+        elif not path:
+            v1_base = f"{base}/v1"
+            chat_url = f"{v1_base}/chat/completions"
+        else:
+            v1_base = base
+            chat_url = f"{v1_base}/chat/completions"
+        models_url = v1_base if v1_base.endswith("/models") else f"{v1_base}/models"
+
+    headers: dict[str, str] = {"Content-Type": "application/json"}
+    ah = (auth_header or "auto").strip().lower()
+    if raw_key and ah != "none":
+        if ah == "x-api-key" or (ah == "auto" and proto == "anthropic"):
+            headers["x-api-key"] = raw_key
+        elif ah == "api-key" or (ah == "auto" and "openai.azure.com" in host):
+            headers["api-key"] = raw_key
+        elif ah == "modal" and "." in raw_key and raw_key.startswith("wk-"):
+            k_id, k_sec = raw_key.split(".", 1)
+            headers["Modal-Key"] = k_id
+            headers["Modal-Secret"] = k_sec
+        else:
+            headers["Authorization"] = f"Bearer {raw_key}"
+    if proto == "anthropic":
+        headers.setdefault("anthropic-version", "2023-06-01")
+    headers.update(extra_hdrs)
+
+    return {
+        "protocol": proto,
+        "base": base,
+        "host": host,
+        "is_local": is_local,
+        "chat_url": chat_url,
+        "models_url": models_url,
+        "headers": headers,
+        "model": eff_model,
+    }
+
+
+def call_universal_llm(
+    *,
+    system_prompt: str,
+    user_prompt: str,
+    api_base_url: str,
+    api_key: str,
+    model_name: str,
+    temperature: float = 0.1,
+    api_protocol: str = "auto",
+    auth_header: str = "auto",
+    custom_headers: str | dict | None = None,
+    timeout: int = 45,
+) -> str:
+    """统一调用任意协议（OpenAI 兼容 / Anthropic Messages / Ollama Native）并返回纯文本回复。"""
+    import requests
+
+    spec = resolve_universal_endpoint(
+        api_base_url=api_base_url,
+        api_key=api_key,
+        model_name=model_name,
+        api_protocol=api_protocol,
+        auth_header=auth_header,
+        custom_headers=custom_headers,
+    )
+    proto = spec["protocol"]
+    if proto == "anthropic":
+        payload = {
+            "model": spec["model"],
+            "max_tokens": 2048,
+            "temperature": temperature,
+            "system": system_prompt,
+            "messages": [{"role": "user", "content": user_prompt}],
+        }
+    elif proto == "ollama":
+        payload = {
+            "model": spec["model"],
+            "stream": False,
+            "options": {"temperature": temperature},
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+        }
+    else:
+        payload = {
+            "model": spec["model"],
+            "temperature": temperature,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+        }
+
+    resp = requests.post(spec["chat_url"], headers=spec["headers"], json=payload, timeout=timeout)
+    if resp.status_code >= 400:
+        snippet = (resp.text or "")[:200]
+        raise RuntimeError(f"External API returned HTTP {resp.status_code}: {snippet}")
+
+    body = resp.json()
+    if proto == "anthropic":
+        blocks = body.get("content") or []
+        texts = [str(b.get("text") or "") for b in blocks if isinstance(b, dict)]
+        return "".join(texts).strip()
+    if proto == "ollama" and isinstance(body.get("message"), dict):
+        return str(body["message"].get("content") or "").strip()
+    return str(body["choices"][0]["message"]["content"] or "").strip()
+
+
+def list_universal_models(
+    *,
+    api_base_url: str,
+    api_key: str,
+    api_protocol: str = "auto",
+    auth_header: str = "auto",
+    custom_headers: str | dict | None = None,
+    timeout: int = 15,
+) -> list[str]:
+    """统一探测可用模型列表（支持 /v1/models、Anthropic /v1/models 与本地 Ollama /api/tags 自动回退）。"""
+    import requests
+
+    spec = resolve_universal_endpoint(
+        api_base_url=api_base_url,
+        api_key=api_key,
+        model_name="probe",
+        api_protocol=api_protocol,
+        auth_header=auth_header,
+        custom_headers=custom_headers,
+    )
+    get_headers = {k: v for k, v in spec["headers"].items() if k.lower() != "content-type"}
+    resp = requests.get(spec["models_url"], headers=get_headers, timeout=timeout)
+    # Local Ollama convenience: if user entered http://localhost:11434 and /v1/models failed, try /api/tags
+    if resp.status_code >= 400 and spec["is_local"] and spec["protocol"] == "openai":
+        parsed = urlparse(spec["base"])
+        ollama_tags = f"{parsed.scheme}://{parsed.netloc}/api/tags"
+        alt = requests.get(ollama_tags, headers=get_headers, timeout=timeout)
+        if alt.status_code < 400:
+            resp = alt
+    if resp.status_code >= 400:
+        raise RuntimeError(f"Provider returned HTTP {resp.status_code}: {(resp.text or '')[:200]}")
+
+    payload = resp.json()
+    raw_list = (
+        payload.get("data")
+        or payload.get("models")
+        or (payload if isinstance(payload, list) else [])
+    )
+    models = sorted(
+        {
+            str(item.get("id") or item.get("name") or "").strip()
+            for item in raw_list
+            if isinstance(item, dict) and (item.get("id") or item.get("name"))
+        }
+    )
+    return models
 
 
 def _normalize_items(items) -> list[tuple[float, str]]:
@@ -918,15 +1202,10 @@ def _discover_candidates_openai(
     api_base_url: str,
     api_key: str,
     model_name: str,
+    api_protocol: str = "auto",
+    auth_header: str = "auto",
+    custom_headers: str | dict | None = None,
 ) -> tuple[list[dict], str | None]:
-    import requests
-
-    base = validate_external_api_base(api_base_url)
-    if not (api_key or "").strip():
-        raise ValueError("使用外部大模型自动探测时必须提供 api_key")
-    if not (model_name or "").strip():
-        raise ValueError("使用外部大模型自动探测时必须提供 model_name")
-
     sample_texts = _stratified_sample_texts(norm_items, max_samples=100)
     target_non_default = max(1, max_categories - 1)
     default_hint = "其他" if lang == "zh" else "Other"
@@ -944,28 +1223,21 @@ def _discover_candidates_openai(
         "video_title": title or "",
         "sample_comments": sample_texts,
     }
-    endpoint = base if base.endswith("/chat/completions") else f"{base}/chat/completions"
-    headers = {
-        "Authorization": f"Bearer {api_key.strip()}",
-        "Content-Type": "application/json",
-    }
-    payload = {
-        "model": model_name.strip(),
-        "temperature": 0.2,
-        "messages": [
-            {"role": "system", "content": sys_prompt},
-            {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
-        ],
-    }
-    resp = requests.post(endpoint, headers=headers, json=payload, timeout=45)
-    if resp.status_code >= 400:
-        snippet = (resp.text or "")[:200]
-        raise RuntimeError(f"External API returned HTTP {resp.status_code}: {snippet}")
+    raw_content = call_universal_llm(
+        system_prompt=sys_prompt,
+        user_prompt=json.dumps(user_payload, ensure_ascii=False),
+        api_base_url=api_base_url,
+        api_key=api_key,
+        model_name=model_name,
+        temperature=0.2,
+        api_protocol=api_protocol,
+        auth_header=auth_header,
+        custom_headers=custom_headers,
+        timeout=45,
+    )
 
     try:
-        body = resp.json()
-        content = body["choices"][0]["message"]["content"].strip()
-        content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content, flags=re.I | re.S).strip()
+        content = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_content, flags=re.I | re.S).strip()
         parsed = json.loads(content)
         if isinstance(parsed, dict):
             parsed = next((v for v in parsed.values() if isinstance(v, list)), [])
@@ -1015,6 +1287,9 @@ def discover_taxonomy(
     api_base_url: str | None = None,
     api_key: str | None = None,
     model_name: str | None = None,
+    api_protocol: str = "auto",
+    auth_header: str = "auto",
+    custom_headers: str | dict | None = None,
     lang: str = "auto",
     embedder=None,
     cache=None,
@@ -1057,7 +1332,10 @@ def discover_taxonomy(
             max_categories=max_categories,
             api_base_url=api_base_url or "",
             api_key=api_key or "",
-            model_name=model_name or "gpt-4o-mini",
+            model_name=model_name or "",
+            api_protocol=api_protocol,
+            auth_header=auth_header,
+            custom_headers=custom_headers,
         )
         if llm_cats:
             selected_non_default = llm_cats

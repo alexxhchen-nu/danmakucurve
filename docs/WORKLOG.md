@@ -4,6 +4,17 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-03T15:45:00-06:00` — Universal Any-Endpoint Connection Engine (OpenAI / Anthropic / Ollama / Azure / Modal Proxy / Custom Headers)
+
+- **Parent Commit**: `ba24676`
+- **Files / Scope**: `discover.py`, `api.py`, `modal_app.py`, `DanmakuCurve.ipynb`, `docs/web-deploy.md`, `tests/test_api.py`, `web/src/apiClient.ts`, `web/src/utils/browserDirectAi.ts`, `web/src/components/BackendModal.tsx`, `web/src/App.tsx`.
+- **Key Changes & Decisions**:
+  - Replaced separate provider silos with a single **Universal Model & Compute Connection** screen (`BackendModal.tsx`) and unified multi-protocol adapter (`resolve_universal_endpoint`, `call_universal_llm`, `list_universal_models` in Python + `resolveUniversalBrowserSpec` in TypeScript) so literally any endpoint a user brings runs seamlessly.
+  - Supports 18 quick-fill presets (`DeepSeek`, `Gemini`, `Claude`, `OpenAI`, `OpenRouter`, `硅基流动`, `阿里百炼`, `火山豆包`, `智谱 GLM`, `Kimi`, `Hugging Face`, `Groq`, `Together`, `Modal`, `RunPod`, `Ollama`, `LM Studio`, `Local Backend`) PLUS arbitrary URLs, key-prefix auto-inference (`sk-ant-...`, `AIza...`, `hf_...`, `gsk_...`, `sk-or-...`, `fw_...`, `csk-...`), keyless localhost (`Ollama` / `LM Studio` with `/api/tags` auto-fallback), Anthropic `/v1/messages` (`x-api-key` + `anthropic-version`), Azure `api-key`, Modal Proxy Auth (`wk-...` + `ws-...` auto-joining + `MODAL_REQUIRE_PROXY_AUTH=1` server lock), and arbitrary custom HTTP headers (stripping forbidden hop-by-hop headers).
+- **Verification**: `.venv\Scripts\python.exe -m pytest tests -q` (**152 passed**), `web/` `npm run build` (`tsc -b && vite build` zero warnings).
+
+---
+
 ## `2026-12-03T08:21:00-06:00` — Release `v1.3.0` Live on PyPI (OIDC), GitHub Releases & Cloudflare Pages
 
 - **Release Commit & Tag**: `4898fe9` / annotated tag `v1.3.0`
