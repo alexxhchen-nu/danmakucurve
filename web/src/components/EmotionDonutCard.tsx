@@ -311,6 +311,8 @@ export function EmotionDonutCard({
             <p className="text-[var(--text-secondary)] leading-relaxed">
               {result.meta.backend === "rule"
                 ? t.methodRuleExplain
+                : result.meta.backend === "semantic"
+                ? t.methodSemanticExplain(result.meta.model_name || "BGE/E5")
                 : result.meta.backend === "openai"
                 ? t.methodOpenaiExplain(result.meta.model_name || "LLM")
                 : t.methodLlmExplain(result.meta.model_name || "Qwen")}

@@ -1,7 +1,7 @@
 export type Lang = "zh" | "en";
 export type UiMode = "simple" | "researcher";
 export type SourceType = "sample" | "bilibili" | "upload";
-export type BackendType = "rule" | "openai" | "hf" | "vllm";
+export type BackendType = "rule" | "semantic" | "openai" | "hf" | "vllm";
 
 export interface HealthResponse {
   status: string;
@@ -41,6 +41,42 @@ export interface CustomTaxonomyRow {
   description: string;
   examples: string;
   color: string;
+  is_default?: boolean;
+  estimated_hits?: number;
+  estimated_ratio?: number;
+  sample_quotes?: string[];
+}
+
+export interface DiscoveredCategoryItem {
+  label: string;
+  description: string;
+  examples: string[];
+  color: string;
+  estimated_hits: number;
+  estimated_ratio: number;
+  sample_quotes: string[];
+  is_default: boolean;
+}
+
+export interface DiscoverResponse {
+  name: string;
+  description: string;
+  lang: "zh" | "en";
+  engine: BackendType;
+  embedding_model?: string | null;
+  sample_size: number;
+  total_comments: number;
+  default_label: string;
+  categories: DiscoveredCategoryItem[];
+  unmatched_quotes: string[];
+  yaml: string;
+  elapsed_sec?: number;
+  source?: {
+    title: string;
+    source_type: SourceType;
+    source_ref: string;
+    source_format: string;
+  };
 }
 
 export interface BinSampleComment {

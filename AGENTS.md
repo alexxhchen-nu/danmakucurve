@@ -11,7 +11,7 @@ This file defines the non-negotiable engineering invariants, verification comman
 | Layer | Files | Responsibility |
 |---|---|---|
 | Ingestion & Platform Adapters | `danmaku.py`, `importers.py`, `adapters.py`, `data/*.xml` | Bilibili/Niconico XML, YouTube/Twitch JSON, generic CSV/JSON/JSONL into `(video_sec, text)` |
-| Taxonomy & Labeling | `taxonomy.py`, `taxonomies/*.yaml`, `label.py`, `llm_label.py`, `vllm_label.py`, `distill.py` | External YAML taxonomies, rule/lexicon baseline, Qwen HF/vLLM soft probabilities, optional CPU distilled student |
+| Taxonomy & Labeling | `taxonomy.py`, `discover.py`, `taxonomies/*.yaml`, `label.py`, `llm_label.py`, `vllm_label.py`, `distill.py` | External YAML taxonomies, two-stage dynamic category auto-discovery, rule/lexicon baseline, Qwen HF/vLLM soft probabilities, optional CPU distilled student |
 | Analysis & Calibration | `curve.py`, `calibrate.py`, `validate.py` | Adaptive/relative binning, Top-3 peak summaries, simplex/temperature calibration with CIs, IAA & cross-genre evaluation |
 | Pipeline, Cache & UI | `run.py`, `batch.py`, `cache.py`, `manifest.py`, `app.py`, `make_notebook.py`, `DanmakuCurve.ipynb` | Single/batch CLI, Python API `run.analyze_corpus`, SQLite WAL cache, `run_manifest.json`, bilingual Gradio Web UI, Colab notebook |
 | Specs, Docs & Continuity | `openspec/specs/`, `docs/tutorial.md`, `docs/scaling-roadmap.md`, `docs/WORKLOG.md`, `HANDOFF.md` | 12 OpenSpec capability specs, bilingual user tutorial, roadmap/backlog, timestamped worklog & session handoff |

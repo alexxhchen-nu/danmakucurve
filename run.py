@@ -53,6 +53,8 @@ def _resolve_backend(a):
         if not getattr(a, "student_model", None):
             raise ValueError("使用 --backend student 时必须通过 --student-model 指定 .npz 学生模型路径")
         return "student"
+    if a.backend == "semantic":
+        return "semantic"
     return "rule"
 
 
@@ -101,7 +103,7 @@ def main(argv=None):
     ap.add_argument("--title", default="")
     ap.add_argument("--llm", action="store_true", help="使用本地 HuggingFace Qwen 模型标注并在 CSV 中导出软概率（--backend hf 兼容别名）")
     ap.add_argument("--vllm", action="store_true", help="使用 vLLM 前缀缓存推理后端标注并导出软概率（--backend vllm 快捷开关）")
-    ap.add_argument("--backend", choices=["rule", "hf", "vllm", "student"], default=None, help="标注后端：rule（词表，默认）、hf（HuggingFace）、vllm（vLLM 前缀缓存）、student（轻量蒸馏样例模型）")
+    ap.add_argument("--backend", choices=["rule", "semantic", "hf", "vllm", "student"], default=None, help="标注后端：rule（词表，默认）、semantic（FastEmbed 句向量原型软概率）、hf（HuggingFace）、vllm（vLLM 前缀缓存）、student（轻量蒸馏样例模型）")
     ap.add_argument("--student-model", default=None, help="配合 --backend student 使用的 .npz 学生模型路径")
     ap.add_argument("--model", default=None, help="可选：HF 或 vLLM 使用的模型 ID（默认 Qwen/Qwen2.5-1.5B-Instruct）")
     ap.add_argument("--batch-size", type=int, default=None, help="HF/vLLM 批量推理分块大小")
@@ -115,6 +117,12 @@ def main(argv=None):
     ap.add_argument("--meta-bucket-sec", type=int, default=3600, help="发送时间分桶秒数（必须 > 1，默认 3600）")
     ap.add_argument("--meta-salt", default=None, help="可选主盐（省略时每轮生成临时随机盐）")
     ap.add_argument("--taxonomy", default=None, help="标签体系：内置模板名（zh_danmaku_5 / en_stream_emotions / classroom_feedback）或自定义 YAML 路径")
+    ap.add_argument("--discover-taxonomy", action="store_true", help="启用两阶段动态类别自动探测：先从当前语料自动探测候选分类再打分")
+    ap.add_argument("--discover-engine", choices=["auto", "semantic", "rule"], default="auto", help="阶段 1 类别探测引擎：auto（优先句向量 NMF，未装依赖回退规则）、semantic、rule")
+    ap.add_argument("--discover-max-categories", type=int, default=5, help="自动探测分类总数上限（含兜底类，默认 5，范围 2–10）")
+    ap.add_argument("--discover-out", default=None, help="可选：将自动探测生成的分类体系导出为 YAML 文件")
+    ap.add_argument("--discover-only", action="store_true", help="仅执行阶段 1 类别探测并输出候选列表/YAML，不继续执行阶段 2 打分与绘图")
+    ap.add_argument("--lang", choices=["auto", "zh", "en"], default="auto", help="语料语种路由（默认 auto 自动识别中文与多语）")
     ap.add_argument("--cache-db", default=DEFAULT_CACHE_DB, help="本地 SQLite 缓存数据库路径（默认 .danmakucurve_cache.sqlite）")
     ap.add_argument("--no-cache", action="store_true", help="禁用 SQLite 抓取与标注缓存，强制重算")
     ap.add_argument("--resume", action="store_true", help="批量模式断点续跑：跳过已有完整 PNG/CSV 的条目，仅补跑未完成项")
@@ -258,10 +266,54 @@ def main(argv=None):
                 platform=a.platform,
             )
 
+        if a.discover_taxonomy:
+            from discover import discover_taxonomy
+            from taxonomy import parse_taxonomy_yaml
+
+            try:
+                disc_res = discover_taxonomy(
+                    rows,
+                    title=(a.title or a.video_title or title),
+                    max_categories=a.discover_max_categories,
+                    engine=a.discover_engine,
+                    lang=a.lang,
+                    cache=cache_obj,
+                )
+            except RuntimeError as exc:
+                raise SystemExit(str(exc))
+            if a.discover_out:
+                disc_parent = os.path.dirname(os.path.abspath(a.discover_out))
+                if disc_parent:
+                    os.makedirs(disc_parent, exist_ok=True)
+                with open(a.discover_out, "w", encoding="utf-8") as f:
+                    f.write(disc_res["yaml"])
+            print(f"阶段 1 自动探测完成（引擎: {disc_res['engine']}，共 {len(disc_res['categories'])} 类）：")
+            for cat in disc_res["categories"]:
+                ex_str = "、".join(cat["examples"][:4]) if cat["examples"] else "兜底"
+                print(f"  - {cat['label']} ({cat['estimated_hits']} 条): {cat['description']} [{ex_str}]")
+            if a.discover_only:
+                return disc_res
+            tax = parse_taxonomy_yaml(disc_res["yaml"])
+            active_labels = list(tax.labels)
+
         probs = None
         model_id = None
         prefix_caching_enabled = False
-        if backend_kind in ("hf", "vllm", "student"):
+        if backend_kind == "semantic":
+            from discover import SEMANTIC_MODEL_SPECS, detect_semantic_lang, score_corpus_semantic
+
+            sem_lang = detect_semantic_lang([str(r[1]) for r in rows], lang=a.lang)
+            model_id = SEMANTIC_MODEL_SPECS[sem_lang]["model_id"]
+            try:
+                scored_sem = score_corpus_semantic(
+                    rows, taxonomy=tax, cache=cache_obj, lang=sem_lang
+                )
+            except (ImportError, OSError, RuntimeError) as exc:
+                raise SystemExit(f"语义打分引擎未就绪: {exc}")
+            labeled = [(t, txt, lab) for t, txt, lab, _ in scored_sem]
+            probs = [p for _, _, _, p in scored_sem]
+            backend_desc = f"semantic:{model_id.split('/')[-1]}"
+        elif backend_kind in ("hf", "vllm", "student"):
             from llm_label import build_comment_contexts, label_all_llm
 
             labeler, backend_desc, model_id = _make_labeler(

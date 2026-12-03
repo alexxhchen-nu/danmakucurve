@@ -29,11 +29,13 @@ import {
   Trash2,
   Trees,
   Upload,
+  Wand2,
 } from "lucide-react";
 import type {
   AnalyzeResponse,
   BackendType,
   CustomTaxonomyRow,
+  DiscoverResponse,
   HealthResponse,
   Lang,
   PresetsResponse,
@@ -47,14 +49,24 @@ import {
   fetchPresets,
   getStoredApiBase,
   runAnalyze,
+  runDiscover,
   setStoredApiBase,
 } from "./apiClient";
 import { downloadCsv, downloadManifest } from "./utils/export";
+import { rescoreDemoSnapshot } from "./utils/clientCustomScore";
+import { parseClientUploadFile } from "./utils/danmakuLexicon";
+import {
+  analyzeSemanticInBrowser,
+  discoverSemanticInBrowser,
+  disposeSemanticWorker,
+  type WorkerProgressEvent,
+} from "./utils/semanticClient";
 import { EmotionChart } from "./components/EmotionChart";
 import { PeakCards } from "./components/PeakCards";
 import { CommentInspector } from "./components/CommentInspector";
 import { BackendModal } from "./components/BackendModal";
 import { EmotionDonutCard } from "./components/EmotionDonutCard";
+import { DiscoveryReviewCard } from "./components/DiscoveryReviewCard";
 import { useAnimatedNumber } from "./hooks/useAnimatedNumber";
 import { DEFAULT_PRESETS } from "./defaultPresets";
 
@@ -185,6 +197,11 @@ export default function App() {
 
   // Visualization & Result state
   const [loading, setLoading] = useState<boolean>(false);
+  const [discoverLoading, setDiscoverLoading] = useState<boolean>(false);
+  const [workerProgress, setWorkerProgress] = useState<WorkerProgressEvent | null>(null);
+  const [discoveryResult, setDiscoveryResult] = useState<DiscoverResponse | null>(null);
+  const [discoveryReviewOpen, setDiscoveryReviewOpen] = useState<boolean>(false);
+  const [discoverMaxCategories, setDiscoverMaxCategories] = useState<number>(5);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<AnalyzeResponse | null>(null);
   const [proportion, setProportion] = useState<boolean>(false);
@@ -193,6 +210,12 @@ export default function App() {
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const t = getCopy(lang);
+
+  useEffect(() => {
+    return () => {
+      void disposeSemanticWorker();
+    };
+  }, []);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -280,10 +303,128 @@ export default function App() {
     loadBackendInfo(apiBase);
   }, [apiBase, loadBackendInfo]);
 
+  const resolveClientTaxonomyRows = useCallback(
+    (activeTaxonomy: string, activeCustomRows: CustomTaxonomyRow[]): CustomTaxonomyRow[] => {
+      if (activeTaxonomy === "__custom__") return activeCustomRows;
+      const found = presets.taxonomies.find((tx) => tx.id === activeTaxonomy);
+      if (!found) return activeCustomRows;
+      return found.labels.map((lab) => ({
+        label: lab,
+        description: found.descriptions[lab] || "",
+        examples: (found.examples[lab] || []).join(", "),
+        color: found.colors[lab] || "#94a3b8",
+        is_default: lab === found.default_label,
+      }));
+    },
+    [presets.taxonomies]
+  );
+
+  const loadClientCorpusItems = useCallback(
+    async (
+      activeSource: SourceType,
+      activeSample: string
+    ): Promise<{
+      items: Array<[number, string]>;
+      title: string;
+      format: string;
+      ref: string;
+    }> => {
+      if (activeSource === "sample") {
+        const res = await fetch(`/demo/${activeSample}.json`);
+        if (!res.ok) throw new Error(`Demo snapshot unavailable (HTTP ${res.status})`);
+        const data = (await res.json()) as AnalyzeResponse;
+        return {
+          items: data.comments.map((c) => [c.sec, c.text]),
+          title: titleOverride.trim() || data.meta.title,
+          format: data.meta.source_format || "xml",
+          ref: data.meta.source_ref || activeSample,
+        };
+      }
+      if (activeSource === "upload") {
+        if (!uploadedFile) {
+          throw new Error(
+            lang === "zh" ? "请先选择要上传的弹幕文件" : "Please select a danmaku file to upload first."
+          );
+        }
+        const parsed = await parseClientUploadFile(uploadedFile);
+        if (parsed.items.length === 0) {
+          throw new Error(
+            lang === "zh"
+              ? "未在上传文件中解析出有效弹幕记录，请检查文件格式"
+              : "No valid timestamped comments were found in the uploaded file."
+          );
+        }
+        return {
+          items: parsed.items,
+          title: titleOverride.trim() || parsed.title,
+          format: parsed.format,
+          ref: uploadedFile.name,
+        };
+      }
+      throw new Error("Bilibili URL requires a connected backend or Google Colab tunnel.");
+    },
+    [lang, titleOverride, uploadedFile]
+  );
+
   const executeAnalyze = useCallback(
-    async (override?: { sourceType?: SourceType; sampleId?: string }) => {
+    async (override?: {
+      sourceType?: SourceType;
+      sampleId?: string;
+      taxonomyId?: string;
+      customRows?: CustomTaxonomyRow[];
+    }) => {
       const activeSource = override?.sourceType ?? sourceType;
       const activeSample = override?.sampleId ?? sampleId;
+      const activeTaxonomy = override?.taxonomyId ?? taxonomyId;
+      const activeCustomRows = override?.customRows ?? customRows;
+
+      const requestedBackend: BackendType =
+        mode === "researcher"
+          ? backend
+          : activeTaxonomy === "__custom__" && discoveryResult?.engine === "semantic"
+          ? "semantic"
+          : !health && activeSource === "upload"
+          ? "semantic"
+          : "rule";
+
+      const runInBrowserWorker =
+        (!health && activeSource !== "bilibili" && (activeSource === "upload" || requestedBackend === "semantic")) ||
+        (Boolean(health) &&
+          requestedBackend === "semantic" &&
+          !health?.backends.includes("semantic") &&
+          activeSource !== "bilibili");
+
+      if (runInBrowserWorker) {
+        setLoading(true);
+        setError(null);
+        setSelectedBin(null);
+        setWorkerProgress(null);
+        try {
+          const corpus = await loadClientCorpusItems(activeSource, activeSample);
+          const rowsToScore = resolveClientTaxonomyRows(activeTaxonomy, activeCustomRows);
+          const browserRes = await analyzeSemanticInBrowser(
+            {
+              items: corpus.items,
+              rows: rowsToScore,
+              title: corpus.title,
+              sourceType: activeSource,
+              sourceRef: corpus.ref,
+              sourceFormat: corpus.format,
+              binSec: mode === "researcher" && binMode === "custom" ? binSecInput : "auto",
+              relativeProgress: mode === "researcher" ? relativeProgress : false,
+              lang: "auto",
+            },
+            (ev) => setWorkerProgress(ev)
+          );
+          setResult(browserRes);
+        } catch (err) {
+          setError(err instanceof Error ? err.message : String(err));
+        } finally {
+          setWorkerProgress(null);
+          setLoading(false);
+        }
+        return;
+      }
 
       // Zero-config static demo mode when no backend is connected yet
       if (!health) {
@@ -295,7 +436,11 @@ export default function App() {
             const res = await fetch(`/demo/${activeSample}.json`);
             if (!res.ok) throw new Error(`Demo snapshot unavailable (HTTP ${res.status})`);
             const data = (await res.json()) as AnalyzeResponse;
-            setResult(data);
+            const finalData =
+              activeTaxonomy === "__custom__"
+                ? rescoreDemoSnapshot(data, activeCustomRows)
+                : data;
+            setResult(finalData);
           } catch (err) {
             setError(err instanceof Error ? err.message : String(err));
           } finally {
@@ -321,19 +466,22 @@ export default function App() {
         fd.append("file", uploadedFile);
       }
 
-      fd.append("taxonomy_id", taxonomyId);
-      if (taxonomyId === "__custom__") {
-        fd.append("custom_taxonomy_json", JSON.stringify(customRows));
+      fd.append("taxonomy_id", activeTaxonomy);
+      if (activeTaxonomy === "__custom__") {
+        fd.append("custom_taxonomy_json", JSON.stringify(activeCustomRows));
       }
       fd.append("bin_sec", mode === "researcher" && binMode === "custom" ? binSecInput : "auto");
       fd.append("relative_progress", String(mode === "researcher" ? relativeProgress : false));
-      const activeBackend = mode === "researcher" ? backend : "rule";
+      const activeBackend =
+        requestedBackend === "semantic" && !health.backends.includes("semantic")
+          ? "rule"
+          : requestedBackend;
       fd.append("backend", activeBackend);
       if (activeBackend === "openai") {
         fd.append("api_base_url", extApiBaseUrl.trim());
         fd.append("api_key", extApiKey.trim());
         fd.append("model_name", extModelName.trim());
-      } else if (activeBackend !== "rule") {
+      } else if (activeBackend === "hf" || activeBackend === "vllm") {
         fd.append("model_name", modelName);
       }
       if (mode === "researcher" && titleOverride.trim()) {
@@ -358,6 +506,7 @@ export default function App() {
       uploadedFile,
       taxonomyId,
       customRows,
+      discoveryResult,
       mode,
       binMode,
       binSecInput,
@@ -368,13 +517,164 @@ export default function App() {
       extApiKey,
       extModelName,
       titleOverride,
+      loadClientCorpusItems,
+      resolveClientTaxonomyRows,
     ]
   );
+
+  const applyDiscoveryResponse = useCallback((disc: DiscoverResponse) => {
+    const mappedRows: CustomTaxonomyRow[] = disc.categories.map((c) => ({
+      label: c.label,
+      description: c.description,
+      examples: c.examples.join(", "),
+      color: c.color,
+      is_default: c.is_default,
+      estimated_hits: c.estimated_hits,
+      estimated_ratio: c.estimated_ratio,
+      sample_quotes: c.sample_quotes,
+    }));
+    setCustomRows(mappedRows);
+    setDiscoveryResult(disc);
+    setDiscoveryReviewOpen(true);
+  }, []);
+
+  const executeDiscover = useCallback(
+    async (forceSemantic = false) => {
+      setError(null);
+      const wantBrowserSemantic =
+        (!health &&
+          sourceType !== "bilibili" &&
+          (sourceType === "upload" ||
+            forceSemantic ||
+            (mode === "researcher" && backend === "semantic"))) ||
+        (Boolean(health) &&
+          !health?.backends.includes("semantic") &&
+          sourceType !== "bilibili" &&
+          (forceSemantic || (mode === "researcher" && backend === "semantic")));
+
+      if (wantBrowserSemantic) {
+        setDiscoverLoading(true);
+        setWorkerProgress(null);
+        try {
+          const corpus = await loadClientCorpusItems(sourceType, sampleId);
+          const disc = await discoverSemanticInBrowser(
+            {
+              items: corpus.items,
+              title: corpus.title,
+              maxCategories: mode === "researcher" ? discoverMaxCategories : 5,
+              lang: "auto",
+            },
+            (ev) => setWorkerProgress(ev)
+          );
+          applyDiscoveryResponse(disc);
+        } catch (err) {
+          setError(err instanceof Error ? err.message : String(err));
+        } finally {
+          setWorkerProgress(null);
+          setDiscoverLoading(false);
+        }
+        return;
+      }
+
+      if (!health) {
+        if (sourceType === "sample") {
+          setDiscoverLoading(true);
+          try {
+            const res = await fetch(`/demo/discover_${sampleId}.json`);
+            if (!res.ok) throw new Error(`Discovery snapshot unavailable (HTTP ${res.status})`);
+            const disc = (await res.json()) as DiscoverResponse;
+            applyDiscoveryResponse(disc);
+          } catch (err) {
+            setError(err instanceof Error ? err.message : String(err));
+          } finally {
+            setDiscoverLoading(false);
+          }
+          return;
+        }
+        setBackendModalOpen(true);
+        return;
+      }
+
+      setDiscoverLoading(true);
+      const fd = new FormData();
+      fd.append("source_type", sourceType);
+      if (sourceType === "sample") {
+        fd.append("sample_id", sampleId);
+      } else if (sourceType === "bilibili") {
+        fd.append("url", bilibiliUrl.trim());
+      } else if (sourceType === "upload" && uploadedFile) {
+        fd.append("file", uploadedFile);
+      }
+      fd.append("max_categories", String(mode === "researcher" ? discoverMaxCategories : 5));
+      const discBackend = forceSemantic
+        ? health.backends.includes("semantic")
+          ? "semantic"
+          : "auto"
+        : mode === "researcher" && backend === "openai"
+        ? "openai"
+        : mode === "researcher" && backend === "rule"
+        ? "rule"
+        : "auto";
+      fd.append("backend", discBackend);
+      if (discBackend === "openai") {
+        fd.append("api_base_url", extApiBaseUrl.trim());
+        fd.append("api_key", extApiKey.trim());
+        fd.append("model_name", extModelName.trim());
+      }
+      if (mode === "researcher" && titleOverride.trim()) {
+        fd.append("title", titleOverride.trim());
+      }
+
+      try {
+        const disc = await runDiscover(apiBase, fd);
+        applyDiscoveryResponse(disc);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setDiscoverLoading(false);
+      }
+    },
+    [
+      apiBase,
+      health,
+      sourceType,
+      sampleId,
+      bilibiliUrl,
+      uploadedFile,
+      mode,
+      discoverMaxCategories,
+      backend,
+      extApiBaseUrl,
+      extApiKey,
+      extModelName,
+      titleOverride,
+      applyDiscoveryResponse,
+      loadClientCorpusItems,
+    ]
+  );
+
+  const handleConfirmDiscovered = () => {
+    setTaxonomyId("__custom__");
+    setDiscoveryReviewOpen(false);
+    executeAnalyze({ taxonomyId: "__custom__", customRows });
+  };
+
+  const handleResetDefaultTaxonomy = () => {
+    setTaxonomyId("zh_danmaku_5");
+    setDiscoveryReviewOpen(false);
+    setDiscoveryResult(null);
+    if (result) {
+      executeAnalyze({ taxonomyId: "zh_danmaku_5" });
+    }
+  };
 
   const handleQuickSample = (id: string) => {
     setSourceType("sample");
     setSampleId(id);
-    executeAnalyze({ sourceType: "sample", sampleId: id });
+    setDiscoveryReviewOpen(false);
+    setDiscoveryResult(null);
+    setTaxonomyId("zh_danmaku_5");
+    executeAnalyze({ sourceType: "sample", sampleId: id, taxonomyId: "zh_danmaku_5" });
   };
 
   const dominantNonNeutral = result
@@ -393,7 +693,7 @@ export default function App() {
     <div className="min-h-screen flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       {/* Top Studio Header */}
       <header className="sticky top-0 z-30 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/90 backdrop-blur-md">
-        {loading && (
+        {(loading || discoverLoading) && (
           <div
             className="loading-bar-track absolute inset-x-0 bottom-0 h-[2.5px]"
             role="progressbar"
@@ -575,7 +875,7 @@ export default function App() {
 
               <button
                 type="button"
-                disabled={loading || !health}
+                disabled={loading || (!health && sourceType === "bilibili")}
                 onClick={() => executeAnalyze()}
                 title={t.runBtn}
                 aria-label={t.runBtn}
@@ -671,7 +971,16 @@ export default function App() {
                       <button
                         key={s.id}
                         type="button"
-                        onClick={() => setSampleId(s.id)}
+                        onClick={() => {
+                          if (s.id !== sampleId) {
+                            setSampleId(s.id);
+                            if (discoveryResult) {
+                              setDiscoveryResult(null);
+                              setDiscoveryReviewOpen(false);
+                              setTaxonomyId("zh_danmaku_5");
+                            }
+                          }
+                        }}
                         className={`card-lift w-full text-left px-3 py-2.5 rounded-xl border text-xs cursor-pointer flex items-center gap-3 ${
                           isActive
                             ? "border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--text-primary)]"
@@ -705,7 +1014,7 @@ export default function App() {
             )}
 
             {sourceType === "bilibili" && (
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 <input
                   type="text"
                   value={bilibiliUrl}
@@ -716,6 +1025,34 @@ export default function App() {
                 <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
                   {t.bilibiliHint}
                 </p>
+                {!health && (
+                  <div className="rounded-lg border border-[var(--accent-primary)]/30 bg-[var(--accent-soft)] p-2.5 space-y-2 text-[11px]">
+                    <p className="text-[var(--text-secondary)] leading-relaxed">
+                      {lang === "zh"
+                        ? "静态网页受浏览器跨域限制无法直接拉取 B 站接口。推荐一键打开 Google Colab 免费 T4 GPU 运行，或连接云端隧道："
+                        : "Static pages cannot fetch Bilibili directly due to browser CORS. Run on free Google Colab T4 GPU or connect a backend tunnel:"}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <a
+                        href="https://colab.research.google.com/github/alexxhchen-nu/danmakucurve/blob/main/DanmakuCurve.ipynb"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="pressable inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[var(--accent-primary)] text-white font-medium hover:bg-[var(--accent-hover)]"
+                      >
+                        <span>{lang === "zh" ? "打开 Colab T4 笔记本" : "Open Colab T4"}</span>
+                        <ArrowUpRight className="w-3 h-3" />
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => setBackendModalOpen(true)}
+                        className="pressable inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] cursor-pointer"
+                      >
+                        <Server className="w-3 h-3 text-[var(--accent-primary)]" />
+                        <span>{lang === "zh" ? "连接 Colab 隧道" : "Connect Tunnel"}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -749,6 +1086,13 @@ export default function App() {
                       : t.uploadHint}
                   </div>
                 </button>
+                {!health && (
+                  <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                    {lang === "zh"
+                      ? "零后端直跑：文件仅在当前浏览器本地通过 WebGPU / WASM 句向量计算，不会上传服务器。"
+                      : "Zero-backend mode: parsed and scored locally in your browser via WebGPU / WASM."}
+                  </p>
+                )}
               </div>
             )}
           </div>
@@ -756,10 +1100,46 @@ export default function App() {
           {/* 2. Taxonomy Template (Researcher Mode only — Simple Mode stays clean & zero-clutter) */}
           {mode === "researcher" && (
           <div className="space-y-2 pt-3 border-t border-[var(--border-hairline)]">
-            <label className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
-              <Tags className="w-3.5 h-3.5 text-[var(--text-muted)]" strokeWidth={1.8} />
-              <span>{t.taxonomyHeading}</span>
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+                <Tags className="w-3.5 h-3.5 text-[var(--text-muted)]" strokeWidth={1.8} />
+                <span>{t.taxonomyHeading}</span>
+              </label>
+              <div className="flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
+                <span>{t.discoverMaxCountLabel}</span>
+                <select
+                  value={discoverMaxCategories}
+                  onChange={(e) => setDiscoverMaxCategories(Number(e.target.value))}
+                  className="px-1.5 py-0.5 rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)] tabular-nums"
+                >
+                  {[4, 5, 6, 7].map((n) => (
+                    <option key={n} value={n}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={discoverLoading || loading}
+              onClick={() => executeDiscover(false)}
+              className="pressable w-full py-2 px-3 rounded-lg border border-[var(--accent-primary)]/40 bg-[var(--accent-soft)] hover:border-[var(--accent-primary)] text-[var(--accent-primary)] text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              {discoverLoading ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>{t.discoveringBtn}</span>
+                </>
+              ) : (
+                <>
+                  <Wand2 className="w-3.5 h-3.5" />
+                  <span>{t.discoverBtn}</span>
+                </>
+              )}
+            </button>
+
             <select
               value={taxonomyId}
               onChange={(e) => setTaxonomyId(e.target.value)}
@@ -931,6 +1311,7 @@ export default function App() {
                   className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)]"
                 >
                   <option value="rule">{t.backendRule}</option>
+                  <option value="semantic">{t.backendSemantic}</option>
                   <option value="openai">{t.backendOpenai}</option>
                   <option value="hf" disabled={!health?.backends.includes("hf")}>
                     {t.backendHf}
@@ -1078,6 +1459,30 @@ export default function App() {
             </div>
           )}
 
+          {/* Simple Mode 1-Click Dynamic Category Auto-Discovery Trigger */}
+          {mode === "simple" && (
+            <div className="space-y-1.5 pt-2 border-t border-[var(--border-hairline)]">
+              <button
+                type="button"
+                disabled={discoverLoading || loading}
+                onClick={() => executeDiscover(false)}
+                className="pressable w-full py-2 px-3 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-subtle)]/75 hover:border-[var(--accent-primary)] hover:bg-[var(--accent-soft)] text-xs font-medium text-[var(--text-primary)] flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {discoverLoading ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent-primary)]" />
+                    <span>{t.discoveringBtn}</span>
+                  </>
+                ) : (
+                  <>
+                    <Wand2 className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                    <span>{t.discoverBtn}</span>
+                  </>
+                )}
+              </button>
+            </div>
+          )}
+
           {/* Primary CTA */}
           <button
             type="button"
@@ -1090,8 +1495,8 @@ export default function App() {
                 <Loader2 className="w-4 h-4 animate-spin" />
                 <span>{t.runningBtn}</span>
               </>
-            ) : !health && sourceType !== "sample" ? (
-              <span>{lang === "zh" ? "连接引擎以分析个人数据" : "Connect Engine to Analyze"}</span>
+            ) : !health && sourceType === "bilibili" ? (
+              <span>{lang === "zh" ? "连接 Colab / 引擎以抓取 B 站" : "Connect Colab / Engine"}</span>
             ) : (
               <span>{t.runBtn}</span>
             )}
@@ -1116,16 +1521,24 @@ export default function App() {
 
         {/* Main Analytical Stage */}
         <main className="space-y-5 min-w-0">
-          {/* Inline Loading Status Bar when re-running analysis over existing results */}
-          {loading && (
+          {/* Inline Loading Status Bar when running analysis or browser semantic Worker */}
+          {(loading || discoverLoading) && (
             <div className="animate-stage-enter rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3 space-y-2">
               <div className="flex items-center justify-between gap-2 text-xs">
                 <div className="flex items-center gap-2 font-medium text-[var(--text-primary)]">
                   <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent-primary)]" />
-                  <span>{t.runningBtn}</span>
+                  <span>{discoverLoading ? t.discoveringBtn : t.runningBtn}</span>
                 </div>
-                <span className="text-[11px] text-[var(--text-muted)]">
-                  {sourceType === "bilibili"
+                <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
+                  {workerProgress
+                    ? workerProgress.stage === "download"
+                      ? lang === "zh"
+                        ? `正在下载本地句向量模型 (${workerProgress.modelId.split("/").pop()}) · ${workerProgress.pct}%`
+                        : `Downloading model (${workerProgress.modelId.split("/").pop()}) · ${workerProgress.pct}%`
+                      : lang === "zh"
+                      ? `正在编码弹幕句向量 · ${workerProgress.pct}%`
+                      : `Encoding comment vectors · ${workerProgress.pct}%`
+                    : sourceType === "bilibili"
                     ? lang === "zh"
                       ? "正在抓取并分类 B 站弹幕..."
                       : "Fetching & scoring Bilibili comments..."
@@ -1134,8 +1547,15 @@ export default function App() {
                     : "Computing emotion timeline & peaks..."}
                 </span>
               </div>
-              <div className="loading-bar-track h-1.5 w-full rounded-full">
-                <div className="loading-bar-fill rounded-full" />
+              <div className="loading-bar-track h-1.5 w-full rounded-full overflow-hidden">
+                {workerProgress ? (
+                  <div
+                    className="h-full bg-[var(--accent-primary)] transition-all duration-200 rounded-full"
+                    style={{ width: `${Math.max(4, Math.min(100, workerProgress.pct))}%` }}
+                  />
+                ) : (
+                  <div className="loading-bar-fill rounded-full" />
+                )}
               </div>
             </div>
           )}
@@ -1154,8 +1574,67 @@ export default function App() {
             </div>
           )}
 
+          {/* Stage 1: Dynamic Category Auto-Discovery Review & Confirmation Workbench */}
+          {discoveryResult && discoveryReviewOpen && (
+            <DiscoveryReviewCard
+              discovery={discoveryResult}
+              rows={customRows}
+              lang={lang}
+              loading={loading}
+              discoverLoading={discoverLoading}
+              onChangeRows={setCustomRows}
+              onConfirm={handleConfirmDiscovered}
+              onResetDefault={handleResetDefaultTaxonomy}
+              onRediscoverSemantic={() => executeDiscover(true)}
+            />
+          )}
+
+          {/* Compact Active Dynamic Taxonomy Strip after Stage 2 Confirmation */}
+          {discoveryResult && !discoveryReviewOpen && taxonomyId === "__custom__" && (
+            <div className="animate-chip-pop rounded-xl border border-[var(--accent-primary)]/35 bg-[var(--bg-surface)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <span className="inline-flex items-center gap-1 font-semibold text-[var(--accent-primary)]">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>{t.discoverActiveTag(customRows.filter((r) => r.label.trim()).length)}</span>
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {customRows
+                    .filter((r) => r.label.trim())
+                    .map((r, idx) => (
+                      <span
+                        key={idx}
+                        className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[var(--text-primary)]"
+                      >
+                        <span
+                          className="w-1.5 h-1.5 rounded-full"
+                          style={{ backgroundColor: r.color || "#94a3b8" }}
+                        />
+                        <span>{r.label}</span>
+                      </span>
+                    ))}
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setDiscoveryReviewOpen(true)}
+                  className="pressable px-2.5 py-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] hover:border-[var(--accent-primary)] text-[var(--text-primary)] font-medium cursor-pointer"
+                >
+                  {t.discoverEditAgain}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResetDefaultTaxonomy}
+                  className="pressable px-2 py-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  {t.discoverResetBtn}
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Welcome Empty State */}
-          {!result && !loading && (
+          {!result && !loading && !discoveryReviewOpen && (
             <section className="animate-stage-enter rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden">
               <div className="bg-[var(--hero-bg)] text-[var(--hero-ink)] px-6 py-8 sm:px-10 sm:py-11">
                 <div className="max-w-3xl">
@@ -1239,6 +1718,8 @@ export default function App() {
                         {t.metaEngineLabel}:{" "}
                         {result.meta.backend === "rule"
                           ? t.engineShortRule
+                          : result.meta.backend === "semantic"
+                          ? t.engineShortSemantic
                           : result.meta.backend === "openai"
                           ? t.engineShortOpenai
                           : result.meta.backend === "vllm"

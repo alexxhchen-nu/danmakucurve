@@ -3,10 +3,14 @@
 基于 Python 标准库 sqlite3，开启 WAL 模式与写入锁，支持并发抓取与跨运行复用。
 """
 from datetime import datetime, timezone
+import hashlib
 import json
 import os
 import sqlite3
 import threading
+import unicodedata
+
+import numpy as np
 
 DEFAULT_CACHE_DB = ".danmakucurve_cache.sqlite"
 
@@ -74,6 +78,18 @@ class DanmakuCache:
                     probs_json TEXT NOT NULL,
                     created_at TEXT NOT NULL,
                     PRIMARY KEY (backend_id, taxonomy_hash, context_hash, text)
+                )
+                """
+            )
+            self._conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS embedding_cache (
+                    model_id TEXT NOT NULL,
+                    text_sha256 TEXT NOT NULL,
+                    dim INTEGER NOT NULL,
+                    vec_f16 BLOB NOT NULL,
+                    created_at TEXT NOT NULL,
+                    PRIMARY KEY (model_id, text_sha256)
                 )
                 """
             )
@@ -232,3 +248,85 @@ class DanmakuCache:
                     """,
                     rows,
                 )
+
+    @staticmethod
+    def _embedding_key(text, prefix=""):
+        norm = unicodedata.normalize("NFKC", str(text)).strip()
+        payload = f"{prefix or ''}{norm}".encode("utf-8")
+        return hashlib.sha256(payload).hexdigest()
+
+    def get_embeddings_bulk(self, model_id, texts, prefix=""):
+        """按 (model_id, sha256(prefix + NFKC(text))) 批量读取缓存向量并重做 L2 归一化，返回 {raw_text: np.ndarray(float32)}。"""
+        unique_texts = list(dict.fromkeys(str(t) for t in (texts or [])))
+        if not unique_texts:
+            return {}
+        hash_to_texts = {}
+        for t in unique_texts:
+            h = self._embedding_key(t, prefix=prefix)
+            hash_to_texts.setdefault(h, []).append(t)
+
+        all_hashes = list(hash_to_texts.keys())
+        chunk_size = 450
+        found = {}
+        m_id = str(model_id)
+        with self._lock:
+            for start in range(0, len(all_hashes), chunk_size):
+                chunk = all_hashes[start : start + chunk_size]
+                placeholders = ",".join("?" for _ in chunk)
+                sql = (
+                    f"SELECT text_sha256, dim, vec_f16 FROM embedding_cache "
+                    f"WHERE model_id = ? AND text_sha256 IN ({placeholders})"
+                )
+                for h_val, dim, blob in self._conn.execute(sql, [m_id, *chunk]):
+                    arr = np.frombuffer(blob, dtype=np.float16).astype(np.float32).copy()
+                    if arr.shape[0] != int(dim):
+                        continue
+                    norm = float(np.linalg.norm(arr))
+                    if norm > 0:
+                        arr /= norm
+                    for orig_t in hash_to_texts.get(h_val, ()):
+                        found[orig_t] = arr
+        return found
+
+    def put_embeddings_bulk(self, model_id, items, prefix="", max_rows=200000):
+        """批量写入 L2 归一化后的半精度向量块，并在超过 max_rows 时淘汰最旧 10% 记录。"""
+        if not items:
+            return
+        now = _now_utc()
+        m_id = str(model_id)
+        rows = []
+        for txt, vec in items:
+            arr = np.asarray(vec, dtype=np.float32).reshape(-1)
+            if arr.size == 0:
+                continue
+            norm = float(np.linalg.norm(arr))
+            if norm > 0:
+                arr = arr / norm
+            h_val = self._embedding_key(txt, prefix=prefix)
+            rows.append((m_id, h_val, int(arr.size), arr.astype(np.float16).tobytes(), now))
+        if not rows:
+            return
+        with self._lock:
+            with self._conn:
+                self._conn.executemany(
+                    """
+                    INSERT OR REPLACE INTO embedding_cache (model_id, text_sha256, dim, vec_f16, created_at)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    rows,
+                )
+                if max_rows and max_rows > 0:
+                    total = self._conn.execute("SELECT COUNT(*) FROM embedding_cache").fetchone()[0]
+                    if total > max_rows:
+                        evict_n = max(total - max_rows, max(1, max_rows // 10))
+                        self._conn.execute(
+                            """
+                            DELETE FROM embedding_cache
+                            WHERE rowid IN (
+                                SELECT rowid FROM embedding_cache
+                                ORDER BY created_at ASC
+                                LIMIT ?
+                            )
+                            """,
+                            (int(evict_n),),
+                        )

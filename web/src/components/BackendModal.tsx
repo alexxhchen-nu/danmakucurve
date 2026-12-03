@@ -23,11 +23,12 @@ interface BackendModalProps {
   onSave: (newBase: string, health: HealthResponse | null) => void;
 }
 
-const LOCAL_CMD = 'uvx --from "danmakucurve[api]" danmakucurve-api --port 8000';
+const LOCAL_CMD = 'uvx --from "danmakucurve[api,discover]" danmakucurve-api --port 8000';
+const COLAB_NOTEBOOK_URL =
+  "https://colab.research.google.com/github/alexxhchen-nu/danmakucurve/blob/main/DanmakuCurve.ipynb";
 
-const COLAB_SNIPPET = `# 在 Google Colab (Runtime -> T4 GPU) 运行此单元格
-!pip -q install git+https://github.com/alexxhchen-nu/danmakucurve.git
-!pip -q install "fastapi>=0.110" "uvicorn[standard]>=0.29" "python-multipart>=0.0.9" torch transformers accelerate
+const COLAB_SNIPPET = `# 在 Google Colab (Runtime -> T4 GPU) 运行此单元格：同时开启 CUDA 句向量语义发现 + Qwen 大模型
+!pip -q install "git+https://github.com/alexxhchen-nu/danmakucurve.git#egg=danmakucurve[api,discover,llm]" onnxruntime-gpu
 !wget -q https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -O /usr/local/bin/cloudflared
 !chmod +x /usr/local/bin/cloudflared
 
@@ -197,12 +198,12 @@ export function BackendModal({
                 <span>{isZh ? "方式 2：免费 Google Colab GPU（支持 Qwen 大模型）" : "Option 2: Free Google Colab GPU (Qwen LLM)"}</span>
               </div>
               <a
-                href="https://colab.research.google.com/"
+                href={COLAB_NOTEBOOK_URL}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent-primary)] hover:underline"
               >
-                <span>{isZh ? "打开 Colab" : "Open Colab"}</span>
+                <span>{isZh ? "一键打开官方 Colab 笔记本" : "Open Official Colab Notebook"}</span>
                 <ExternalLink className="w-3 h-3" />
               </a>
             </div>

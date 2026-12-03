@@ -1,0 +1,1235 @@
+"""两阶段动态类别自动探测与零样本句向量原型打分（Dynamic Category Auto-Discovery & Semantic Scoring）。
+
+遵循 docs/specs/0001-dynamic-category-discovery.md：
+- 阶段 1：支持基于 FastEmbed ONNX 句向量 + 加权语义关键词 NMF 的真语义发现（engine='semantic'，在 Colab GPU 上自动启用 CUDA 加速），
+          未装可选依赖时在 engine='auto' 下平滑回退至毫秒级离线词面+词性名词聚类（engine='rule'），亦支持 OpenAI 兼容接口归纳（engine='openai'）。
+- 阶段 2：复用同一句向量空间与 SQLite embedding_cache 执行分模型标定的保序余弦原型软概率打分（score_corpus_semantic），
+          严格满足 sum(probs) == 1.0 与 argmax(probs) == label。
+"""
+from __future__ import annotations
+
+from collections import Counter
+import ipaddress
+import json
+import math
+import os
+import re
+import threading
+import unicodedata
+from urllib.parse import urlparse
+import warnings
+
+import numpy as np
+
+with warnings.catch_warnings():
+    warnings.simplefilter("ignore")
+    import jieba
+    import jieba.posseg as pseg
+
+from label import label_all
+from taxonomy import (
+    DEFAULT_NEUTRAL_COLOR,
+    DEFAULT_PALETTE,
+    taxonomy_from_dict,
+)
+
+jieba.setLogLevel(60)
+
+SHARED_SPAM_REGEX = (
+    r"藩茄|富豪股神|全款购|"
+    r"^(?:正在看|正在刷弹幕|弹幕飞过|学到了|打卡|前排|路过|来了|第一|沙发|入站必刷|first|here|watching|[0-9\s\W_]+)$"
+)
+_SPAM_PATTERN_STR = SHARED_SPAM_REGEX
+_SPAM_RE = re.compile(SHARED_SPAM_REGEX, re.I)
+
+SEMANTIC_MODEL_SPECS = {
+    "zh": {
+        "model_id": "BAAI/bge-small-zh-v1.5",
+        "onnx_id": "Xenova/bge-small-zh-v1.5",
+        "dim": 512,
+        "pooling": "cls",
+        "query_prefix": "",
+        "passage_prefix": "",
+        "theta": 0.38,
+        "tau": 0.06,
+    },
+    "multilingual": {
+        "model_id": "intfloat/multilingual-e5-small",
+        "onnx_id": "Xenova/multilingual-e5-small",
+        "dim": 384,
+        "pooling": "mean",
+        "query_prefix": "query: ",
+        "passage_prefix": "passage: ",
+        "theta": 0.79,
+        "tau": 0.03,
+    },
+}
+
+ZH_STOPWORDS = frozenset(
+    {
+        "这个", "那个", "什么", "怎么", "为什么", "不是", "没有", "可以", "就是", "还是",
+        "一个", "一下", "一样", "一直", "已经", "自己", "我们", "你们", "他们", "它们",
+        "这么", "那么", "觉得", "感觉", "知道", "看到", "出来", "起来", "进去",
+        "真的", "真是", "其实", "而且", "因为", "所以", "如果", "但是", "然后", "或者",
+        "视频", "弹幕", "里面", "后面", "前面", "上面", "下面", "今天", "现在", "时候",
+        "这里", "那里", "这种", "那种", "有点", "一些", "一点", "完全", "居然", "竟然",
+        "哈哈哈", "哈哈", "正在", "应该", "可能", "不会", "不能", "不要", "只是", "还有",
+        "半夜", "刷到", "一碗", "请问", "看到", "大师级", "顶级", "天气",
+    }
+)
+_ZH_STOPWORDS = ZH_STOPWORDS
+
+EN_STOPWORDS = frozenset(
+    {
+        "the", "and", "for", "that", "this", "with", "you", "are", "was", "were",
+        "have", "has", "had", "not", "but", "what", "when", "where", "who", "why",
+        "how", "from", "they", "them", "their", "there", "here", "just", "like",
+        "about", "into", "out", "can", "will", "would", "could", "should", "been",
+        "very", "much", "more", "some", "any", "all", "one", "two", "watching", "first",
+    }
+)
+_EN_STOPWORDS = EN_STOPWORDS
+
+_ZH_ALLOWED_POS = frozenset({"n", "nr", "ns", "nt", "nz", "vn", "an", "s"})
+_SEMANTIC_TOKEN_POS = frozenset({"n", "nr", "ns", "nt", "nz", "vn", "v", "vd", "a", "ad", "an", "i", "l"})
+
+_ZH_FACETS = (
+    {
+        "label": "爆笑破防",
+        "description": "被逗乐大笑、憋不住笑或神评暴击",
+        "triggers": (
+            "笑死", "哈哈", "没绷住", "绷不住", "难绷", "气笑", "笑炸",
+            "笑疯", "2333", "hhh", "好笑", "乐死", "笑不行", "憋不住", "笑喘",
+        ),
+    },
+    {
+        "label": "惊叹手艺",
+        "description": "夸赞制作细节、硬核技术力或高光创意",
+        "triggers": (
+            "厉害", "牛逼", "太强", "天才", "细节", "精致", "手搓",
+            "天花板", "666", "全能", "神了", "创意", "通水电", "居然能", "真能", "人才",
+        ),
+    },
+    {
+        "label": "意外震惊",
+        "description": "出乎意料、比例反差错觉或不可思议",
+        "triggers": (
+            "卧槽", "我去", "居然", "竟然", "没想到", "离谱", "震惊",
+            "起猛了", "以为", "比例", "分不清", "恍惚", "这么大", "巨猫", "巨兽",
+        ),
+    },
+    {
+        "label": "玩梗调侃",
+        "description": "角色配音演绎、书名号造梗或谐音空耳",
+        "triggers": (
+            "doge", "狗头", "滑稽", "哈基米", "哈基", "曼波", "米诺",
+            "神人", "打野", "上供", "《", "诗人", "盗梦空间",
+        ),
+    },
+    {
+        "label": "喜爱治愈",
+        "description": "夸赞可爱乖巧、治愈温暖或表示想拥有",
+        "triggers": (
+            "可爱", "喜欢", "好乖", "爱了", "治愈", "幸福", "太酷",
+            "想住", "羡慕", "好看", "宝宝", "乖乖", "秘密基地",
+        ),
+    },
+    {
+        "label": "暖心致敬",
+        "description": "感动泪目、感谢善举或加油祝福",
+        "triggers": (
+            "感动", "泪目", "破防", "哭了", "暖心", "好心人", "功德",
+            "谢谢", "感谢", "加油", "致敬", "善良", "豪人",
+        ),
+    },
+    {
+        "label": "好奇追问",
+        "description": "提出疑问、请教做法原理或追问细节",
+        "triggers": (
+            "为什么", "怎么", "请问", "求问", "哪里", "是不是", "难道",
+            "配方", "教程", "区别", "几勺", "没看懂", "求导",
+        ),
+    },
+    {
+        "label": "顿悟共鸣",
+        "description": "听懂理解、恍然大悟、省流总结或深表赞同",
+        "triggers": (
+            "原来如此", "悟了", "懂了", "恍然大悟", "太清楚", "省流",
+            "道理我都懂", "太好用了", "学废了",
+        ),
+    },
+    {
+        "label": "吐槽嫌弃",
+        "description": "嫌弃不讲究、数落行为或表达不满",
+        "triggers": (
+            "扒拉", "划拉", "洗脚", "素质", "不讲究", "无语",
+            "气死", "浪费", "差评", "嫌弃", "傻",
+        ),
+    },
+    {
+        "label": "美食馋意",
+        "description": "看饿流口水、讨论食材味道与想吃",
+        "triggers": (
+            "看饿", "饿了", "好吃", "好喝", "想吃", "鸡腿", "鸡蛋",
+            "黄桃", "流口水", "下饭", "鹿蹄", "甜度", "火候", "刀工",
+        ),
+    },
+    {
+        "label": "旋律听感",
+        "description": "评价配乐唱腔、洗脑循环或原曲考据",
+        "triggers": (
+            "原曲", "原唱", "配乐", "混音", "转音", "唱法",
+            "好听", "豪庭", "听了十遍", "音乐", "阴乐", "弹舌",
+        ),
+    },
+)
+
+_EN_FACETS = (
+    {
+        "label": "Humor & Laughs",
+        "description": "Laughter, funny reactions, and comedy highlights",
+        "triggers": ("lmao", "lol", "haha", "hilarious", "dead", "rofl", "funny", "kekw"),
+    },
+    {
+        "label": "Hype & Awe",
+        "description": "Amazement at skill, clutch plays, or big surprises",
+        "triggers": ("insane", "pog", "goat", "clutch", "holy", "wtf", "crazy", "unreal", "amazing", "wow"),
+    },
+    {
+        "label": "Questions",
+        "description": "Viewer questions about setup, mechanics, or how-to",
+        "triggers": ("how did", "what is", "what mod", "why did", "where", "anyone know", "shader", "?"),
+    },
+    {
+        "label": "Wholesome",
+        "description": "Warmth, gratitude, appreciation, and cute moments",
+        "triggers": ("wholesome", "much love", "love", "thank", "cute", "sweet", "adorable", "blessed"),
+    },
+    {
+        "label": "Confusion",
+        "description": "Confused reactions, plot twists, or unexpected resets",
+        "triggers": ("confused", "wait what", "huh", "makes no sense", "lost"),
+    },
+    {
+        "label": "Critique",
+        "description": "Frustration, complaints, or critical feedback",
+        "triggers": ("terrible", "broken", "unfair", "annoying", "worst", "rigged", "bruh"),
+    },
+)
+
+_EMBEDDER_CACHE: dict[str, object] = {}
+_EMBEDDER_LOCK = threading.Lock()
+
+
+def validate_external_api_base(url: str) -> str:
+    """校验 OpenAI 兼容接口地址并拦截内网/元数据 SSRF 目标。"""
+    cleaned = (url or "").strip().rstrip("/")
+    parsed = urlparse(cleaned)
+    if parsed.scheme not in {"https", "http"} or not parsed.hostname:
+        raise ValueError("api_base_url 必须是合法的 http(s) URL")
+    host = parsed.hostname.lower()
+    if parsed.scheme == "http" and host not in {"localhost", "127.0.0.1"}:
+        raise ValueError("外部 API 地址必须使用 https://（localhost 除外）")
+    try:
+        ip = ipaddress.ip_address(host)
+        if (
+            ip.is_link_local
+            or ip.is_multicast
+            or ip.is_reserved
+            or (ip.is_private and host not in {"localhost", "127.0.0.1"})
+        ):
+            raise ValueError("已拦截不可路由或内网私有 API 主机地址")
+    except ValueError as exc:
+        if "已拦截" in str(exc):
+            raise
+    return cleaned
+
+
+def _normalize_items(items) -> list[tuple[float, str]]:
+    out: list[tuple[float, str]] = []
+    for idx, row in enumerate(items or []):
+        if isinstance(row, (list, tuple)) and len(row) >= 2:
+            sec = float(row[0])
+            txt = unicodedata.normalize("NFKC", str(row[1])).strip()
+        elif isinstance(row, str):
+            sec = float(idx)
+            txt = unicodedata.normalize("NFKC", row).strip()
+        else:
+            continue
+        if txt:
+            out.append((sec, txt))
+    return out
+
+
+def detect_semantic_lang(texts: list[str], lang: str = "auto") -> str:
+    """确定性判定语义路由键 ('zh' -> BGE-zh, 'multilingual' -> E5-multilingual)。
+
+    含日文假名比例 >= 5% 或汉字占比 < 15% 时自动切多语 E5，避免假名与外语误入中文单语模型。
+    """
+    if lang == "zh":
+        return "zh"
+    if lang in {"en", "multilingual"}:
+        return "multilingual"
+    non_spam = [unicodedata.normalize("NFKC", t) for t in texts[:300] if not _SPAM_RE.search(t)]
+    sample = " ".join(non_spam or texts[:300])
+    compact = re.sub(r"\s+", "", sample)
+    if not compact:
+        return "zh"
+    kana = len(re.findall(r"[\u3040-\u30ff]", compact))
+    if (kana / float(len(compact))) >= 0.05:
+        return "multilingual"
+    cjk = len(re.findall(r"[\u4e00-\u9fff]", compact))
+    alnum_cjk = len(re.findall(r"[A-Za-z0-9\u4e00-\u9fff\u3040-\u30ff]", compact))
+    if alnum_cjk == 0 or (cjk / float(alnum_cjk)) < 0.15:
+        return "multilingual"
+    return "zh"
+
+
+def _detect_lang(texts: list[str], lang: str = "auto") -> str:
+    if lang in {"zh", "en"}:
+        return lang
+    sem_key = detect_semantic_lang(texts, lang="auto")
+    return "zh" if sem_key == "zh" else "en"
+
+
+class _FastEmbedAdapter:
+    """线程安全的 FastEmbed ONNX 句向量包装器（在 Colab GPU 环境自动启用 CUDAExecutionProvider）。"""
+
+    def __init__(self, spec_key: str):
+        from fastembed import TextEmbedding  # type: ignore
+
+        spec = SEMANTIC_MODEL_SPECS[spec_key]
+        self.spec = spec
+        self.model_id = spec["model_id"]
+        cache_dir = os.environ.get("FASTEMBED_CACHE_PATH") or os.environ.get("HF_HOME") or None
+        providers = None
+        try:
+            import onnxruntime as ort  # type: ignore
+
+            avail = ort.get_available_providers()
+            if "CUDAExecutionProvider" in avail:
+                providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
+        except Exception:
+            providers = None
+
+        kwargs = {}
+        if cache_dir:
+            kwargs["cache_dir"] = cache_dir
+        if providers:
+            kwargs["providers"] = providers
+        self._model = TextEmbedding(model_name=self.model_id, **kwargs)
+
+    def embed_texts(self, texts: list[str], role: str = "query") -> np.ndarray:
+        prefix = self.spec["passage_prefix"] if role == "passage" else self.spec["query_prefix"]
+        prepared = [f"{prefix}{unicodedata.normalize('NFKC', t).strip()[:512]}" for t in texts]
+        raw_vecs = list(self._model.embed(prepared, batch_size=64))
+        mat = np.asarray(raw_vecs, dtype=np.float32)
+        if mat.ndim == 1:
+            mat = mat.reshape(1, -1)
+        norms = np.linalg.norm(mat, axis=1, keepdims=True)
+        norms = np.maximum(norms, 1e-12)
+        return mat / norms
+
+
+def _load_fastembed_embedder(spec_key: str):
+    if spec_key not in SEMANTIC_MODEL_SPECS:
+        raise ValueError(f"非白名单语义模型键: {spec_key!r}")
+    with _EMBEDDER_LOCK:
+        cached = _EMBEDDER_CACHE.get(spec_key)
+        if cached is not None:
+            return cached
+        inst = _FastEmbedAdapter(spec_key)
+        _EMBEDDER_CACHE[spec_key] = inst
+        return inst
+
+
+def _encode_texts_cached(
+    texts: list[str],
+    *,
+    embedder,
+    model_id: str,
+    prefix: str,
+    role: str,
+    cache=None,
+) -> np.ndarray:
+    """结合 SQLite embedding_cache 编码去重文本，命中缓存项零重复推理。"""
+    if not texts:
+        return np.zeros((0, 1), dtype=np.float32)
+    unique_texts = list(dict.fromkeys(texts))
+    hit_map: dict[str, np.ndarray] = {}
+    if cache is not None and hasattr(cache, "get_embeddings_bulk"):
+        hit_map = cache.get_embeddings_bulk(model_id, unique_texts, prefix=prefix)
+
+    misses = [t for t in unique_texts if t not in hit_map]
+    if misses:
+        miss_mat = embedder.embed_texts(misses, role=role)
+        miss_pairs = []
+        for idx, t in enumerate(misses):
+            vec = np.asarray(miss_mat[idx], dtype=np.float32).reshape(-1)
+            norm = float(np.linalg.norm(vec))
+            if norm > 0:
+                vec = vec / norm
+            hit_map[t] = vec
+            miss_pairs.append((t, vec))
+        if cache is not None and hasattr(cache, "put_embeddings_bulk"):
+            cache.put_embeddings_bulk(model_id, miss_pairs, prefix=prefix)
+
+    return np.vstack([hit_map[t] for t in texts]).astype(np.float32)
+
+
+def _tokenize_for_semantic_nmf(text: str, sem_lang: str) -> list[str]:
+    if _SPAM_RE.search(text):
+        return []
+    if sem_lang == "zh":
+        out = []
+        for pair in pseg.cut(text):
+            w = pair.word.strip()
+            if len(w) < 2 or len(w) > 6:
+                continue
+            if pair.flag not in _SEMANTIC_TOKEN_POS:
+                continue
+            if not re.search(r"[\u4e00-\u9fff]", w):
+                continue
+            if w in ZH_STOPWORDS:
+                continue
+            out.append(w)
+        return out
+    words = re.findall(r"[A-Za-z]{3,16}|[\u3040-\u30ff\u4e00-\u9fff]{2,8}", text.lower())
+    return [w for w in words if w not in EN_STOPWORDS and w not in ZH_STOPWORDS]
+
+
+def _nmf_factorize(mat: np.ndarray, n_components: int) -> tuple[np.ndarray, np.ndarray]:
+    """优先调用 scikit-learn NMF(init='nndsvd', random_state=42)，缺失时回退确定性纯 NumPy NNDSVD 乘法更新。"""
+    try:
+        from sklearn.decomposition import NMF  # type: ignore
+
+        model = NMF(
+            n_components=n_components,
+            init="nndsvd",
+            random_state=42,
+            max_iter=200,
+        )
+        w_mat = model.fit_transform(mat)
+        h_mat = model.components_
+        return np.asarray(w_mat, dtype=np.float32), np.asarray(h_mat, dtype=np.float32)
+    except ImportError:
+        pass
+
+    # 确定性 SVD (NNDSVD) 初始化 + 乘法更新（纯 NumPy 零编译依赖）
+    v = np.maximum(np.asarray(mat, dtype=np.float64), 0.0)
+    n_rows, n_cols = v.shape
+    u, s, vt = np.linalg.svd(v, full_matrices=False)
+    w = np.zeros((n_rows, n_components), dtype=np.float64)
+    h = np.zeros((n_components, n_cols), dtype=np.float64)
+    k_svd = min(n_components, len(s))
+    if k_svd > 0:
+        w[:, 0] = np.sqrt(s[0]) * np.abs(u[:, 0])
+        h[0, :] = np.sqrt(s[0]) * np.abs(vt[0, :])
+    for j in range(1, k_svd):
+        x = u[:, j]
+        y = vt[j, :]
+        xp, xn = np.maximum(x, 0.0), np.abs(np.minimum(x, 0.0))
+        yp, yn = np.maximum(y, 0.0), np.abs(np.minimum(y, 0.0))
+        mp = np.linalg.norm(xp) * np.linalg.norm(yp)
+        mn = np.linalg.norm(xn) * np.linalg.norm(yn)
+        if mp >= mn and mp > 1e-12:
+            w[:, j] = np.sqrt(s[j] * mp) * (xp / max(np.linalg.norm(xp), 1e-12))
+            h[j, :] = np.sqrt(s[j] * mp) * (yp / max(np.linalg.norm(yp), 1e-12))
+        elif mn > 1e-12:
+            w[:, j] = np.sqrt(s[j] * mn) * (xn / max(np.linalg.norm(xn), 1e-12))
+            h[j, :] = np.sqrt(s[j] * mn) * (yn / max(np.linalg.norm(yn), 1e-12))
+    rng = np.random.default_rng(42)
+    w = np.where(w > 1e-8, w, rng.uniform(1e-4, 1e-2, size=w.shape))
+    h = np.where(h > 1e-8, h, rng.uniform(1e-4, 1e-2, size=h.shape))
+    eps = 1e-12
+    for _ in range(120):
+        h *= (w.T @ v) / (w.T @ w @ h + eps)
+        w *= (v @ h.T) / (w @ (h @ h.T) + eps)
+    return w.astype(np.float32), h.astype(np.float32)
+
+
+def _discover_candidates_semantic(
+    texts: list[str],
+    sem_lang: str,
+    max_categories: int,
+    *,
+    embedder,
+    cache=None,
+) -> list[dict]:
+    """使用句向量 + 上下文关键词非负矩阵分解 (Contextual Keyword NMF) 提炼零丢数语义主题。"""
+    spec = SEMANTIC_MODEL_SPECS[sem_lang]
+    model_id = getattr(embedder, "model_id", spec["model_id"])
+
+    clean_docs = []
+    seen_docs = set()
+    for t in texts:
+        if _SPAM_RE.search(t) or t in seen_docs:
+            continue
+        seen_docs.add(t)
+        clean_docs.append(t)
+
+    if len(clean_docs) < 4:
+        return []
+
+    doc_tokens = [_tokenize_for_semantic_nmf(doc, sem_lang) for doc in clean_docs]
+    df_counter: Counter = Counter()
+    for toks in doc_tokens:
+        for w in set(toks):
+            df_counter[w] += 1
+
+    min_df = 2 if len(clean_docs) >= 12 else 1
+    max_df_count = max(2, int(len(clean_docs) * 0.85))
+    vocab_items = [
+        (term, df)
+        for term, df in df_counter.items()
+        if min_df <= df <= max_df_count
+    ]
+    vocab_items.sort(key=lambda kv: (-kv[1], -len(kv[0]), kv[0]))
+    vocab = [term for term, _ in vocab_items[:240]]
+
+    target_k = min(max(1, max_categories - 1), len(vocab) // 2)
+    if target_k < 1 or len(vocab) < 2:
+        return []
+
+    vocab_idx = {w: j for j, w in enumerate(vocab)}
+    tf_mask = np.zeros((len(clean_docs), len(vocab)), dtype=np.float32)
+    for i, toks in enumerate(doc_tokens):
+        for w in toks:
+            j = vocab_idx.get(w)
+            if j is not None:
+                tf_mask[i, j] = 1.0
+
+    # 先把全量非重复弹幕统一以 query 角色编码写入缓存，保证阶段 2 直接 100% 命中！
+    all_unique_texts = list(dict.fromkeys(texts))
+    all_vecs = _encode_texts_cached(
+        all_unique_texts,
+        embedder=embedder,
+        model_id=model_id,
+        prefix=spec["query_prefix"],
+        role="query",
+        cache=cache,
+    )
+    vec_by_text = {t: all_vecs[i] for i, t in enumerate(all_unique_texts)}
+    doc_vecs = np.vstack([vec_by_text[d] for d in clean_docs])
+
+    vocab_vecs = _encode_texts_cached(
+        vocab,
+        embedder=embedder,
+        model_id=model_id,
+        prefix=spec["query_prefix"],
+        role="query",
+        cache=cache,
+    )
+
+    # 上下文关键词相关性矩阵 S = max(0, cos(doc, word)) * (0.82 * TF + 0.18)
+    cos_dw = np.maximum(0.0, doc_vecs @ vocab_vecs.T)
+    rel_mat = cos_dw * (0.82 * tf_mask + 0.18)
+    if float(rel_mat.max()) <= 1e-6:
+        return []
+
+    w_doc, h_topic = _nmf_factorize(rel_mat, n_components=target_k)
+    topic_strengths = w_doc.sum(axis=0)
+    topic_order = np.argsort(-topic_strengths)
+
+    candidates = []
+    used_core_terms: set[str] = set()
+    for t_idx in topic_order:
+        weights = h_topic[int(t_idx)]
+        if float(weights.max()) <= 1e-6:
+            continue
+        ranked_word_indices = np.argsort(-weights)
+        examples = []
+        core_pair = []
+        for w_i in ranked_word_indices:
+            if float(weights[int(w_i)]) <= 0:
+                break
+            term = vocab[int(w_i)]
+            if term not in examples:
+                examples.append(term)
+            if len(core_pair) < 2 and term not in used_core_terms:
+                if not any(term in prev or prev in term for prev in core_pair):
+                    core_pair.append(term)
+            if len(examples) >= 6 and len(core_pair) >= 2:
+                break
+        if len(examples) < 2:
+            continue
+        if not core_pair:
+            core_pair = examples[:2]
+        used_core_terms.update(core_pair[:1])
+
+        if sem_lang == "zh":
+            label_str = "·".join(core_pair[:2]) if len(core_pair) >= 2 else core_pair[0]
+            desc_str = f"围绕「{'、'.join(examples[:3])}」聚合的受众语义讨论"
+        else:
+            label_str = (
+                f"{core_pair[0].capitalize()} & {core_pair[1].capitalize()}"
+                if len(core_pair) >= 2
+                else core_pair[0].capitalize()
+            )
+            desc_str = f"Viewer comments centered on {', '.join(examples[:3])}"
+
+        candidates.append(
+            {
+                "label": label_str,
+                "description": desc_str,
+                "examples": examples[:6],
+            }
+        )
+    return candidates[:target_k]
+
+
+def build_prototype_text(label: str, description: str, examples: list[str] | tuple[str, ...], lang: str = "zh") -> str:
+    """按语种构造无语言污染的分类原型描述句，供阶段 2 余弦原型编码使用。"""
+    exs = [str(x).strip() for x in (examples or ()) if str(x).strip()]
+    if lang == "zh":
+        ex_part = f"。代表表达：{', '.join(exs)}" if exs else ""
+        desc_part = f"：{description}" if description else ""
+        return f"{label}{desc_part}{ex_part}"
+    ex_part = f". Examples: {', '.join(exs)}" if exs else ""
+    desc_part = f": {description}" if description else ""
+    return f"{label}{desc_part}{ex_part}"
+
+
+def score_corpus_semantic(
+    items,
+    *,
+    taxonomy,
+    embedder=None,
+    cache=None,
+    lang: str = "auto",
+) -> list[tuple[float, str, str, dict[str, float]]]:
+    """阶段 2：用确认后的分类原型计算温度缩放保序余弦软概率。
+
+    返回 [(sec, text, label, probs_dict), ...]，严格保证 sum(probs) == 1.0 且 argmax(probs) == label。
+    """
+    norm_items = _normalize_items(items)
+    if not norm_items:
+        return []
+
+    texts = [txt for _, txt in norm_items]
+    sem_lang = detect_semantic_lang(texts, lang=lang)
+    ui_lang = "zh" if sem_lang == "zh" else "en"
+    spec = SEMANTIC_MODEL_SPECS[sem_lang]
+
+    active_embedder = embedder if embedder is not None else _load_fastembed_embedder(sem_lang)
+    model_id = getattr(active_embedder, "model_id", spec["model_id"])
+    theta = float(spec["theta"])
+    tau = float(spec["tau"])
+
+    all_labels = list(taxonomy.labels)
+    default_label = taxonomy.default_label
+    active_labels = [lab for lab in all_labels if lab != default_label]
+    if not active_labels:
+        return [
+            (sec, txt, default_label, {lab: (1.0 if lab == default_label else 0.0) for lab in all_labels})
+            for sec, txt in norm_items
+        ]
+
+    proto_texts = [
+        build_prototype_text(
+            lab,
+            taxonomy.descriptions.get(lab, ""),
+            taxonomy.examples.get(lab, ()),
+            lang=ui_lang,
+        )
+        for lab in active_labels
+    ]
+    proto_vecs = _encode_texts_cached(
+        proto_texts,
+        embedder=active_embedder,
+        model_id=model_id,
+        prefix=spec["passage_prefix"],
+        role="passage",
+        cache=cache,
+    )
+
+    non_spam_texts = [txt for _, txt in norm_items if not _SPAM_RE.search(txt)]
+    comment_vec_map: dict[str, np.ndarray] = {}
+    if non_spam_texts:
+        unique_ns = list(dict.fromkeys(non_spam_texts))
+        ns_vecs = _encode_texts_cached(
+            unique_ns,
+            embedder=active_embedder,
+            model_id=model_id,
+            prefix=spec["query_prefix"],
+            role="query",
+            cache=cache,
+        )
+        for idx, t in enumerate(unique_ns):
+            comment_vec_map[t] = ns_vecs[idx]
+
+    spam_re = taxonomy.compiled_spam() or _SPAM_RE
+    results: list[tuple[float, str, str, dict[str, float]]] = []
+    for sec, txt in norm_items:
+        if spam_re.search(txt) or txt not in comment_vec_map:
+            one_hot = {lab: (1.0 if lab == default_label else 0.0) for lab in all_labels}
+            results.append((sec, txt, default_label, one_hot))
+            continue
+
+        c_vec = comment_vec_map[txt]
+        sims = (proto_vecs @ c_vec).astype(np.float64)
+        max_idx = int(np.argmax(sims))
+        max_sim = float(sims[max_idx])
+
+        # Softmax over active categories
+        scaled = (sims - max_sim) / max(tau, 1e-6)
+        exps = np.exp(np.clip(scaled, -50.0, 50.0))
+        p_act = exps / max(float(exps.sum()), 1e-12)
+
+        # Logistic margin gate around model-calibrated theta
+        logit = max(-40.0, min(40.0, (max_sim - theta) / max(tau, 1e-6)))
+        raw_def = 1.0 / (1.0 + math.exp(logit))
+
+        if max_sim < theta:
+            chosen_label = default_label
+            p_def = max(0.60, raw_def)
+            rem = max(0.0, 1.0 - p_def)
+            probs_map = {active_labels[i]: float(rem * p_act[i]) for i in range(len(active_labels))}
+            probs_map[default_label] = float(p_def)
+        else:
+            chosen_label = active_labels[max_idx]
+            max_p_act = float(p_act[max_idx])
+            # Clamp p_def strictly below the winning active probability so argmax(probs) == chosen_label always holds!
+            p_def = min(raw_def, 0.40 * max_p_act)
+            scale_act = 1.0 - p_def
+            probs_map = {active_labels[i]: float(scale_act * p_act[i]) for i in range(len(active_labels))}
+            probs_map[default_label] = float(p_def)
+
+        # Final precision normalization to guarantee sum == 1.0
+        total_p = sum(probs_map.values())
+        if total_p > 0:
+            probs_map = {lab: round(probs_map.get(lab, 0.0) / total_p, 6) for lab in all_labels}
+            diff = round(1.0 - sum(probs_map.values()), 6)
+            probs_map[chosen_label] = round(probs_map[chosen_label] + diff, 6)
+
+        results.append((sec, txt, chosen_label, probs_map))
+
+    return results
+
+
+def _extract_salient_terms(texts: list[str], lang: str, exclude_substrings: set[str], top_n: int = 10) -> list[tuple[str, set[int]]]:
+    """统计语料中高频且具区分度的名词/实体短语及其出现的弹幕下标集合（供离线 rule 引擎使用）。"""
+    term_docs: dict[str, set[int]] = {}
+    for idx, txt in enumerate(texts):
+        if _SPAM_RE.search(txt):
+            continue
+        if lang == "zh":
+            seen_in_doc = set()
+            for pair in pseg.cut(txt):
+                w = pair.word.strip()
+                flag = pair.flag
+                if len(w) < 2 or len(w) > 6:
+                    continue
+                if flag not in _ZH_ALLOWED_POS:
+                    continue
+                if not re.search(r"[\u4e00-\u9fff]", w):
+                    continue
+                if w in _ZH_STOPWORDS:
+                    continue
+                if any(w in ex or ex in w for ex in exclude_substrings if len(ex) >= 2):
+                    continue
+                seen_in_doc.add(w)
+            for w in seen_in_doc:
+                term_docs.setdefault(w, set()).add(idx)
+        else:
+            words = re.findall(r"[A-Za-z]{3,15}", txt.lower())
+            for w in set(words):
+                if w in _EN_STOPWORDS:
+                    continue
+                if any(w in ex.lower() for ex in exclude_substrings if len(ex) >= 3):
+                    continue
+                term_docs.setdefault(w, set()).add(idx)
+
+    min_df = 2 if len(texts) >= 6 else 1
+    ranked = [
+        (term, docs)
+        for term, docs in term_docs.items()
+        if len(docs) >= min_df
+    ]
+    ranked.sort(key=lambda kv: (-len(kv[1]), -len(kv[0]), kv[0]))
+    return ranked[:top_n]
+
+
+def _ensure_unique_first_char(labels: list[str], lang: str) -> list[str]:
+    """确保标签名称互不重复且尽量避免首字符完全冲突（兼容本地 LLM 首字 logits）。"""
+    used = set()
+    used_first = set()
+    result = []
+    zh_prefixes = ("焦点·", "热议·", "观察·", "互动·", "观点·", "延伸·")
+    en_prefixes = ("Focus ", "Topic ", "Chat ", "Viewer ", "Stream ")
+    p_idx = 0
+    for raw in labels:
+        cand = raw.strip()
+        if not cand:
+            continue
+        first_tok = cand[0].lower() if lang == "zh" else cand.split()[0].lower()
+        if cand in used or first_tok in used_first:
+            prefixes = zh_prefixes if lang == "zh" else en_prefixes
+            while p_idx < len(prefixes):
+                alt = f"{prefixes[p_idx]}{cand}"
+                alt_first = alt[0].lower() if lang == "zh" else alt.split()[0].lower()
+                p_idx += 1
+                if alt not in used and alt_first not in used_first:
+                    cand = alt
+                    first_tok = alt_first
+                    break
+        used.add(cand)
+        used_first.add(first_tok)
+        result.append(cand)
+    return result
+
+
+def _discover_candidates_offline(
+    texts: list[str],
+    lang: str,
+    max_categories: int,
+) -> list[dict]:
+    facets = _ZH_FACETS if lang == "zh" else _EN_FACETS
+    lower_texts = [t.lower() for t in texts]
+    non_spam_indices = {i for i, t in enumerate(texts) if not _SPAM_RE.search(t)}
+
+    facet_candidates = []
+    all_matched_triggers: set[str] = set()
+
+    for facet in facets:
+        trigger_hits: list[tuple[str, set[int]]] = []
+        matched_docs: set[int] = set()
+        for trig in facet["triggers"]:
+            t_low = trig.lower()
+            hits = {
+                i
+                for i in non_spam_indices
+                if t_low in lower_texts[i]
+            }
+            if hits:
+                trigger_hits.append((trig, hits))
+                matched_docs |= hits
+        if not matched_docs:
+            continue
+        trigger_hits.sort(key=lambda kv: (-len(kv[1]), kv[0]))
+        chosen_examples = [t for t, _ in trigger_hits[:6]]
+        if len(chosen_examples) < 3:
+            sub_texts = [texts[i] for i in sorted(matched_docs)]
+            co_terms = _extract_salient_terms(sub_texts, lang, set(chosen_examples), top_n=3)
+            for term, _ in co_terms:
+                if term not in chosen_examples:
+                    chosen_examples.append(term)
+                if len(chosen_examples) >= 5:
+                    break
+        if len(chosen_examples) < 2:
+            for fallback_t in facet["triggers"]:
+                if fallback_t not in chosen_examples:
+                    chosen_examples.append(fallback_t)
+                if len(chosen_examples) >= 2:
+                    break
+
+        all_matched_triggers.update(chosen_examples)
+        facet_candidates.append(
+            {
+                "label": facet["label"],
+                "description": facet["description"],
+                "examples": chosen_examples[:7],
+                "docs": matched_docs,
+                "is_topic": False,
+            }
+        )
+
+    salient_terms = _extract_salient_terms(texts, lang, all_matched_triggers, top_n=8)
+    if salient_terms:
+        top_terms = [w for w, _ in salient_terms[:5]]
+        topic_docs: set[int] = set()
+        for _, dset in salient_terms[:5]:
+            topic_docs |= dset
+        if len(top_terms) >= 2 and len(topic_docs) >= 2:
+            if lang == "zh":
+                t1, t2 = top_terms[0], top_terms[1]
+                topic_label = f"热议{t1}" if len(t1) <= 3 and len(t2) <= 3 else "焦点话题"
+                topic_desc = f"围绕「{'、'.join(top_terms[:3])}」等本视频高频对象展开的讨论"
+            else:
+                topic_label = f"Topic: {top_terms[0].capitalize()}"
+                topic_desc = f"Recurring discussion around {', '.join(top_terms[:3])}"
+            facet_candidates.append(
+                {
+                    "label": topic_label,
+                    "description": topic_desc,
+                    "examples": top_terms[:6],
+                    "docs": topic_docs,
+                    "is_topic": True,
+                }
+            )
+
+    target_k = max(1, max_categories - 1)
+    covered: set[int] = set()
+    selected: list[dict] = []
+    remaining = list(facet_candidates)
+
+    while remaining and len(selected) < target_k:
+        best_idx = -1
+        best_score = -1.0
+        for idx, cand in enumerate(remaining):
+            new_hits = len(cand["docs"] - covered)
+            total_hits = len(cand["docs"])
+            topic_bonus = 1.15 if cand["is_topic"] and new_hits >= 2 else 1.0
+            score = (new_hits * 1.0 + total_hits * 0.25) * topic_bonus
+            if score > best_score:
+                best_score = score
+                best_idx = idx
+        if best_idx < 0 or best_score <= 0:
+            break
+        picked = remaining.pop(best_idx)
+        if len(picked["docs"] - covered) == 0 and len(selected) >= 2:
+            continue
+        covered |= picked["docs"]
+        selected.append(picked)
+
+    if not selected:
+        for f in facets[: min(2, target_k)]:
+            selected.append(
+                {
+                    "label": f["label"],
+                    "description": f["description"],
+                    "examples": list(f["triggers"][:4]),
+                    "docs": set(),
+                    "is_topic": False,
+                }
+            )
+    return selected
+
+
+def _stratified_sample_texts(norm_items: list[tuple[float, str]], max_samples: int = 100) -> list[str]:
+    cleaned = [txt for _, txt in norm_items if not _SPAM_RE.search(txt)]
+    seen = set()
+    unique = []
+    for t in cleaned:
+        if t not in seen:
+            seen.add(t)
+            unique.append(t)
+    if len(unique) <= max_samples:
+        return unique
+    step = len(unique) / float(max_samples)
+    return [unique[min(int(i * step), len(unique) - 1)] for i in range(max_samples)]
+
+
+def _discover_candidates_openai(
+    norm_items: list[tuple[float, str]],
+    title: str | None,
+    lang: str,
+    max_categories: int,
+    api_base_url: str,
+    api_key: str,
+    model_name: str,
+) -> tuple[list[dict], str | None]:
+    import requests
+
+    base = validate_external_api_base(api_base_url)
+    if not (api_key or "").strip():
+        raise ValueError("使用外部大模型自动探测时必须提供 api_key")
+    if not (model_name or "").strip():
+        raise ValueError("使用外部大模型自动探测时必须提供 model_name")
+
+    sample_texts = _stratified_sample_texts(norm_items, max_samples=100)
+    target_non_default = max(1, max_categories - 1)
+    default_hint = "其他" if lang == "zh" else "Other"
+    lang_hint = "Simplified Chinese (2-5 chars per label)" if lang == "zh" else "concise English (1-3 words per label)"
+
+    sys_prompt = (
+        "You are an expert computational social science researcher designing a video comment taxonomy.\n"
+        f"Propose {target_non_default} distinct, mutually exclusive emotion or topic categories tailored to this video's comments, "
+        f"plus 1 neutral fallback category named '{default_hint}' (with is_default=true).\n"
+        f"Write labels and descriptions in {lang_hint}.\n"
+        "For each non-default category, include 4 to 8 short literal keywords/substrings in 'examples' that actually appear in the comments.\n"
+        "Return ONLY a JSON array of objects with keys: label, description, examples (array of strings), is_default (boolean)."
+    )
+    user_payload = {
+        "video_title": title or "",
+        "sample_comments": sample_texts,
+    }
+    endpoint = base if base.endswith("/chat/completions") else f"{base}/chat/completions"
+    headers = {
+        "Authorization": f"Bearer {api_key.strip()}",
+        "Content-Type": "application/json",
+    }
+    payload = {
+        "model": model_name.strip(),
+        "temperature": 0.2,
+        "messages": [
+            {"role": "system", "content": sys_prompt},
+            {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
+        ],
+    }
+    resp = requests.post(endpoint, headers=headers, json=payload, timeout=45)
+    if resp.status_code >= 400:
+        snippet = (resp.text or "")[:200]
+        raise RuntimeError(f"External API returned HTTP {resp.status_code}: {snippet}")
+
+    try:
+        body = resp.json()
+        content = body["choices"][0]["message"]["content"].strip()
+        content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content, flags=re.I | re.S).strip()
+        parsed = json.loads(content)
+        if isinstance(parsed, dict):
+            parsed = next((v for v in parsed.values() if isinstance(v, list)), [])
+    except Exception:
+        return [], None
+
+    if not isinstance(parsed, list):
+        return [], None
+
+    non_default = []
+    detected_default = None
+    for item in parsed:
+        if not isinstance(item, dict):
+            continue
+        lab = str(item.get("label") or "").strip()
+        if not lab:
+            continue
+        desc = str(item.get("description") or "").strip()
+        raw_ex = item.get("examples") or []
+        if isinstance(raw_ex, str):
+            exs = [s.strip() for s in re.split(r"[,，、;；]+", raw_ex) if s.strip()]
+        elif isinstance(raw_ex, list):
+            exs = [str(s).strip() for s in raw_ex if s is not None and str(s).strip()]
+        else:
+            exs = []
+        if bool(item.get("is_default")):
+            detected_default = lab
+            continue
+        if exs:
+            non_default.append(
+                {
+                    "label": lab,
+                    "description": desc or lab,
+                    "examples": exs[:8],
+                }
+            )
+    return non_default[:target_non_default], detected_default
+
+
+def discover_taxonomy(
+    items,
+    *,
+    title: str | None = None,
+    max_categories: int = 5,
+    engine: str | None = None,
+    backend: str = "rule",
+    api_base_url: str | None = None,
+    api_key: str | None = None,
+    model_name: str | None = None,
+    lang: str = "auto",
+    embedder=None,
+    cache=None,
+) -> dict:
+    """从语料自动探测候选情绪/主题分类并返回可直接预览、微调与复用的分类体系字典。
+
+    支持 engine='auto' | 'semantic' | 'rule' | 'openai'（兼容旧调用方传 backend=...）。
+    """
+    if isinstance(max_categories, bool) or not isinstance(max_categories, int) or not (2 <= max_categories <= 10):
+        raise ValueError("max_categories 必须为 2 到 10 之间的整数")
+
+    norm_items = _normalize_items(items)
+    if not norm_items:
+        raise ValueError("输入语料为空，无法自动探测分类")
+
+    texts = [txt for _, txt in norm_items]
+    sem_lang = detect_semantic_lang(texts, lang=lang)
+    resolved_lang = "zh" if sem_lang == "zh" else "en"
+    default_label = "其他" if resolved_lang == "zh" else "Other"
+    default_desc = (
+        "日常打卡、中性陈述或未归入以上维度的弹幕"
+        if resolved_lang == "zh"
+        else "Neutral remarks, check-ins, or comments outside active categories"
+    )
+
+    chosen_mode = (engine if engine is not None else backend or "rule").strip().lower()
+    if chosen_mode not in {"auto", "semantic", "rule", "openai", "hf", "vllm"}:
+        raise ValueError(f"不支持的探测引擎: {chosen_mode!r}")
+
+    selected_non_default: list[dict] = []
+    engine_used = "rule"
+    embedding_model_id: str | None = None
+    active_embedder = embedder
+
+    if chosen_mode == "openai":
+        llm_cats, llm_default = _discover_candidates_openai(
+            norm_items=norm_items,
+            title=title,
+            lang=resolved_lang,
+            max_categories=max_categories,
+            api_base_url=api_base_url or "",
+            api_key=api_key or "",
+            model_name=model_name or "gpt-4o-mini",
+        )
+        if llm_cats:
+            selected_non_default = llm_cats
+            if llm_default:
+                default_label = llm_default
+            engine_used = "openai"
+
+    elif chosen_mode in {"auto", "semantic"}:
+        try:
+            if active_embedder is None:
+                active_embedder = _load_fastembed_embedder(sem_lang)
+            sem_cats = _discover_candidates_semantic(
+                texts=texts,
+                sem_lang=sem_lang,
+                max_categories=max_categories,
+                embedder=active_embedder,
+                cache=cache,
+            )
+            if sem_cats:
+                selected_non_default = sem_cats
+                engine_used = "semantic"
+                embedding_model_id = getattr(
+                    active_embedder, "model_id", SEMANTIC_MODEL_SPECS[sem_lang]["model_id"]
+                )
+        except (ImportError, OSError, RuntimeError) as exc:
+            if chosen_mode == "semantic":
+                raise RuntimeError(
+                    f"语义探测引擎 (fastembed) 未就绪: {exc}。请运行 pip install \"danmakucurve[discover]\" 安装轻量句向量支持。"
+                ) from exc
+            active_embedder = None
+
+    if not selected_non_default:
+        selected_non_default = _discover_candidates_offline(
+            texts=texts,
+            lang=resolved_lang,
+            max_categories=max_categories,
+        )
+        engine_used = "openai" if engine_used == "openai" else "rule"
+
+    raw_names = [c["label"] for c in selected_non_default] + [default_label]
+    unique_names = _ensure_unique_first_char(raw_names, resolved_lang)
+    resolved_default = unique_names[-1]
+
+    labels_spec = []
+    keyword_rules = {}
+    cat_specs = []
+    for idx, cand in enumerate(selected_non_default):
+        lab = unique_names[idx]
+        color = DEFAULT_PALETTE[idx % len(DEFAULT_PALETTE)]
+        exs = [str(x).strip() for x in cand.get("examples", []) if str(x).strip()]
+        desc = str(cand.get("description") or "").strip()
+        proto = build_prototype_text(lab, desc, exs, lang=resolved_lang)
+        labels_spec.append(
+            {
+                "name": lab,
+                "description": desc,
+                "examples": exs,
+                "color": color,
+            }
+        )
+        if exs:
+            keyword_rules[lab] = [re.escape(w) for w in exs]
+        cat_specs.append(
+            {
+                "label": lab,
+                "description": desc,
+                "examples": exs,
+                "prototype_text": proto,
+                "color": color,
+                "is_default": False,
+            }
+        )
+
+    labels_spec.append(
+        {
+            "name": resolved_default,
+            "description": default_desc,
+            "examples": [],
+            "color": DEFAULT_NEUTRAL_COLOR,
+        }
+    )
+    cat_specs.append(
+        {
+            "label": resolved_default,
+            "description": default_desc,
+            "examples": [],
+            "prototype_text": build_prototype_text(resolved_default, default_desc, (), lang=resolved_lang),
+            "color": DEFAULT_NEUTRAL_COLOR,
+            "is_default": True,
+        }
+    )
+
+    tax_desc = (
+        f"基于《{title}》弹幕自动探测生成的分类体系"
+        if title and resolved_lang == "zh"
+        else (
+            f"Auto-discovered taxonomy for '{title}'"
+            if title
+            else (
+                "基于当前语料自动探测生成的分类体系"
+                if resolved_lang == "zh"
+                else "Auto-discovered corpus taxonomy"
+            )
+        )
+    )
+    tax = taxonomy_from_dict(
+        {
+            "name": "discovered_taxonomy",
+            "description": tax_desc,
+            "default_label": resolved_default,
+            "use_dutir": False,
+            "labels": labels_spec,
+            "spam_pattern": SHARED_SPAM_REGEX,
+            "keyword_rules": keyword_rules,
+        }
+    )
+
+    # 预估命中统计：若本轮使用 semantic 引擎则直接用原型余弦统计命中数，保证阶段 1 与阶段 2 一致！
+    if engine_used == "semantic" and active_embedder is not None:
+        scored_preview = score_corpus_semantic(
+            norm_items,
+            taxonomy=tax,
+            embedder=active_embedder,
+            cache=cache,
+            lang=sem_lang,
+        )
+        preview_labeled = [(sec, txt, lab) for sec, txt, lab, _ in scored_preview]
+    else:
+        preview_labeled = label_all(norm_items, taxonomy=tax)
+
+    total_count = len(preview_labeled)
+    counts = Counter(lab for _, _, lab in preview_labeled)
+    quotes_by_label: dict[str, list[str]] = {lab: [] for lab in tax.labels}
+    seen_quotes: set[str] = set()
+    for _, txt, lab in preview_labeled:
+        if _SPAM_RE.search(txt) or txt in seen_quotes:
+            continue
+        if len(quotes_by_label[lab]) < 3:
+            quotes_by_label[lab].append(txt)
+            seen_quotes.add(txt)
+
+    categories_out = []
+    for spec_row in cat_specs:
+        lab = spec_row["label"]
+        cnt = counts.get(lab, 0)
+        categories_out.append(
+            {
+                "label": lab,
+                "description": spec_row["description"],
+                "examples": spec_row["examples"],
+                "prototype_text": spec_row["prototype_text"],
+                "color": spec_row["color"],
+                "estimated_hits": cnt,
+                "estimated_ratio": round(cnt / total_count, 4) if total_count > 0 else 0.0,
+                "sample_quotes": quotes_by_label.get(lab, []),
+                "is_default": spec_row["is_default"],
+            }
+        )
+
+    non_spam_unique = len({txt for txt in texts if not _SPAM_RE.search(txt)})
+    return {
+        "name": tax.name,
+        "description": tax.description,
+        "lang": resolved_lang,
+        "semantic_lang": sem_lang,
+        "engine": engine_used,
+        "embedding_model": embedding_model_id,
+        "sample_size": non_spam_unique,
+        "total_comments": total_count,
+        "default_label": resolved_default,
+        "categories": categories_out,
+        "unmatched_quotes": quotes_by_label.get(resolved_default, []),
+        "taxonomy": tax.to_dict(),
+        "yaml": tax.to_yaml(),
+    }

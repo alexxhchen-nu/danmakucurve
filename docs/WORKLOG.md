@@ -4,6 +4,29 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-02T22:47:00-06:00` — Spec `0001` Semantic Dynamic Discovery (`FastEmbed` + Keyword NMF + `Transformers.js` Worker + Colab GPU Tunnel)
+
+- **Files / Scope**: `docs/specs/0001-dynamic-category-discovery.md`, `docs/dynamic-discovery-flow.html`, `discover.py`, `cache.py`, `label.py`, `run.py`, `api.py`, `pyproject.toml`, `make_notebook.py`, `DanmakuCurve.ipynb`, `docs/web-deploy.md`, `tests/test_discover.py`, `tests/test_api.py`, `web/package.json`, `web/vite.config.ts`, `web/src/workers/semanticWorker.ts`, `web/src/utils/semanticClient.ts`, `web/src/utils/danmakuLexicon.ts`, `web/src/utils/export.ts`, `web/src/components/DiscoveryReviewCard.tsx`, `web/src/components/BackendModal.tsx`, `web/src/components/EmotionDonutCard.tsx`, `web/src/App.tsx`.
+- **Key Changes & Decisions**:
+  - Designed and independently cross-checked `docs/specs/0001-dynamic-category-discovery.md` (`Status: Accepted`), eliminating `turftopic`/`PyTorch`/`Numba` bloat in favor of `fastembed` ONNX (`BAAI/bge-small-zh-v1.5` & `intfloat/multilingual-e5-small`, auto-detecting `CUDAExecutionProvider` on Colab GPU) + `scikit-learn`/NumPy contextual keyword NMF (`init="nndsvd", random_state=42`).
+  - Implemented per-model calibrated prototype soft probabilities (`score_corpus_semantic`) with an order-preserving logistic margin gate (`argmax(probs) == label`, `sum(probs) == 1.0`), SQLite `embedding_cache` (`float16` prefix-isolated SHA-256 keys, 450-row chunking, 200k-row eviction), and CSV formula-injection escaping (`_sanitize_csv_text` & `escapeSpreadsheetCell`).
+  - Built `@huggingface/transformers` Web Worker (`semanticWorker.ts`, `WebGPU fp16` / `WASM q8`, aliased to `transformers.min.js` in `vite.config.ts` so every `web/dist` asset stays `< 1.4 MB` under Cloudflare Pages' `25 MiB` cap) supporting zero-backend local `.xml`/`.csv`/`.jsonl`/`.json` uploads and live semantic re-scanning.
+  - Upgraded `make_notebook.py` & `DanmakuCurve.ipynb` with 1-click Colab GPU semantic category discovery, bundled `api.py` + `data/*.xml`, and Cell ⑤ (`cloudflared` Quick Tunnel) to power the online Studio directly from free Google Colab T4 GPUs.
+- **Verification**: `.venv\Scripts\python.exe -m pytest tests -v` (**149 passed** in 28.52s), `openspec validate --all --strict` (**12/12 passed**), `web/` `npm run build` (`tsc -b && vite build` clean in 9.84s), `docs/dynamic-discovery-flow.html` (`self_check.py` OK, `verify_geometry.py` 0 findings).
+
+---
+
+## `2026-12-02T20:15:00-06:00` — Two-Stage Dynamic Category Auto-Discovery (`discover.py` + FastAPI + Studio UI)
+
+- **Files / Scope**: `discover.py`, `api.py`, `run.py`, `pyproject.toml`, `make_notebook.py`, `DanmakuCurve.ipynb`, `openspec/specs/taxonomy-config/spec.md`, `tests/test_discover.py`, `tests/test_api.py`, `web/public/demo/discover_*.json`, `web/src/` (`DiscoveryReviewCard.tsx`, `clientCustomScore.ts`, `App.tsx`, `apiClient.ts`, `types.ts`, `i18n.ts`, `export.ts`).
+- **Key Changes & Decisions**:
+  - Built `discover.py` implementing Stage 1 corpus-adaptive category discovery: offline mode combines multi-facet reaction triggers, `jieba.posseg` salient noun/entity topic synthesis, spam filtering, and greedy set-cover selection; `openai` mode performs stratified timeline comment sampling via `/chat/completions` with SSRF host validation and zero API key persistence.
+  - Added CLI flags `--discover-taxonomy`, `--discover-max-categories`, `--discover-only`, and `--discover-out` to `run.py`, plus `POST /api/discover` to `api.py`.
+  - Built `DiscoveryReviewCard.tsx` in the Studio Web UI (Simple & Researcher modes) showing estimated hit counts, real danmaku quotes, editable labels/descriptions/keywords/colors, 1-click YAML export, and `Confirm & Generate Curve`, backed by pre-computed `web/public/demo/discover_*.json` and `rescoreDemoSnapshot` so Cloudflare Pages Demo Mode also supports full two-stage interactive editing offline.
+- **Verification**: `.venv\Scripts\python.exe -m pytest tests -q` (**144 passed** in 28.11s), `openspec validate --all --strict` (**12/12 passed**), `web/` `tsc -b && vite build` clean (18.78s), `DanmakuCurve.ipynb` rebuilt & verified in sync.
+
+---
+
 ## `2026-12-02T19:49:00-06:00` — Brand Violet Unification & Refreshed README
 
 - **Commit**: `f7fbb89`

@@ -172,6 +172,14 @@ def label_all(rows, taxonomy=None):
     return [(row[0], row[1], label(row[1], taxonomy=taxonomy)) for row in rows]
 
 
+def _sanitize_csv_text(val):
+    s = "" if val is None else str(val)
+    stripped = s.lstrip()
+    if stripped.startswith(("=", "+", "@")) or re.match(r"^-[A-Za-z0-9=@(]", stripped):
+        return "'" + s
+    return s
+
+
 def write_csv(path, labeled, probs=None, metadata=None, taxonomy=None):
     """写出 utf-8-sig CSV：基础列 ["秒", "弹幕", "情绪"]，可选各标签概率列与匿名元数据列。"""
     labels = list(taxonomy.labels) if taxonomy is not None else LABELS
@@ -207,7 +215,7 @@ def write_csv(path, labeled, probs=None, metadata=None, taxonomy=None):
         w.writerow(header)
         for idx, row in enumerate(labeled):
             t, txt, lab = row[0], row[1], row[2]
-            out_row = [f"{t:.1f}", txt, lab]
+            out_row = [f"{t:.1f}", _sanitize_csv_text(txt), _sanitize_csv_text(lab)]
             if probs is not None:
                 p_dict = probs[idx]
                 out_row.extend(f"{float(p_dict.get(k, 0.0)):.6f}" for k in labels)

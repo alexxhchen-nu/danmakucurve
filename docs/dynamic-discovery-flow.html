@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DanmakuCurve · 两阶段动态类别自动探测数据流</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Noto+Serif:ital@0;1&amp;family=Noto+Sans+TC:wght@400;500;600&amp;family=Noto+Serif+TC:wght@400&amp;display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      /* DanmakuCurve Violet Skin (extracted from web/src/index.css, WCAG AA verified) */
+      --paper: #f7f6fb;
+      --paper-2: #f0eef8;
+      --ink: #181426;
+      --muted: #514b66;
+      --soft: #5f5878;
+      --rule: rgba(24,20,38,0.12);
+      --accent: #7c3aed;
+      --accent-tint: rgba(124,58,237,0.08);
+      --link: #2563eb;
+      --sans: 'Geist', 'Noto Sans SC', 'Noto Sans TC', 'Microsoft YaHei', system-ui, sans-serif;
+      --serif: 'Instrument Serif', 'Noto Serif', 'Noto Serif TC', serif;
+      --mono: 'Geist Mono', ui-monospace, Menlo, monospace;
+    }
+
+    body {
+      min-height: 100vh;
+      padding: 3rem 2rem;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: var(--sans);
+    }
+
+    .frame {
+      width: 100%;
+      max-width: 1120px;
+      margin: 0 auto;
+    }
+
+    .header {
+      margin-bottom: 1.75rem;
+    }
+
+    .eyebrow {
+      margin-bottom: 0.5rem;
+      color: var(--muted);
+      font: 500 0.68rem var(--mono);
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin-bottom: 0.5rem;
+      color: var(--ink);
+      font: 400 clamp(1.6rem, 2.5vw + 0.8rem, 2.2rem)/1.18 var(--serif);
+      letter-spacing: -0.02em;
+    }
+
+    .subtitle {
+      color: var(--muted);
+      font-size: 0.95rem;
+      line-height: 1.6;
+      max-width: 62ch;
+    }
+
+    .diagram-container {
+      width: 100%;
+      overflow-x: auto;
+    }
+
+    svg {
+      display: block;
+      width: 100%;
+      min-width: 728px;
+    }
+
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+
+    .step-number, .step-label, .lane-label, .role-text, .chip-text, .legend-label {
+      font-family: var(--mono);
+      text-anchor: middle;
+    }
+    .step-number { fill: var(--ink); font-size: 7px; font-weight: 600; }
+    .step-label { fill: var(--muted); font-size: 7px; font-weight: 500; letter-spacing: 0.12em; }
+    .lane-label { fill: var(--muted); font-size: 8px; font-weight: 500; letter-spacing: 0.14em; }
+    .role-text { fill: var(--ink); font-size: 6px; font-weight: 600; }
+    .node-title { fill: var(--ink); font: 600 9px var(--sans); text-anchor: middle; }
+    .node-sub { fill: var(--muted); font: 400 6.5px var(--mono); text-anchor: middle; }
+    .node-tool { fill: var(--soft); font: 400 6.5px var(--mono); text-anchor: middle; }
+    .chip-text { fill: #ffffff; font-size: 5px; font-weight: 700; }
+    .focal-text { fill: var(--accent); }
+    .legend-label { fill: var(--muted); font-size: 7px; font-weight: 500; letter-spacing: 0.12em; text-anchor: end; }
+    .legend-text { fill: var(--muted); font: 400 7px var(--sans); }
+
+    .cards {
+      display: grid;
+      grid-template-columns: 1.15fr 1fr 0.85fr;
+      gap: 1rem;
+      margin-top: 1.75rem;
+    }
+
+    @media (max-width: 860px) {
+      .cards { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: #ffffff;
+      border: 1px solid var(--rule);
+      border-radius: 6px;
+      padding: 1.25rem;
+    }
+
+    .card-eyebrow {
+      font: 500 0.65rem var(--mono);
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--soft);
+      margin-bottom: 0.5rem;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      gap: 0.55rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.75rem;
+      border-bottom: 1px solid rgba(24,20,38,0.08);
+    }
+
+    .card-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .card-dot.ink { background: var(--ink); }
+    .card-dot.accent { background: var(--accent); }
+    .card-dot.link { background: var(--link); }
+
+    .card h3 {
+      font-size: 0.92rem;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .card ul {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 0.45rem;
+      font-size: 0.84rem;
+      line-height: 1.55;
+      color: var(--muted);
+    }
+
+    .colophon {
+      margin-top: 1.5rem;
+      padding-top: 0.9rem;
+      border-top: 1px solid var(--rule);
+      color: var(--soft);
+      font: 400 0.74rem var(--mono);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+  </style>
+</head>
+<body>
+  <main class="frame">
+    <header class="header">
+      <p class="eyebrow">Data flow · Unstructured Input to Structured Artifact</p>
+      <h1>Two-Stage Dynamic Category Auto-Discovery</h1>
+      <p class="subtitle">从杂乱的原始视频弹幕出发，阶段 1 自动提炼带命中数与原句证据的候选分类，阶段 2 经研究者确认或改词后驱动全量时间轴打分。</p>
+    </header>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 728 356" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="dc-discover-flow-title dc-discover-flow-desc">
+        <title id="dc-discover-flow-title">Two-stage dynamic category discovery data flow</title>
+        <desc id="dc-discover-flow-desc">Stage 1 discovery filters spam and mines corpus-specific reaction and topic candidates, hands proposals to a human curator for editing, and feeds confirmed rules into Stage 2 timeline scoring and ECharts curve output.</desc>
+        <defs>
+          <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+            <circle cx="11" cy="11" r="0.8" fill="rgba(24,20,38,0.10)"/>
+          </pattern>
+          <marker id="arr-muted" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+            <path d="M0 0 L6 3 L0 6 Z" fill="#514b66"/>
+          </marker>
+          <marker id="arr-accent" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+            <path d="M0 0 L6 3 L0 6 Z" fill="#7c3aed"/>
+          </marker>
+          <marker id="arr-link" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+            <path d="M0 0 L6 3 L0 6 Z" fill="#2563eb"/>
+          </marker>
+        </defs>
+
+        <!-- Clean paper + subtle editorial dot grid + odd lane tint -->
+        <rect width="728" height="356" fill="#f7f6fb"/>
+        <rect width="728" height="356" fill="url(#dots)" opacity="0.55"/>
+        <rect x="140" y="36" width="588" height="80" fill="rgba(24,20,38,0.018)"/>
+
+        <!-- Header and lane dividers -->
+        <line x1="0" y1="36" x2="728" y2="36" stroke="rgba(24,20,38,0.12)" stroke-width="0.8"/>
+        <line x1="0" y1="116" x2="728" y2="116" stroke="rgba(24,20,38,0.12)" stroke-width="0.8"/>
+        <line x1="0" y1="196" x2="728" y2="196" stroke="rgba(24,20,38,0.12)" stroke-width="0.8"/>
+        <line x1="0" y1="276" x2="728" y2="276" stroke="rgba(24,20,38,0.12)" stroke-width="0.8"/>
+        <line x1="140" y1="36" x2="140" y2="276" stroke="rgba(24,20,38,0.12)" stroke-width="0.8"/>
+
+        <!-- Step Header Strip (01..05, Step 03 focal) -->
+        <g aria-label="Pipeline steps">
+          <rect x="180" y="6" width="32" height="16" rx="8" fill="rgba(24,20,38,0.12)"/>
+          <text x="196" y="14" class="step-number">01</text>
+          <text x="196" y="29" class="step-label">FILTER</text>
+
+          <rect x="292" y="6" width="32" height="16" rx="8" fill="rgba(24,20,38,0.12)"/>
+          <text x="308" y="14" class="step-number">02</text>
+          <text x="308" y="29" class="step-label">DISCOVER</text>
+
+          <rect x="404" y="6" width="32" height="16" rx="8" fill="rgba(124,58,237,0.20)"/>
+          <text x="420" y="14" class="step-number focal-text">03</text>
+          <text x="420" y="29" class="step-label focal-text">REVIEW</text>
+
+          <rect x="516" y="6" width="32" height="16" rx="8" fill="rgba(24,20,38,0.12)"/>
+          <text x="532" y="14" class="step-number">04</text>
+          <text x="532" y="29" class="step-label">SCORE</text>
+
+          <rect x="628" y="6" width="32" height="16" rx="8" fill="rgba(24,20,38,0.12)"/>
+          <text x="644" y="14" class="step-number">05</text>
+          <text x="644" y="29" class="step-label">PUBLISH</text>
+        </g>
+
+        <!-- Role Lanes -->
+        <g aria-label="Role lanes">
+          <text x="70" y="72" class="lane-label">STAGE 1</text>
+          <text x="70" y="84" class="lane-label">DISCOVERY</text>
+
+          <text x="70" y="152" class="lane-label">HUMAN</text>
+          <text x="70" y="164" class="lane-label">CURATOR</text>
+
+          <text x="70" y="232" class="lane-label">STAGE 2</text>
+          <text x="70" y="244" class="lane-label">TIMELINE</text>
+        </g>
+
+        <!-- Orthogonal Connectors (drawn BEFORE all node boxes) -->
+        <path d="M246 76 H258" fill="none" stroke="#514b66" stroke-width="1" marker-end="url(#arr-muted)"/>
+        <path d="M358 76 H412 Q420 76 420 84 V124" fill="none" stroke="#7c3aed" stroke-width="1.2" marker-end="url(#arr-accent)"/>
+        <path d="M470 156 H524 Q532 156 532 164 V204" fill="none" stroke="#514b66" stroke-width="1" marker-end="url(#arr-muted)"/>
+        <path d="M582 236 H594" fill="none" stroke="#2563eb" stroke-width="1" marker-end="url(#arr-link)"/>
+
+        <!-- Single Focal Arrow Label Mask (8px gap above y=76 stroke, clears x=358 and y=124) -->
+        <rect x="364" y="56" width="56" height="12" rx="2" fill="#f7f6fb"/>
+        <text x="392" y="65" fill="#7c3aed" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">PROPOSALS</text>
+
+        <!-- Node 1 (Lane 0, Step 0): Scrub Noise -->
+        <rect x="146" y="44" width="100" height="64" rx="6" fill="#f7f6fb"/>
+        <rect x="146" y="44" width="100" height="64" rx="6" fill="#ffffff" stroke="rgba(24,20,38,0.25)" stroke-width="1"/>
+        <rect x="150" y="48" width="18" height="10" rx="3" fill="rgba(24,20,38,0.12)"/>
+        <text x="159" y="55" class="role-text">ST1</text>
+        <text x="196" y="67" class="node-title">Scrub Noise</text>
+        <text x="196" y="79" class="node-sub">drop spam · dedup</text>
+        <text x="196" y="91" class="node-tool">importers · regex</text>
+        <rect x="150" y="98" width="16" height="8" rx="3" fill="#4a7c59"/><text x="158" y="104" class="chip-text">LS</text>
+        <rect x="226" y="98" width="16" height="8" rx="3" fill="#5e7a9b"/><text x="234" y="104" class="chip-text">DB</text>
+
+        <!-- Node 2 (Lane 0, Step 1): Mine & Cover -->
+        <rect x="258" y="44" width="100" height="64" rx="6" fill="#f7f6fb"/>
+        <rect x="258" y="44" width="100" height="64" rx="6" fill="#ffffff" stroke="rgba(24,20,38,0.25)" stroke-width="1"/>
+        <rect x="262" y="48" width="18" height="10" rx="3" fill="rgba(24,20,38,0.12)"/>
+        <text x="271" y="55" class="role-text">ST1</text>
+        <text x="308" y="67" class="node-title">Mine &amp; Cover</text>
+        <text x="308" y="79" class="node-sub">POS nouns · set-cover</text>
+        <text x="308" y="91" class="node-tool">discover.py · LLM</text>
+        <rect x="262" y="98" width="16" height="8" rx="3" fill="#5e7a9b"/><text x="270" y="104" class="chip-text">DB</text>
+        <rect x="338" y="98" width="16" height="8" rx="3" fill="#b8915a"/><text x="346" y="104" class="chip-text">TB</text>
+
+        <!-- Node 3 (Lane 1, Step 2, FOCAL): Confirm & Tune -->
+        <rect x="370" y="124" width="100" height="64" rx="6" fill="#f7f6fb"/>
+        <rect x="370" y="124" width="100" height="64" rx="6" fill="rgba(124,58,237,0.08)" stroke="#7c3aed" stroke-width="1.2"/>
+        <rect x="374" y="128" width="18" height="10" rx="3" fill="rgba(124,58,237,0.20)"/>
+        <text x="383" y="135" class="role-text focal-text">CUR</text>
+        <text x="420" y="147" class="node-title">Confirm &amp; Tune</text>
+        <text x="420" y="159" class="node-sub">hits · quotes · edit</text>
+        <text x="420" y="171" class="node-tool">ReviewCard · YAML</text>
+        <rect x="374" y="178" width="16" height="8" rx="3" fill="#b8915a"/><text x="382" y="184" class="chip-text">TB</text>
+        <rect x="450" y="178" width="16" height="8" rx="3" fill="#b8915a"/><text x="458" y="184" class="chip-text">TB</text>
+
+        <!-- Node 4 (Lane 2, Step 3): Score Corpus -->
+        <rect x="482" y="204" width="100" height="64" rx="6" fill="#f7f6fb"/>
+        <rect x="482" y="204" width="100" height="64" rx="6" fill="#ffffff" stroke="rgba(24,20,38,0.25)" stroke-width="1"/>
+        <rect x="486" y="208" width="18" height="10" rx="3" fill="rgba(24,20,38,0.12)"/>
+        <text x="495" y="215" class="role-text">ST2</text>
+        <text x="532" y="227" class="node-title">Score Corpus</text>
+        <text x="532" y="239" class="node-sub">rules · Qwen · API</text>
+        <text x="532" y="251" class="node-tool">api.py · browser</text>
+        <rect x="486" y="258" width="16" height="8" rx="3" fill="#b8915a"/><text x="494" y="264" class="chip-text">TB</text>
+        <rect x="562" y="258" width="16" height="8" rx="3" fill="#b8915a"/><text x="570" y="264" class="chip-text">TB</text>
+
+        <!-- Node 5 (Lane 2, Step 4): Emotion Curve -->
+        <rect x="594" y="204" width="100" height="64" rx="6" fill="#f7f6fb"/>
+        <rect x="594" y="204" width="100" height="64" rx="6" fill="#ffffff" stroke="rgba(24,20,38,0.25)" stroke-width="1"/>
+        <rect x="598" y="208" width="18" height="10" rx="3" fill="rgba(24,20,38,0.12)"/>
+        <text x="607" y="215" class="role-text">ST2</text>
+        <text x="644" y="227" class="node-title">Emotion Curve</text>
+        <text x="644" y="239" class="node-sub">bins · peaks · CSV</text>
+        <text x="644" y="251" class="node-tool">ECharts · Manifest</text>
+        <rect x="598" y="258" width="16" height="8" rx="3" fill="#b8915a"/><text x="606" y="264" class="chip-text">TB</text>
+        <rect x="674" y="258" width="16" height="8" rx="3" fill="#9c6b50"/><text x="682" y="264" class="chip-text">FL</text>
+
+        <!-- Legend Row 1: STEPS -->
+        <text x="164" y="293" class="legend-label">STEPS</text>
+        <rect x="180" y="284" width="24" height="12" rx="6" fill="rgba(24,20,38,0.12)"/><text x="192" y="292" class="step-number">01</text><text x="212" y="293" class="legend-text">Filter</text>
+        <rect x="264" y="284" width="24" height="12" rx="6" fill="rgba(24,20,38,0.12)"/><text x="276" y="292" class="step-number">02</text><text x="296" y="293" class="legend-text">Discover</text>
+        <rect x="360" y="284" width="24" height="12" rx="6" fill="rgba(124,58,237,0.20)"/><text x="372" y="292" class="step-number focal-text">03</text><text x="392" y="293" class="legend-text">Review</text>
+        <rect x="452" y="284" width="24" height="12" rx="6" fill="rgba(24,20,38,0.12)"/><text x="464" y="292" class="step-number">04</text><text x="484" y="293" class="legend-text">Score</text>
+        <rect x="540" y="284" width="24" height="12" rx="6" fill="rgba(24,20,38,0.12)"/><text x="552" y="292" class="step-number">05</text><text x="572" y="293" class="legend-text">Publish</text>
+
+        <!-- Legend Row 2: DATA TYPE -->
+        <text x="164" y="314" class="legend-label">DATA TYPE</text>
+        <rect x="180" y="306" width="16" height="8" rx="3" fill="#4a7c59"/><text x="188" y="312" class="chip-text">LS</text><text x="202" y="314" class="legend-text">Raw chat</text>
+        <rect x="260" y="306" width="16" height="8" rx="3" fill="#5e7a9b"/><text x="268" y="312" class="chip-text">DB</text><text x="282" y="314" class="legend-text">Clean corpus</text>
+        <rect x="356" y="306" width="16" height="8" rx="3" fill="#b8915a"/><text x="364" y="312" class="chip-text">TB</text><text x="378" y="314" class="legend-text">Taxonomy</text>
+        <rect x="444" y="306" width="16" height="8" rx="3" fill="#9c6b50"/><text x="452" y="312" class="chip-text">FL</text><text x="466" y="314" class="legend-text">Curve &amp; CSV</text>
+        <text x="536" y="314" class="legend-text">left chip = input · right chip = output</text>
+
+        <!-- Legend Row 3: FLOW -->
+        <text x="164" y="336" class="legend-label">FLOW</text>
+        <line x1="180" y1="333" x2="204" y2="333" stroke="#514b66" stroke-width="1" marker-end="url(#arr-muted)"/><text x="212" y="336" class="legend-text">Pipeline handoff</text>
+        <line x1="324" y1="333" x2="348" y2="333" stroke="#7c3aed" stroke-width="1.2" marker-end="url(#arr-accent)"/><text x="356" y="336" class="legend-text">Focal proposal handoff</text>
+        <line x1="488" y1="333" x2="512" y2="333" stroke="#2563eb" stroke-width="1" marker-end="url(#arr-link)"/><text x="520" y="336" class="legend-text">Published artifacts</text>
+      </svg>
+    </div>
+
+    <section class="cards" aria-label="阶段拆解说明">
+      <div class="card">
+        <p class="card-eyebrow">STAGE 01 · DISCOVER.PY</p>
+        <div class="card-header">
+          <span class="card-dot ink"></span>
+          <h3>语料自适应提炼候选分类</h3>
+        </div>
+        <ul>
+          <li>离线通道约 20 毫秒完成刷屏过滤、11 组细分情绪词面匹配与词性标注高频名词话题合成。</li>
+          <li>贪心集合覆盖算法剔除同义重叠分类，优先保留能解释新增弹幕的互补维度。</li>
+          <li>研究者模式可切换外部大模型按时间轴分层抽样 100 条弹幕做开放词表归纳。</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <p class="card-eyebrow">STAGE 02 · HUMAN IN THE LOOP</p>
+        <div class="card-header">
+          <span class="card-dot accent"></span>
+          <h3>带证据审查与微调分类</h3>
+        </div>
+        <ul>
+          <li>每个候选分类直接展示本片真实命中条数、占比和代表弹幕原句。</li>
+          <li>支持在线修改分类名、增删逗号分隔触发词、调整配色与一键导出复现 YAML。</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <p class="card-eyebrow">STAGE 03 · DUAL RUNTIME</p>
+        <div class="card-header">
+          <span class="card-dot link"></span>
+          <h3>在线与离线双引擎打分</h3>
+        </div>
+        <ul>
+          <li>连接后端时复用标准 Taxonomy 驱动规则、Qwen 软概率或外部 API 全量打分。</li>
+          <li>纯静态演示页通过浏览器内存重算器约 10 毫秒实时刷新曲线、环形图与峰值卡片。</li>
+        </ul>
+      </div>
+    </section>
+
+    <footer class="colophon">
+      <span>DanmakuCurve v1.2.0 · discover.py + /api/discover + DiscoveryReviewCard.tsx</span>
+      <span>Skin: DanmakuCurve Violet (#7c3aed on #f7f6fb · WCAG AA ≥ 4.8:1)</span>
+    </footer>
+  </main>
+</body>
+</html>

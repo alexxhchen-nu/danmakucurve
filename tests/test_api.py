@@ -205,4 +205,181 @@ def test_list_external_models(monkeypatch):
     assert resp.json()["models"] == ["deepseek-chat", "deepseek-reasoner"]
 
 
+def test_discover_endpoint_two_stage_workflow():
+    # Stage 1: discover candidate categories on built-in sample
+    r_disc = client.post(
+        "/api/discover",
+        data={
+            "source_type": "sample",
+            "sample_id": "sample_cat_house",
+            "max_categories": "5",
+            "backend": "rule",
+        },
+    )
+    assert r_disc.status_code == 200
+    disc = r_disc.json()
+    assert disc["lang"] == "zh"
+    assert disc["total_comments"] == 1200
+    assert len(disc["categories"]) == 5
+    assert disc["yaml"]
+
+    # Stage 2: user edits/confirms discovered rows and runs /api/analyze
+    confirmed_rows = [
+        {
+            "label": c["label"],
+            "description": c["description"],
+            "examples": ", ".join(c["examples"]),
+            "color": c["color"],
+        }
+        for c in disc["categories"]
+    ]
+    r_ana = client.post(
+        "/api/analyze",
+        data={
+            "source_type": "sample",
+            "sample_id": "sample_cat_house",
+            "taxonomy_id": "__custom__",
+            "custom_taxonomy_json": json.dumps(confirmed_rows, ensure_ascii=False),
+            "bin_sec": "auto",
+            "backend": "rule",
+        },
+    )
+    assert r_ana.status_code == 200
+    ana = r_ana.json()
+    assert ana["meta"]["taxonomy"]["labels"] == [c["label"] for c in disc["categories"]]
+    assert ana["meta"]["total"] == 1200
+
+
+def test_discover_endpoint_openai_and_security_guards(monkeypatch):
+    class _DummyDiscResp:
+        status_code = 200
+        text = ""
+
+        def json(self):
+            cats = [
+                {"label": "爆笑", "description": "笑声", "examples": ["哈哈", "笑死"], "is_default": False},
+                {"label": "感动", "description": "泪目", "examples": ["看哭", "泪目"], "is_default": False},
+                {"label": "其他", "description": "中性", "examples": [], "is_default": True},
+            ]
+            return {"choices": [{"message": {"content": json.dumps(cats, ensure_ascii=False)}}]}
+
+    monkeypatch.setattr("requests.post", lambda *a, **kw: _DummyDiscResp())
+    secret_key = "sk-discover-api-secret-999"
+    csv_bytes = "video_sec,text\n1.0,哈哈哈哈笑死\n5.0,看哭了泪目\n9.0,打卡\n".encode("utf-8")
+    resp = client.post(
+        "/api/discover",
+        data={
+            "source_type": "upload",
+            "max_categories": "3",
+            "backend": "openai",
+            "api_base_url": "https://api.deepseek.com/v1",
+            "api_key": secret_key,
+            "model_name": "deepseek-chat",
+        },
+        files={"file": ("demo.csv", csv_bytes, "text/csv")},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["engine"] == "openai"
+    assert [c["label"] for c in body["categories"]] == ["爆笑", "感动", "其他"]
+    assert secret_key not in json.dumps(body, ensure_ascii=False)
+
+    # Invalid max_categories returns HTTP 400
+    bad_max = client.post(
+        "/api/discover",
+        data={"source_type": "sample", "sample_id": "sample_hajimi", "max_categories": "99"},
+    )
+    assert bad_max.status_code == 400
+
+    # SSRF host blocked on /api/discover
+    bad_ssrf = client.post(
+        "/api/discover",
+        data={
+            "source_type": "sample",
+            "sample_id": "sample_hajimi",
+            "backend": "openai",
+            "api_base_url": "http://169.254.169.254/v1",
+            "api_key": secret_key,
+            "model_name": "deepseek-chat",
+        },
+    )
+    assert bad_ssrf.status_code == 400
+
+
+def test_api_semantic_engine_and_503_missing_deps(monkeypatch):
+    import discover
+    from tests.test_discover import _DeterministicSemanticEmbedder
+
+    fake_emb = _DeterministicSemanticEmbedder(dim=16)
+    monkeypatch.setattr(discover, "_load_fastembed_embedder", lambda spec_key: fake_emb)
+
+    csv_bytes = (
+        "video_sec,text\n"
+        "1.0,半夜刷到深夜放毒狂咽口水\n"
+        "3.0,这碗红烧肉太下饭了看饿了\n"
+        "6.0,大师级刀工和火候真是厨神\n"
+        "8.0,大厨这手艺太牛逼了\n"
+        "10.0,求红烧肉配方放几勺生抽\n"
+        "12.0,请问酱汁教程怎么调\n"
+    ).encode("utf-8")
+
+    # Stage 1 semantic discovery via /api/discover
+    r_disc = client.post(
+        "/api/discover",
+        data={"source_type": "upload", "max_categories": "4", "engine": "semantic"},
+        files={"file": ("food.csv", csv_bytes, "text/csv")},
+    )
+    assert r_disc.status_code == 200
+    disc = r_disc.json()
+    assert disc["engine"] == "semantic"
+    assert disc["embedding_model"] == "BAAI/bge-small-zh-v1.5"
+
+    # Stage 2 semantic prototype scoring via /api/analyze
+    rows = [
+        {
+            "label": c["label"],
+            "description": c["description"],
+            "examples": ", ".join(c["examples"]),
+            "color": c["color"],
+        }
+        for c in disc["categories"]
+    ]
+    r_ana = client.post(
+        "/api/analyze",
+        data={
+            "source_type": "upload",
+            "taxonomy_id": "__custom__",
+            "custom_taxonomy_json": json.dumps(rows, ensure_ascii=False),
+            "backend": "semantic",
+        },
+        files={"file": ("food.csv", csv_bytes, "text/csv")},
+    )
+    assert r_ana.status_code == 200
+    ana = r_ana.json()
+    assert ana["meta"]["backend"] == "semantic"
+    assert ana["meta"]["model_name"] == "BAAI/bge-small-zh-v1.5"
+    assert all("probs" in c for c in ana["comments"])
+
+    # Simulate missing fastembed: engine="auto" -> 200 rule fallback; explicit engine="semantic" -> 503
+    monkeypatch.setattr(
+        discover,
+        "_load_fastembed_embedder",
+        lambda spec_key: (_ for _ in ()).throw(ImportError("No fastembed")),
+    )
+    r_auto = client.post(
+        "/api/discover",
+        data={"source_type": "sample", "sample_id": "sample_hajimi", "engine": "auto"},
+    )
+    assert r_auto.status_code == 200
+    assert r_auto.json()["engine"] == "rule"
+
+    r_503 = client.post(
+        "/api/discover",
+        data={"source_type": "sample", "sample_id": "sample_hajimi", "engine": "semantic"},
+    )
+    assert r_503.status_code == 503
+
+
+
+
 

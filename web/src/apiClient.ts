@@ -1,4 +1,4 @@
-import type { AnalyzeResponse, HealthResponse, PresetsResponse } from "./types";
+import type { AnalyzeResponse, DiscoverResponse, HealthResponse, PresetsResponse } from "./types";
 
 const STORAGE_KEY = "danmakucurve_api_base";
 
@@ -74,6 +74,24 @@ export async function runAnalyze(base: string, formData: FormData): Promise<Anal
     throw new Error(detail);
   }
   return (await res.json()) as AnalyzeResponse;
+}
+
+export async function runDiscover(base: string, formData: FormData): Promise<DiscoverResponse> {
+  const res = await fetch(buildUrl(base, "/api/discover"), {
+    method: "POST",
+    body: formData,
+  });
+  if (!res.ok) {
+    let detail = `HTTP ${res.status}`;
+    try {
+      const errJson = await res.json();
+      if (errJson?.detail) detail = String(errJson.detail);
+    } catch {
+      // ignore json parse failure
+    }
+    throw new Error(detail);
+  }
+  return (await res.json()) as DiscoverResponse;
 }
 
 export async function fetchExternalModels(

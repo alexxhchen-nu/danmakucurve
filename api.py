@@ -26,7 +26,9 @@ from urllib.parse import urlparse
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 
+from cache import DanmakuCache
 from curve import (
     _fmt_mmss,
     bin_counts,
@@ -35,6 +37,7 @@ from curve import (
     summarize_peaks,
 )
 from danmaku import bvid_from_url, fetch_xml
+from discover import SEMANTIC_MODEL_SPECS, detect_semantic_lang, discover_taxonomy, score_corpus_semantic
 from importers import detect_format, load_corpus
 from label import label_all
 from manifest import TOOL_VERSION, build_single_manifest, sha256_text
@@ -98,6 +101,7 @@ def _detect_capabilities() -> dict:
     has_torch = _has_module("torch")
     has_transformers = _has_module("transformers")
     has_vllm = _has_module("vllm")
+    has_fastembed = _has_module("fastembed")
     gpu_available = False
     if has_torch:
         try:
@@ -106,7 +110,16 @@ def _detect_capabilities() -> dict:
             gpu_available = bool(torch.cuda.is_available())
         except Exception:
             gpu_available = False
+    if not gpu_available and _has_module("onnxruntime"):
+        try:
+            import onnxruntime as ort  # type: ignore
+
+            gpu_available = "CUDAExecutionProvider" in ort.get_available_providers()
+        except Exception:
+            gpu_available = False
     backends = ["rule", "openai"]
+    if has_fastembed:
+        backends.append("semantic")
     if has_torch and has_transformers:
         backends.append("hf")
     if has_vllm:
@@ -449,6 +462,77 @@ def create_app() -> FastAPI:
             "models": MODEL_CHOICES,
         }
 
+    @app.post("/api/discover")
+    async def discover_endpoint(
+        source_type: str = Form("sample"),
+        sample_id: Optional[str] = Form(None),
+        url: Optional[str] = Form(None),
+        file: Optional[UploadFile] = File(None),
+        max_categories: int = Form(5),
+        engine: Optional[str] = Form(None),
+        backend: str = Form("rule"),
+        model_name: Optional[str] = Form(None),
+        api_base_url: Optional[str] = Form(None),
+        api_key: Optional[str] = Form(None),
+        title: Optional[str] = Form(None),
+        lang: str = Form("auto"),
+    ):
+        t0 = time.perf_counter()
+        if not (2 <= int(max_categories) <= 10):
+            raise HTTPException(status_code=400, detail="max_categories must be between 2 and 10.")
+
+        upload_bytes = await file.read() if file is not None else None
+        upload_filename = file.filename if file is not None else None
+        items, resolved_title, source_format, source_ref = _load_source_items(
+            source_type=source_type,
+            sample_id=sample_id,
+            url=url,
+            upload_bytes=upload_bytes,
+            upload_filename=upload_filename,
+            title_override=(title or "").strip() or None,
+        )
+        if not items:
+            raise HTTPException(status_code=400, detail="No valid comments found in the selected input.")
+
+        chosen_engine = (engine if engine is not None else backend or "auto").strip().lower()
+        if chosen_engine not in {"auto", "semantic", "rule", "openai", "hf", "vllm"}:
+            raise HTTPException(status_code=400, detail=f"Unsupported discovery engine: {chosen_engine!r}")
+
+        def _run_disc():
+            with DanmakuCache() as cache_db:
+                return discover_taxonomy(
+                    items,
+                    title=resolved_title,
+                    max_categories=int(max_categories),
+                    engine=chosen_engine,
+                    backend=chosen_engine,
+                    api_base_url=api_base_url,
+                    api_key=api_key,
+                    model_name=model_name,
+                    lang=lang,
+                    cache=cache_db,
+                )
+
+        try:
+            disc = await run_in_threadpool(_run_disc)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            msg = str(exc)
+            status = 503 if chosen_engine == "semantic" or "fastembed" in msg.lower() else 502
+            raise HTTPException(status_code=status, detail=msg) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"Category discovery failed: {exc}") from exc
+
+        disc["source"] = {
+            "title": resolved_title,
+            "source_type": source_type,
+            "source_ref": source_ref,
+            "source_format": source_format,
+        }
+        disc["elapsed_sec"] = round(time.perf_counter() - t0, 3)
+        return disc
+
     @app.post("/api/analyze")
     async def analyze(
         source_type: str = Form("sample"),
@@ -464,6 +548,7 @@ def create_app() -> FastAPI:
         api_base_url: Optional[str] = Form(None),
         api_key: Optional[str] = Form(None),
         title: Optional[str] = Form(None),
+        lang: str = Form("auto"),
     ):
         t0 = time.perf_counter()
         upload_bytes = await file.read() if file is not None else None
@@ -483,11 +568,28 @@ def create_app() -> FastAPI:
 
         # Normalize backend
         backend_clean = (backend or "rule").strip().lower()
-        if backend_clean not in {"rule", "hf", "vllm", "openai"}:
+        if backend_clean not in {"rule", "semantic", "hf", "vllm", "openai"}:
             raise HTTPException(status_code=400, detail=f"Unsupported backend: {backend_clean!r}")
 
         chosen_model = None
-        if backend_clean == "openai":
+        if backend_clean == "semantic":
+            sem_lang = detect_semantic_lang([str(r[1]) for r in items], lang=lang)
+            chosen_model = SEMANTIC_MODEL_SPECS[sem_lang]["model_id"]
+
+            def _run_sem_score():
+                with DanmakuCache() as cache_db:
+                    return score_corpus_semantic(
+                        items, taxonomy=taxonomy, cache=cache_db, lang=sem_lang
+                    )
+
+            try:
+                labeled = await run_in_threadpool(_run_sem_score)
+            except (ImportError, OSError, RuntimeError) as exc:
+                raise HTTPException(
+                    status_code=503,
+                    detail=f"Semantic backend requires fastembed: {exc}. Install with pip install \"danmakucurve[discover]\".",
+                ) from exc
+        elif backend_clean == "openai":
             chosen_model = (model_name or "gpt-4o-mini").strip()
             labeled = _label_with_openai_compat(
                 items=items,

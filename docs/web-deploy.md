@@ -37,9 +37,8 @@ npx wrangler deploy
 在 Google Colab 新建笔记本，进入 **Runtime → Change runtime type → T4 GPU**，复制运行下面一个单元格即可启动支持 Qwen 大模型的 FastAPI 后端并获得公开 HTTPS 地址：
 
 ```python
-# 1) 安装后端依赖与 Qwen LLM 支持（从 GitHub main 拉取最新 api.py）
-!pip -q install git+https://github.com/alexxhchen-nu/danmakucurve.git
-!pip -q install "fastapi>=0.110" "uvicorn[standard]>=0.29" "python-multipart>=0.0.9" torch transformers accelerate
+# 1) 安装后端依赖、CUDA 句向量语义发现 (FastEmbed) 与 Qwen LLM 支持
+!pip -q install "git+https://github.com/alexxhchen-nu/danmakucurve.git#egg=danmakucurve[api,discover,llm]" onnxruntime-gpu
 
 # 2) 下载免注册的 Cloudflare Quick Tunnel 客户端
 !wget -q https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -O /usr/local/bin/cloudflared

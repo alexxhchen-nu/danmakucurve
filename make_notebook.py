@@ -12,6 +12,7 @@ MODULES = [
     "importers.py",
     "adapters.py",
     "taxonomy.py",
+    "discover.py",
     "label.py",
     "llm_label.py",
     "vllm_label.py",
@@ -24,6 +25,7 @@ MODULES = [
     "batch.py",
     "validate.py",
     "app.py",
+    "api.py",
 ]
 
 
@@ -38,6 +40,17 @@ def _list_taxonomy_files():
     ]
 
 
+def _list_sample_data_files():
+    data_dir = os.path.join(HERE, "data")
+    if not os.path.isdir(data_dir):
+        return []
+    return [
+        f"data/{fn}"
+        for fn in sorted(os.listdir(data_dir))
+        if fn.endswith(".xml")
+    ]
+
+
 def md(text):
     return {"cell_type": "markdown", "metadata": {}, "source": text.strip("\n").splitlines(True)}
 
@@ -49,30 +62,30 @@ def code(text, form=True):
 
 
 INTRO = """
-# DanmakuCurve：B 站弹幕情绪曲线
+# DanmakuCurve：视频弹幕动态分类与情绪曲线（Colab GPU 版）
 
-贴一个 B 站视频链接，把弹幕标成 **开心 / 惊讶 / 感动 / 愤怒 / 无感**，按视频时间画成曲线。
+贴一个 B 站视频链接，支持 **两阶段动态类别自动探测（BGE / E5 多语句向量聚类）** 或 **固定五情绪模板**，按视频时间画成高分辨率曲线并导出 CSV / YAML。
 
 **怎么用（3 步）**
 1. 菜单 **代码执行程序 → 更改运行时类型**，选 **T4 GPU**，保存（只要设一次）。
-2. 在下面 ① 里换成你的视频链接。
-3. 菜单 **代码执行程序 → 全部运行**。第一次会问"仍然运行"，点它。
+2. 在下面 ① 里选择视频与分类模式（推荐「自动探测本视频专属分类」）。
+3. 菜单 **代码执行程序 → 全部运行**。图会显示在下方，PNG / CSV / 专属分类 YAML 会自动保存。
 
-图会显示在最下面，PNG 和 CSV 会自动下载。
-
-免费：用的是开源小模型 Qwen2.5-1.5B-Instruct（Apache 2.0），不用 key，不用注册。没有 GPU 时自动改用弹幕词表。
-请只用来分析不涉及政治的视频。
+💡 **想配合现代交互式 Web Studio 使用？** 运行完 ② 后，在最底部 **⑤** 勾选开启云端 GPU 隧道，把生成的 `trycloudflare.com` 链接粘进网页端即可零配置调用当前 Colab T4 算力！
+请只用来分析不涉及政治的视频（娱乐、萌宠、科普、生活、课堂等）。
 """
 
 SETTINGS = """
 #@title ① 选视频与参数
-视频预设 = "批量对比 · 全部 3 个内置样例"  #@param ["批量对比 · 全部 3 个内置样例", "鬼畜 · 哈基米：我无怨无悔 (BV1JjZsYHEHE)", "萌宠手工 · 给猫做房子 (BV1614y197xJ)", "自然动物 · 在山上放一盆水 (BV1YNZvYzELw)", "自定义链接（单条或多条用逗号分隔）"]
-视频链接 = "https://www.bilibili.com/video/BV1JjZsYHEHE"  #@param {type:"string"}
+视频预设 = "萌宠手工 · 给猫做房子 (BV1614y197xJ)"  #@param ["批量对比 · 全部 3 个内置样例", "鬼畜 · 哈基米：我无怨无悔 (BV1JjZsYHEHE)", "萌宠手工 · 给猫做房子 (BV1614y197xJ)", "自然动物 · 在山上放一盆水 (BV1YNZvYzELw)", "自定义链接（单条或多条用逗号分隔）"]
+视频链接 = "https://www.bilibili.com/video/BV1614y197xJ"  #@param {type:"string"}
+分类模式 = "自动探测本视频专属分类（推荐）"  #@param ["自动探测本视频专属分类（推荐）", "固定五情绪（开心/惊讶/感动/愤怒/无感）"]
+探测分类数 = 5  #@param {type:"slider", min:4, max:7, step:1}
 每段秒数 = 5  #@param {type:"integer"}
-标注方式 = "小模型（免费，需 GPU）"  #@param ["小模型（免费，需 GPU）", "词表（最快）", "API（需要 key）"]
+标注方式 = "句向量语义原型（免费，推荐配合自动探测）"  #@param ["句向量语义原型（免费，推荐配合自动探测）", "小模型（免费，需 GPU）", "词表（最快）", "API（需要 key）"]
 模型 = "自动（按当前 GPU 选稳妥模型）"  #@param ["自动（按当前 GPU 选稳妥模型）", "Qwen/Qwen2.5-7B-Instruct", "Qwen/Qwen2.5-14B-Instruct", "Qwen/Qwen2.5-1.5B-Instruct", "Qwen/Qwen2.5-32B-Instruct", "Qwen/Qwen2.5-0.5B-Instruct"]
 纵轴模式 = "情绪占比"  #@param ["情绪占比", "弹幕条数"]
-显示无感基线 = True  #@param {type:"boolean"}
+显示无感基线 = False  #@param {type:"boolean"}
 """
 
 API = """
@@ -215,24 +228,81 @@ else:
     rows = parse_xml(xml_text)
     print(len(rows), "条弹幕")
 
-    # 2. 标情绪
+    from cache import DanmakuCache
+    from discover import (
+        SEMANTIC_MODEL_SPECS,
+        detect_semantic_lang,
+        discover_taxonomy,
+        score_corpus_semantic,
+    )
+    from taxonomy import load_taxonomy
+
+    cache = DanmakuCache(os.path.join(WORKDIR, ".danmakucurve_cache.sqlite"))
+    active_tax = None
+    yaml_path = None
+    if 分类模式.startswith("自动探测"):
+        print(f"阶段 1：正在为《{标题}》自动探测专属分类（目标 {探测分类数} 类）……")
+        disc = discover_taxonomy(
+            rows,
+            title=标题,
+            max_categories=int(探测分类数),
+            engine="auto",
+            cache=cache,
+        )
+        from taxonomy import parse_taxonomy_yaml
+        active_tax = parse_taxonomy_yaml(disc["yaml"])
+        yaml_path = f"taxonomy_{bv}.yaml"
+        with open(yaml_path, "w", encoding="utf-8") as yf:
+            yf.write(disc["yaml"])
+        print(f"探测完成（引擎：{disc['engine']} {disc.get('embedding_model') or ''}）：")
+        for cat in disc["categories"]:
+            pct_str = f"{cat['estimated_ratio'] * 100:.1f}%"
+            quote_str = f" | 例：「{cat['sample_quotes'][0]}」" if cat.get("sample_quotes") else ""
+            print(f"  - {cat['label']}（预估 {cat['estimated_hits']} 条 · {pct_str}）：{cat['description']}{quote_str}")
+
+    def _run_semantic_scoring(target_tax):
+        lang_key = detect_semantic_lang([txt for _, txt in rows], lang="auto")
+        sem_model = SEMANTIC_MODEL_SPECS[lang_key]["model_id"]
+        scored_rows = score_corpus_semantic(rows, taxonomy=target_tax, cache=cache, lang=lang_key)
+        lab_rows = [(t, txt, lab) for t, txt, lab, _ in scored_rows]
+        prob_rows = [p for _, _, _, p in scored_rows]
+        return lab_rows, prob_rows, f"句向量({sem_model.split('/')[-1]})"
+
+    # 2. 标情绪 / 动态分类打分
     用了 = "词表"
     probs = None
-    if 标注方式.startswith("小模型"):
+    if 标注方式.startswith("句向量"):
+        try:
+            tax_for_sem = active_tax if active_tax is not None else load_taxonomy("zh_danmaku_5")
+            labeled, probs, 用了 = _run_semantic_scoring(tax_for_sem)
+        except Exception as e:
+            print(f"句向量打分回退至规则词表（{type(e).__name__}: {e}）")
+            labeled = label_all(rows, taxonomy=active_tax)
+    elif 标注方式.startswith("小模型"):
         try:
             labeler, 用了 = _get_gpu_labeler()
             if labeler is not None:
                 from llm_label import label_all_llm
-                scored = label_all_llm(rows, labeler, return_probs=True, progress=lambda a, b: print(f"\\r标注 {a}/{b}", end=""))
+                scored = label_all_llm(
+                    rows,
+                    labeler,
+                    taxonomy=active_tax,
+                    return_probs=True,
+                    progress=lambda a, b: print(f"\\r标注 {a}/{b}", end=""),
+                )
                 labeled = [(t, txt, lab) for t, txt, lab, _ in scored]
                 probs = [p for _, _, _, p in scored]
                 print()
             else:
-                labeled = label_all(rows)
+                labeled = label_all(rows, taxonomy=active_tax)
         except Exception as e:
-            print(f"\\n小模型出错（{type(e).__name__}: {e}），改用词表。")
-            labeled = label_all(rows)
-            用了 = "词表"
+            print(f"\\n小模型切换句向量/词表兜底（{type(e).__name__}: {e}）")
+            try:
+                tax_for_sem = active_tax if active_tax is not None else load_taxonomy("zh_danmaku_5")
+                labeled, probs, 用了 = _run_semantic_scoring(tax_for_sem)
+            except Exception:
+                labeled = label_all(rows, taxonomy=active_tax)
+                用了 = "词表"
     elif 标注方式.startswith("API"):
         from google.colab import userdata
         from llm_label import label_all_api
@@ -240,20 +310,29 @@ else:
             key = userdata.get("LLM_API_KEY")
         except Exception:
             raise SystemExit("没找到密钥 LLM_API_KEY。左边栏钥匙图标里新建它，并打开笔记本访问权限。")
-        labeled = label_all_api(rows, key, API地址, API模型)
-        用了 = API模型
+        if active_tax is not None:
+            print("自定义/动态分类下使用句向量或词表高速打分：")
+            try:
+                labeled, probs, 用了 = _run_semantic_scoring(active_tax)
+            except Exception:
+                labeled = label_all(rows, taxonomy=active_tax)
+                用了 = "词表"
+        else:
+            labeled = label_all_api(rows, key, API地址, API模型)
+            用了 = API模型
     else:
-        labeled = label_all(rows)
+        labeled = label_all(rows, taxonomy=active_tax)
 
     # 3. 对比词表、画图、存文件
-    词表 = collections.Counter(l for _, _, l in label_all(rows))
+    词表 = collections.Counter(l for _, _, l in label_all(rows, taxonomy=active_tax))
     这次 = collections.Counter(l for _, _, l in labeled)
-    print(f"各情绪条数（{用了} / 词表）：")
-    for lab in LABELS:
+    active_labels = list(active_tax.labels) if active_tax is not None else LABELS
+    print(f"各分类条数（{用了} / 词表基线）：")
+    for lab in active_labels:
         print(f"  {lab}: {这次[lab]} / {词表[lab]}")
 
     png, csv_path = f"curve_{bv}.png", f"labels_{bv}.csv"
-    write_csv(csv_path, labeled, probs=probs)
+    write_csv(csv_path, labeled, probs=probs, taxonomy=active_tax)
     plot(
         labeled,
         png,
@@ -261,19 +340,23 @@ else:
         bin_sec=每段秒数,
         show_neutral=显示无感基线,
         proportion=(纵轴模式 == "情绪占比"),
+        taxonomy=active_tax,
+        probs=probs,
     )
     display(Image(png))
     try:
         from google.colab import files
         files.download(png)
         files.download(csv_path)
+        if yaml_path:
+            files.download(yaml_path)
     except Exception:
-        print("已保存：", png, csv_path)
+        print("已保存：", png, csv_path, yaml_path or "")
 """
 
 
 WEB_UI = """
-#@title ④（可选）在个人 Colab 中一键弹出图形界面（数据仅留在你的个人会话）
+#@title ④（可选）在个人 Colab 中一键弹出 Gradio 图形界面
 启动网页界面 = False  #@param {type:"boolean"}
 if 启动网页界面:
     import subprocess, sys
@@ -285,10 +368,61 @@ if 启动网页界面:
 """
 
 
+STUDIO_TUNNEL = """
+#@title ⑤（推荐）开启 Web Studio 云端 GPU 隧道（把生成的链接粘进网页端右上角「连接引擎」）
+启动Studio云端引擎 = False  #@param {type:"boolean"}
+if 启动Studio云端引擎:
+    import os, re, subprocess, sys, time, urllib.request
+    subprocess.check_call([sys.executable, "-m", "pip", "-q", "install", "fastapi>=0.110", "uvicorn>=0.27", "python-multipart>=0.0.9"])
+    cf_bin = "/usr/local/bin/cloudflared"
+    if not os.path.exists(cf_bin):
+        urllib.request.urlretrieve(
+            "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64",
+            cf_bin,
+        )
+        os.chmod(cf_bin, 0o755)
+    subprocess.Popen(
+        [sys.executable, "-m", "uvicorn", "api:app", "--host", "127.0.0.1", "--port", "8000"],
+        cwd=WORKDIR,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    time.sleep(2.0)
+    tun = subprocess.Popen(
+        [cf_bin, "tunnel", "--url", "http://127.0.0.1:8000", "--no-autoupdate"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    public_url = None
+    deadline = time.time() + 25
+    while time.time() < deadline and tun.stdout is not None:
+        line = tun.stdout.readline()
+        if not line:
+            break
+        m = re.search(r"https://[a-zA-Z0-9-]+\\.trycloudflare\\.com", line)
+        if m:
+            public_url = m.group(0)
+            break
+    if public_url:
+        print("✅ Colab GPU 云端引擎已就绪！")
+        print("👉 复制下方地址，粘贴到 Web Studio 右上角「演示模式 · 连接引擎」弹窗中：")
+        print(public_url)
+        try:
+            while True:
+                time.sleep(60)
+        except KeyboardInterrupt:
+            tun.terminate()
+    else:
+        print("未能获取 Cloudflare 隧道地址，请重试运行本单元格。")
+"""
+
+
 def setup_cell():
     lines = [
         "#@title ② 准备环境（不用改，约 1 分钟）",
-        "!pip -q install jieba cnsenti PyYAML numpy",
+        "!pip -q install jieba cnsenti PyYAML numpy scikit-learn fastembed",
+        "!nvidia-smi >/dev/null 2>&1 && pip -q install onnxruntime-gpu || true",
         "!apt-get -qq install -y fonts-noto-cjk > /dev/null",
         "import base64",
         "import os",
@@ -302,7 +436,7 @@ def setup_cell():
         "        f.write(base64.b64decode(b64_data))",
         "",
     ]
-    for rel_path in list(MODULES) + _list_taxonomy_files():
+    for rel_path in list(MODULES) + _list_taxonomy_files() + _list_sample_data_files():
         raw = open(os.path.join(HERE, rel_path), "rb").read().replace(b"\r\n", b"\n")
         b64 = base64.b64encode(raw).decode("ascii")
         lines.append(f"_write_bundled({rel_path!r}, {b64!r})")
@@ -319,7 +453,15 @@ def build(path=os.path.join(HERE, "DanmakuCurve.ipynb")):
             "kernelspec": {"name": "python3", "display_name": "Python 3"},
             "language_info": {"name": "python"},
         },
-        "cells": [md(INTRO), code(SETTINGS), setup_cell(), code(API), code(RUN), code(WEB_UI)],
+        "cells": [
+            md(INTRO),
+            code(SETTINGS),
+            setup_cell(),
+            code(API),
+            code(RUN),
+            code(WEB_UI),
+            code(STUDIO_TUNNEL),
+        ],
     }
     with open(path, "w", encoding="utf-8") as f:
         json.dump(nb, f, ensure_ascii=False, indent=1)
