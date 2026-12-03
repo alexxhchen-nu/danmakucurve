@@ -342,12 +342,69 @@ export function EmotionChart({
 
   const handleExportPng = () => {
     if (!chartRef.current) return;
-    const url = chartRef.current.getDataURL({
+    const bg = dark ? "#1e1917" : "#ffffff";
+    const titleInk = dark ? "#f6f2f0" : "#1a1615";
+    const subInk = dark ? "#9a8a84" : "#6b5e58";
+
+    const chartUrl = chartRef.current.getDataURL({
       type: "png",
       pixelRatio: 2,
-      backgroundColor: dark ? "#1e1917" : "#ffffff",
+      backgroundColor: bg,
+      excludeComponents: ["dataZoom"],
     });
-    downloadDataUrl(url, `${sanitizeStem(result.meta.title)}_curve.png`);
+
+    const img = new Image();
+    img.onload = () => {
+      const padX = 48;
+      const headerH = 112;
+      const padBottom = 32;
+      const outW = img.width + padX * 2;
+      const outH = img.height + headerH + padBottom;
+
+      const canvas = document.createElement("canvas");
+      canvas.width = outW;
+      canvas.height = outH;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        downloadDataUrl(chartUrl, `${sanitizeStem(result.meta.title)}_curve.png`);
+        return;
+      }
+
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, outW, outH);
+
+      // Draw custom title
+      const displayTitle = result.meta.title || t.chartTitle;
+      ctx.fillStyle = titleInk;
+      ctx.font = '600 34px "Cal Sans", "Noto Sans SC", Inter, sans-serif';
+      ctx.textBaseline = "top";
+      ctx.fillText(displayTitle, padX, 34, outW - padX * 2);
+
+      // Draw clean subtitle metadata
+      const binLabel = result.meta.relative_progress
+        ? lang === "zh"
+          ? "相对进度 0%–100%"
+          : "0%–100% progress"
+        : lang === "zh"
+        ? `每 ${result.meta.bin_sec} 秒一段`
+        : `${result.meta.bin_sec}s bins`;
+      const subtitle =
+        lang === "zh"
+          ? `共 ${result.meta.total.toLocaleString()} 条弹幕 · 时长 ${result.meta.duration_str} · ${binLabel}`
+          : `${result.meta.total.toLocaleString()} comments · ${result.meta.duration_str} · ${binLabel}`;
+      ctx.fillStyle = subInk;
+      ctx.font = '400 22px Inter, "Noto Sans SC", sans-serif';
+      ctx.fillText(subtitle, padX, 78, outW - padX * 2);
+
+      // Draw ECharts plot cleanly underneath
+      ctx.drawImage(img, padX, headerH);
+
+      downloadDataUrl(
+        canvas.toDataURL("image/png"),
+        `${sanitizeStem(result.meta.title)}_curve.png`
+      );
+    };
+    img.src = chartUrl;
   };
 
   return (
