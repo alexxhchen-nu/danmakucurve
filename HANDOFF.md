@@ -1,13 +1,13 @@
 # HANDOFF.md — Live Session Handoff
 
-- **Last Updated**: `2026-12-02T18:13:00-06:00`
-- **Branch / Sync**: `main` synced with `origin/main` (Zero-Config Cloudflare Pages demos + OpenAI-compatible External API provider shipped)
+- **Last Updated**: `2026-12-02T19:12:00-06:00`
+- **Branch / Sync**: `main` synced with `origin/main` (Unified Studio Web UI live on Cloudflare Pages: https://danmakucurve-studio.pages.dev)
 - **Latest Live Release**: `v1.1.2` (tag `v1.1.2` @ `2a2d704`)
   - PyPI: https://pypi.org/project/danmakucurve/1.1.2/
   - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.1.2
   - User Tutorial: `docs/tutorial.md` (bilingual, verified with `oil-tone` lint)
 - **Verification Baseline**:
-  - Offline tests: **135 / 135 passed** (`.venv\Scripts\python.exe -m pytest tests -v`)
+  - Offline tests: **136 / 136 passed** (`.venv\Scripts\python.exe -m pytest tests -v`)
   - Frontend build: `web/` (`tsc -b && vite build`) passing cleanly; `oil-motion-effect` desktop audit `✗ = 0`; `impeccable detect` 0 errors
   - OpenSpec: **12 / 12 main specs passed** (`openspec validate --all --strict`)
   - GitHub Actions CI: Python 3.10, 3.11, 3.12 passing; PyPI OIDC Trusted Publisher (`pypi` environment) verified live across `v1.1.0`, `v1.1.1`, `v1.1.2`
@@ -19,7 +19,7 @@
 - **v1.1.0 (`ede5f68` / `cb7f0f2`)**: Local-first framework (`run.analyze_corpus`, `launch_web.bat`, `launch_web.command`), cross-platform adapters (YouTube/Twitch/Niconico), zero-labor distilled CPU sample model + traffic-light scorecard (`distill.py`), personal Colab Gradio launcher, PyPI OIDC publishing.
 - **v1.1.1 (`29e2480`)**: Full-repo 18-finding audit fixed in parallel via Swarm (+29 regression tests), cross-OS LF normalization in `make_notebook.py`.
 - **v1.1.2 (`2a2d704`)**: Bundled `data/*.xml` into PyPI wheel (fixed `uvx` Web UI sample-not-found error), added bilingual (`简体中文` / `English`) and Simple vs Developer/Researcher modes to `app.py`, added `docs/tutorial.md` and two-track `README.md`.
-- **Decoupled Modern Web UI (`api.py` + `web/`)**: Added CORS-enabled FastAPI backend (`api.py`, `danmakucurve-api`, `tests/test_api.py`) and independent React 19 + TypeScript + Vite + Tailwind v4 + ECharts Studio frontend (`web/`). Styled with Cal Sans + Inter/Noto Sans SC, warm alabaster/coral/espresso light & dark themes, physics spring motion (`oil-motion-effect` audit `✗ = 0`), full bilingual label sync (`localizeLabel`), collapsible 330px ↔ 56px icon-rail sidebar (`[` shortcut + `ResizeObserver` live ECharts expansion), interactive ECharts curve + peak cards + comment explorer, and client-side UTF-8 BOM CSV / PNG / Manifest export.
+- **Decoupled Modern Web UI (`api.py` + `web/`)**: Live at https://danmakucurve-studio.pages.dev (auto-deploying from `main` via Cloudflare Pages). Includes CORS-enabled FastAPI backend (`api.py`, `danmakucurve-api`, 9 API tests in `tests/test_api.py`), OpenAI-compatible external LLM API + live `/api/external/models` refresh, zero-config pre-computed static sample demos (`web/public/demo/*.json`), Cal Sans + Inter/Noto Sans SC editorial theme (light/dark), `oil-motion-effect` spring physics (`✗ = 0`), collapsible 330px ↔ 56px icon-rail sidebar, unified interchangeable Emotion Donut / Single-Line Stacked Bar sidebar card with categorization methodology disclosure, coral loading status bar, titled 2x PNG export, and UTF-8 BOM CSV / Manifest export.
 
 ## 2. Next Up (Active Backlog)
 

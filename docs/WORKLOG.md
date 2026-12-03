@@ -4,6 +4,18 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-02T19:12:00-06:00` — Live Connection State, External /models Refresh, Titled PNG Export & Unified Donut/Bar Overview
+
+- **Commits**: `9c118ec`, `65793ff`, `4c40bc0`, `9f5e6a3`, `d53da64`
+- **Live Site**: https://danmakucurve-studio.pages.dev (Cloudflare Pages Git auto-deploy from `main`)
+- **Key Changes & Decisions**:
+  - Added 3-state live connection indicator (`Checking` / `Engine Ready · <host>` / `Demo Mode`) and `POST /api/external/models` live model refresh for OpenAI-compatible providers.
+  - Upgraded PNG export to composite custom title + statistical subtitle at 2x DPI while hiding interactive `dataZoom` slider.
+  - Distilled Simple Mode by hiding redundant static template dropdowns, added a coral indeterminate loading status bar, and unified the Emotion Breakdown Donut (default) + Single-Line Horizontal Stacked Bar + categorization methodology disclosure into one interchangeable left-rail card.
+- **Verification**: `tests/test_api.py` 9/9 passed, `web/` `tsc -b && vite build` clean (6.17s), `impeccable detect` 0 errors.
+
+---
+
 ## `2026-12-02T18:13:00-06:00` — Zero-Config Static Demos & OpenAI-Compatible External LLM API
 
 - **Files / Scope**: `api.py`, `tests/test_api.py`, `web/public/demo/*.json`, `web/src/App.tsx`, `web/src/i18n.ts`, `web/src/types.ts`.
