@@ -5,13 +5,11 @@ import {
   ArrowUpRight,
   Cat,
   CheckCircle2,
-  ChevronDown,
   Clock,
   Database,
   FileJson,
   FileSpreadsheet,
   Globe,
-  Info,
   Layers,
   Link2,
   Loader2,
@@ -192,7 +190,6 @@ export default function App() {
   const [proportion, setProportion] = useState<boolean>(false);
   const [showNeutral, setShowNeutral] = useState<boolean>(false);
   const [selectedBin, setSelectedBin] = useState<number | null>(null);
-  const [methodOpen, setMethodOpen] = useState<boolean>(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const t = getCopy(lang);
@@ -1106,9 +1103,14 @@ export default function App() {
           </div>
         </aside>
 
-        {/* Compact Emotion Breakdown Donut Card in Left Rail when results exist */}
+        {/* Compact Emotion Breakdown Card (Donut / Stacked Bar interchangeable) */}
         {result && !sidebarCollapsed && (
-          <EmotionDonutCard result={result} lang={lang} />
+          <EmotionDonutCard
+            result={result}
+            lang={lang}
+            presets={presets}
+            customRows={customRows}
+          />
         )}
         </div>
 
@@ -1331,112 +1333,6 @@ export default function App() {
                         </span>
                       )}
                     </div>
-                  </div>
-                </div>
-
-                {/* Compact Emotion Share Bar */}
-                <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3">
-                  <div className="h-2.5 w-full rounded-full overflow-hidden flex bg-[var(--bg-subtle)]">
-                    {result.distribution.map((d) =>
-                      d.ratio > 0 ? (
-                        <div
-                          key={d.label}
-                          className="share-segment"
-                          style={{
-                            width: `${d.ratio * 100}%`,
-                            backgroundColor: d.color,
-                          }}
-                          title={`${localizeLabel(d.label, lang)}: ${d.count} (${(d.ratio * 100).toFixed(1)}%)`}
-                        />
-                      ) : null
-                    )}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2 text-xs">
-                    {result.distribution.map((d) => (
-                      <div key={d.label} className="inline-flex items-center gap-1.5">
-                        <span
-                          className="w-2.5 h-2.5 rounded-full"
-                          style={{ backgroundColor: d.color }}
-                        />
-                        <span className="text-[var(--text-secondary)]">
-                          {localizeLabel(d.label, lang)}
-                        </span>
-                        <span className="font-mono-num font-medium text-[var(--text-primary)]">
-                          {d.count}
-                        </span>
-                        <span className="font-mono-num text-[11px] text-[var(--text-muted)]">
-                          ({(d.ratio * 100).toFixed(1)}%)
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Collapsible Categorization Methodology & Reasoning Disclosure */}
-                  <div className="mt-3 pt-2.5 border-t border-[var(--border-hairline)]">
-                    <button
-                      type="button"
-                      onClick={() => setMethodOpen((prev) => !prev)}
-                      className="pressable w-full flex items-center justify-between gap-2 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
-                    >
-                      <span className="inline-flex items-center gap-1.5 font-medium">
-                        <Info className="w-3.5 h-3.5 text-[var(--accent-primary)]" strokeWidth={1.8} />
-                        <span>{t.methodToggleTitle}</span>
-                      </span>
-                      <ChevronDown
-                        className={`w-3.5 h-3.5 transition-transform duration-200 ${
-                          methodOpen ? "rotate-180" : ""
-                        }`}
-                      />
-                    </button>
-
-                    {methodOpen && (
-                      <div className="animate-stage-enter mt-2.5 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-hairline)] p-3 space-y-2.5 text-xs">
-                        <p className="text-[var(--text-secondary)] leading-relaxed">
-                          {result.meta.backend === "rule"
-                            ? t.methodRuleExplain
-                            : result.meta.backend === "openai"
-                            ? t.methodOpenaiExplain(result.meta.model_name || "LLM")
-                            : t.methodLlmExplain(result.meta.model_name || "Qwen")}
-                        </p>
-                        <div>
-                          <div className="text-[11px] font-medium text-[var(--text-muted)] mb-1.5">
-                            {t.methodCategoriesLabel}
-                          </div>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                            {result.meta.taxonomy.labels.map((lab) => {
-                              const color = result.meta.taxonomy.colors[lab] || "#94a3b8";
-                              const matchedTax = presets.taxonomies.find(
-                                (tx) => tx.id === result.meta.taxonomy.id
-                              );
-                              const customRow = customRows.find((r) => r.label === lab);
-                              const desc =
-                                matchedTax?.descriptions[lab] || customRow?.description || "";
-                              return (
-                                <div
-                                  key={lab}
-                                  className="flex items-start gap-2 rounded-md bg-[var(--bg-surface)] border border-[var(--border-hairline)] px-2.5 py-1.5"
-                                >
-                                  <span
-                                    className="w-2 h-2 rounded-full shrink-0 mt-1"
-                                    style={{ backgroundColor: color }}
-                                  />
-                                  <div className="min-w-0">
-                                    <span className="font-medium text-[var(--text-primary)]">
-                                      {localizeLabel(lab, lang)}
-                                    </span>
-                                    {desc && (
-                                      <span className="text-[11px] text-[var(--text-muted)] ml-1.5">
-                                        {desc}
-                                      </span>
-                                    )}
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      </div>
-                    )}
                   </div>
                 </div>
               </section>
