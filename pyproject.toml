@@ -111,3 +111,6 @@ data = ["*.xml"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
+
+[tool.fastapi]
+entrypoint = "api:app"

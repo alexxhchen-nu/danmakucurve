@@ -398,19 +398,27 @@ def test_ac2_ac6_kana_routing_and_missing_fastembed_graceful_fallback(monkeypatc
 def test_python_and_frontend_lexicon_and_colab_cells_sync():
     import make_notebook
 
-    ts_path = os.path.join(ROOT, "web", "src", "utils", "danmakuLexicon.ts")
+    ts_path = os.path.join(ROOT, "web", "src", "utils", "clientCustomScore.ts")
     ts_src = open(ts_path, encoding="utf-8").read()
+    pkg_json = open(os.path.join(ROOT, "web", "package.json"), encoding="utf-8").read()
 
-    # 1. Shared spam regex and model specs stay synced between Python and TypeScript
-    expected_ts_spam = discover.SHARED_SPAM_REGEX.replace("\\", "\\\\")
-    assert expected_ts_spam in ts_src
-    for key, spec in discover.SEMANTIC_MODEL_SPECS.items():
-        assert spec["model_id"] in ts_src, key
-        assert spec["onnx_id"] in ts_src, key
-        assert f"theta: {spec['theta']}" in ts_src, key
-        assert f"tau: {spec['tau']}" in ts_src, key
+    # 1. Frontend stays pure thin-client (no browser @huggingface/transformers bloat) and avoids JS-hostile \W
+    assert "@huggingface/transformers" not in pkg_json
+    assert r"\W" not in discover.SHARED_SPAM_REGEX
+    assert r"\W" not in ts_src
+    assert not discover._SPAM_RE.search("给猫做房子太牛逼了")
+    assert not discover._SPAM_RE.search("666")
+    assert not discover._SPAM_RE.search("2333")
+    assert discover._SPAM_RE.search("正在看")
+    assert discover._SPAM_RE.search("...")
 
-    # 2. All Colab notebook Python cells compile cleanly and bundle discover.py + api.py
+    # 2. Modal serverless entrypoint and Dockerfile exist and compile cleanly
+    modal_path = os.path.join(ROOT, "modal_app.py")
+    assert os.path.isfile(modal_path)
+    assert os.path.isfile(os.path.join(ROOT, "Dockerfile"))
+    compile(open(modal_path, encoding="utf-8").read(), "<modal_app>", "exec")
+
+    # 3. All Colab notebook Python cells compile cleanly and bundle discover.py + api.py
     assert "discover.py" in make_notebook.MODULES
     assert "api.py" in make_notebook.MODULES
     for cell_name, src in (

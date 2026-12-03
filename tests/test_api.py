@@ -380,6 +380,94 @@ def test_api_semantic_engine_and_503_missing_deps(monkeypatch):
     assert r_503.status_code == 503
 
 
+def test_production_rate_limit_max_comments_and_ephemeral_cache(monkeypatch, tmp_path):
+    import api as api_mod
+
+    cache_file = tmp_path / "ephemeral_cache.sqlite"
+    monkeypatch.setenv("DANMAKUCURVE_CACHE_PATH", str(cache_file))
+    assert api_mod._resolve_cache_path() == str(cache_file)
+
+    # 1. Comment cap guard returns HTTP 413 cleanly
+    monkeypatch.setenv("DANMAKUCURVE_MAX_COMMENTS", "10")
+    r_cap = client.post(
+        "/api/analyze",
+        data={"source_type": "sample", "sample_id": "sample_hajimi"},
+    )
+    assert r_cap.status_code == 413
+    monkeypatch.delenv("DANMAKUCURVE_MAX_COMMENTS", raising=False)
+
+    # 2. Per-IP sliding-window rate limiter returns HTTP 429 when exceeded
+    api_mod._RATE_BUCKETS.clear()
+    monkeypatch.setenv("DANMAKUCURVE_RATE_LIMIT_PER_MIN", "2")
+    monkeypatch.setenv("DANMAKUCURVE_TRUST_PROXY", "1")
+    hdrs = {"x-forwarded-for": "203.0.113.42"}
+    assert client.post("/api/analyze", data={"source_type": "sample"}, headers=hdrs).status_code == 200
+    assert client.post("/api/analyze", data={"source_type": "sample"}, headers=hdrs).status_code == 200
+    r_limited = client.post("/api/analyze", data={"source_type": "sample"}, headers=hdrs)
+    assert r_limited.status_code == 429
+    api_mod._RATE_BUCKETS.clear()
+
+
+def test_server_side_api_key_secret_fallback(monkeypatch):
+    server_secret = "sk-modal-secret-env-key-888"
+    monkeypatch.setenv("DANMAKUCURVE_LLM_API_KEY", server_secret)
+    monkeypatch.setenv("DANMAKUCURVE_LLM_API_BASE", "https://api.deepseek.com/v1")
+    monkeypatch.setenv("DANMAKUCURVE_LLM_MODEL", "deepseek-chat")
+
+    h = client.get("/api/health")
+    assert h.status_code == 200
+    assert h.json()["server_api_key"] is True
+    assert server_secret not in h.text
+
+    class _DummyModelsResp:
+        status_code = 200
+        text = ""
+
+        def json(self):
+            return {"data": [{"id": "deepseek-chat"}]}
+
+    monkeypatch.setattr("requests.get", lambda url, headers=None, timeout=None: _DummyModelsResp())
+    r_models = client.post("/api/external/models", data={})
+    assert r_models.status_code == 200
+    assert r_models.json()["models"] == ["deepseek-chat"]
+
+    captured: dict[str, str] = {}
+
+    class _DummyChatResp:
+        status_code = 200
+        text = ""
+
+        def json(self):
+            return {
+                "choices": [
+                    {"message": {"content": json.dumps([{"i": 0, "label": "开心"}], ensure_ascii=False)}}
+                ]
+            }
+
+    def _fake_post(url, headers=None, json=None, timeout=None):
+        captured["url"] = url
+        captured["auth"] = (headers or {}).get("Authorization", "")
+        return _DummyChatResp()
+
+    monkeypatch.setattr("requests.post", _fake_post)
+    csv_bytes = "video_sec,text\n2.0,哈哈哈哈\n".encode("utf-8")
+    r_ana = client.post(
+        "/api/analyze",
+        data={
+            "source_type": "upload",
+            "taxonomy_id": "zh_danmaku_5",
+            "backend": "openai",
+        },
+        files={"file": ("one.csv", csv_bytes, "text/csv")},
+    )
+    assert r_ana.status_code == 200
+    assert captured["url"] == "https://api.deepseek.com/v1/chat/completions"
+    assert captured["auth"] == f"Bearer {server_secret}"
+    assert server_secret not in r_ana.text
+
+
+
+
 
 
 

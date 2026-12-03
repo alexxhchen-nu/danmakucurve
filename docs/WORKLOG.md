@@ -4,6 +4,17 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-03T02:41:00-06:00` — Intuitive 3-Tab AI Key / Serverless GPU / Service UI, Browser-Direct AI & Modal GPU/Secret Support
+
+- **Files / Scope**: `api.py`, `modal_app.py`, `Dockerfile`, `.github/workflows/deploy-api.yml`, `launch_web.bat`, `launch_web.command`, `pyproject.toml`, `discover.py`, `DanmakuCurve.ipynb`, `docs/specs/0001-dynamic-category-discovery.md`, `docs/web-deploy.md`, `tests/test_api.py`, `tests/test_discover.py`, `web/package.json`, `web/vite.config.ts`, `web/src/apiClient.ts`, `web/src/App.tsx`, `web/src/types.ts`, `web/src/utils/clientCustomScore.ts`, `web/src/utils/browserDirectAi.ts`, `web/src/components/BackendModal.tsx`, `web/src/components/DiscoveryReviewCard.tsx`, `web/src/components/EmotionDonutCard.tsx`, `web/src/components/PeakCards.tsx`.
+- **Key Changes & Decisions**:
+  - Consolidated all compute/AI settings into a single intuitive 3-tab visual dialog (`BackendModal.tsx`: `AI 密钥` / `无服务器显卡` / `B 站与后端`) with 1-click provider presets (`DeepSeek`, `Gemini`, `硅基流动`, `OpenRouter`, `OpenAI`, `Modal GPU`, `RunPod Serverless`, `Together GPU`, `Groq`), key-portal shortcuts, and an always-visible 3-button `AI 与算力` bar right on the left sidebar — eliminating the duplicated nested forms inside `更多选项`.
+  - Added zero-dependency `web/src/utils/browserDirectAi.ts` so visitors on static Cloudflare Pages can use their configured API Key or Serverless GPU endpoint (and upload `.xml`/`.csv`/`.json`/`.jsonl` files) directly in the browser even when no Python backend is connected, while automatically routing through FastAPI (`api.py`) when Modal/Colab/Local is connected.
+  - Added `MODAL_GPU` on-demand Serverless GPU support (`T4`/`L4` + GPU memory snapshots) and `MODAL_SECRET_NAME` / `DANMAKUCURVE_LLM_API_KEY` server-side secret fallback alongside per-IP rate limiting (`429`) and comment caps (`413`).
+- **Verification**: `.venv\Scripts\python.exe -m pytest tests -q` (**151 passed**), `openspec validate --all --strict` (**12/12 passed**), `web/` `npm run build` (`tsc -b && vite build` clean, `458.65 kB` gzip).
+
+---
+
 ## `2026-12-02T22:47:00-06:00` — Spec `0001` Semantic Dynamic Discovery (`FastEmbed` + Keyword NMF + `Transformers.js` Worker + Colab GPU Tunnel)
 
 - **Files / Scope**: `docs/specs/0001-dynamic-category-discovery.md`, `docs/dynamic-discovery-flow.html`, `discover.py`, `cache.py`, `label.py`, `run.py`, `api.py`, `pyproject.toml`, `make_notebook.py`, `DanmakuCurve.ipynb`, `docs/web-deploy.md`, `tests/test_discover.py`, `tests/test_api.py`, `web/package.json`, `web/vite.config.ts`, `web/src/workers/semanticWorker.ts`, `web/src/utils/semanticClient.ts`, `web/src/utils/danmakuLexicon.ts`, `web/src/utils/export.ts`, `web/src/components/DiscoveryReviewCard.tsx`, `web/src/components/BackendModal.tsx`, `web/src/components/EmotionDonutCard.tsx`, `web/src/App.tsx`.

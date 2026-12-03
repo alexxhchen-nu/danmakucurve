@@ -4,13 +4,15 @@ import {
   AlertCircle,
   ArrowUpRight,
   Cat,
-  CheckCircle2,
+  ChevronDown,
   Clock,
+  Cpu,
   Database,
   FileJson,
   FileSpreadsheet,
+  Flame,
   Globe,
-  Layers,
+  KeyRound,
   Link2,
   Loader2,
   MessageSquare,
@@ -18,14 +20,13 @@ import {
   Music2,
   PanelLeftClose,
   PanelLeftOpen,
+  Pencil,
   Play,
   Plus,
-  RefreshCw,
   Server,
   SlidersHorizontal,
   Sparkles,
   Sun,
-  Tags,
   Trash2,
   Trees,
   Upload,
@@ -40,13 +41,10 @@ import type {
   Lang,
   PresetsResponse,
   SourceType,
-  UiMode,
 } from "./types";
 import { getCopy, localizeLabel } from "./i18n";
 import {
-  fetchExternalModels,
-  fetchHealth,
-  fetchPresets,
+  autoConnectBackend,
   getStoredApiBase,
   runAnalyze,
   runDiscover,
@@ -54,17 +52,17 @@ import {
 } from "./apiClient";
 import { downloadCsv, downloadManifest } from "./utils/export";
 import { rescoreDemoSnapshot } from "./utils/clientCustomScore";
-import { parseClientUploadFile } from "./utils/danmakuLexicon";
 import {
-  analyzeSemanticInBrowser,
-  discoverSemanticInBrowser,
-  disposeSemanticWorker,
-  type WorkerProgressEvent,
-} from "./utils/semanticClient";
+  buildBaseAnalyzeShell,
+  discoverTopicsDirect,
+  parseUploadedDanmakuFile,
+  presetToCustomRows,
+  scoreCommentsDirectAi,
+} from "./utils/browserDirectAi";
 import { EmotionChart } from "./components/EmotionChart";
 import { PeakCards } from "./components/PeakCards";
 import { CommentInspector } from "./components/CommentInspector";
-import { BackendModal } from "./components/BackendModal";
+import { BackendModal, type ConfigTab } from "./components/BackendModal";
 import { EmotionDonutCard } from "./components/EmotionDonutCard";
 import { DiscoveryReviewCard } from "./components/DiscoveryReviewCard";
 import { useAnimatedNumber } from "./hooks/useAnimatedNumber";
@@ -74,7 +72,7 @@ const DEFAULT_CUSTOM_ROWS: CustomTaxonomyRow[] = [
   { label: "开心", description: "笑声、玩梗、赞美", examples: "哈哈,笑死,太强了", color: "#7c3aed" },
   { label: "惊讶", description: "震惊、不可思议", examples: "卧槽,离谱,惊呆", color: "#0891b2" },
   { label: "感动", description: "温暖、致敬、泪目", examples: "泪目,好暖,破防", color: "#db2777" },
-  { label: "无感", description: "中性或无明显情绪", examples: "打卡,路过", color: "#94a3b8" },
+  { label: "无感", description: "中性或日常打卡", examples: "打卡,路过", color: "#94a3b8" },
 ];
 
 const TAXONOMY_DISPLAY: Record<
@@ -82,56 +80,37 @@ const TAXONOMY_DISPLAY: Record<
   { zh: string; en: string; descZh: string; descEn: string }
 > = {
   zh_danmaku_5: {
-    zh: "中文视频弹幕（默认）",
-    en: "Chinese Video & Danmaku",
+    zh: "中文视频弹幕（默认五情绪）",
+    en: "Chinese Video & Danmaku (5 Emotions)",
     descZh: "适合 B 站等中文弹幕与视频评论，识别开心、惊讶、感动、愤怒与无感。",
     descEn: "Built for Bilibili & Chinese video comments across 5 core reactions.",
   },
   en_stream_emotions: {
     zh: "英文直播与聊天",
     en: "English Livestream Chat",
-    descZh: "适合 YouTube Live 与 Twitch 英文弹幕，捕捉观众实时情绪起伏。",
-    descEn: "Built for YouTube Live & Twitch chat to track audience hype and reactions.",
+    descZh: "适合 YouTube Live 与 Twitch 英文聊天，追踪观众实时情绪起伏。",
+    descEn: "Built for YouTube Live & Twitch chat to track audience reactions.",
   },
   classroom_feedback: {
     zh: "课堂与讲座互动",
     en: "Classroom & Lecture Feedback",
-    descZh: "适合网课弹幕与教学反馈，定位学生困惑、顿悟、提问与参与高点。",
+    descZh: "适合网课弹幕与教学回放，定位学生困惑、顿悟、提问与参与高点。",
     descEn: "Spot when students feel confused, have an aha moment, or ask questions.",
   },
 };
 
-const EXTERNAL_API_PRESETS = [
-  {
-    name: "DeepSeek",
-    baseUrl: "https://api.deepseek.com/v1",
-    model: "deepseek-chat",
-  },
-  {
-    name: "Gemini",
-    baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
-    model: "gemini-2.5-flash",
-  },
-  {
-    name: "OpenAI",
-    baseUrl: "https://api.openai.com/v1",
-    model: "gpt-4o-mini",
-  },
-  {
-    name: "OpenRouter",
-    baseUrl: "https://openrouter.ai/api/v1",
-    model: "google/gemini-2.5-flash",
-  },
-];
-
-function formatApiHost(base: string): string {
-  const clean = base.trim();
-  if (!clean) return "";
-  try {
-    return new URL(clean).host;
-  } catch {
-    return clean.replace(/^https?:\/\//, "").slice(0, 28);
-  }
+function providerShortName(baseUrl: string): string {
+  const u = baseUrl.toLowerCase();
+  if (u.includes("deepseek")) return "DeepSeek";
+  if (u.includes("generativelanguage.googleapis.com")) return "Gemini";
+  if (u.includes("siliconflow")) return "硅基流动";
+  if (u.includes("openrouter")) return "OpenRouter";
+  if (u.includes("openai.com")) return "OpenAI";
+  if (u.includes("together")) return "Together GPU";
+  if (u.includes("groq")) return "Groq GPU";
+  if (u.includes("runpod")) return "RunPod GPU";
+  if (u.includes("modal.run")) return "Modal GPU";
+  return "AI API";
 }
 
 function cleanSampleTitle(raw: string): string {
@@ -149,7 +128,6 @@ function SampleIcon({ id, active }: { id: string; active?: boolean }) {
 
 export default function App() {
   const [lang, setLang] = useState<Lang>("zh");
-  const [mode, setMode] = useState<UiMode>("simple");
   const [dark, setDark] = useState<boolean>(() => {
     try {
       return localStorage.getItem("danmakucurve_theme") === "dark";
@@ -172,16 +150,19 @@ export default function App() {
   const [latencyMs, setLatencyMs] = useState<number | null>(null);
   const [presets, setPresets] = useState<PresetsResponse>(DEFAULT_PRESETS);
   const [backendModalOpen, setBackendModalOpen] = useState(false);
+  const [backendModalTab, setBackendModalTab] = useState<ConfigTab>("apikey");
+  const [openAiModeLabel, setOpenAiModeLabel] = useState<"apikey" | "gpu">("apikey");
 
   // Input form state
   const [sourceType, setSourceType] = useState<SourceType>("sample");
   const [sampleId, setSampleId] = useState<string>("sample_cat_house");
   const [bilibiliUrl, setBilibiliUrl] = useState<string>("");
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
   const [taxonomyId, setTaxonomyId] = useState<string>("zh_danmaku_5");
   const [customRows, setCustomRows] = useState<CustomTaxonomyRow[]>(DEFAULT_CUSTOM_ROWS);
 
-  // Researcher params
+  // Analysis options (naturally phrased, collapsed by default)
   const [binMode, setBinMode] = useState<"auto" | "custom">("auto");
   const [binSecInput, setBinSecInput] = useState<string>("10");
   const [relativeProgress, setRelativeProgress] = useState<boolean>(false);
@@ -190,15 +171,11 @@ export default function App() {
   const [extApiBaseUrl, setExtApiBaseUrl] = useState<string>("https://api.deepseek.com/v1");
   const [extApiKey, setExtApiKey] = useState<string>("");
   const [extModelName, setExtModelName] = useState<string>("deepseek-chat");
-  const [extModelsList, setExtModelsList] = useState<string[]>([]);
-  const [extModelsLoading, setExtModelsLoading] = useState<boolean>(false);
-  const [extModelsError, setExtModelsError] = useState<string | null>(null);
   const [titleOverride, setTitleOverride] = useState<string>("");
 
   // Visualization & Result state
   const [loading, setLoading] = useState<boolean>(false);
   const [discoverLoading, setDiscoverLoading] = useState<boolean>(false);
-  const [workerProgress, setWorkerProgress] = useState<WorkerProgressEvent | null>(null);
   const [discoveryResult, setDiscoveryResult] = useState<DiscoverResponse | null>(null);
   const [discoveryReviewOpen, setDiscoveryReviewOpen] = useState<boolean>(false);
   const [discoverMaxCategories, setDiscoverMaxCategories] = useState<number>(5);
@@ -210,12 +187,6 @@ export default function App() {
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const t = getCopy(lang);
-
-  useEffect(() => {
-    return () => {
-      void disposeSemanticWorker();
-    };
-  }, []);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -253,202 +224,279 @@ export default function App() {
 
   const loadBackendInfo = useCallback(async (base: string) => {
     setConnectionState("checking");
-    try {
-      const [{ data: h, latencyMs: ms }, p] = await Promise.all([
-        fetchHealth(base),
-        fetchPresets(base),
-      ]);
-      setHealth(h);
-      setLatencyMs(ms);
+    const found = await autoConnectBackend(base);
+    if (found) {
+      if (found.activeBase !== base) {
+        setApiBase(found.activeBase);
+      }
+      setHealth(found.health);
+      setLatencyMs(found.latencyMs);
       setConnectionState("connected");
-      setPresets(p);
-      if (p.samples.length > 0) {
-        setSampleId((prev) => (p.samples.some((s) => s.id === prev) ? prev : p.samples[0].id));
+      setPresets(found.presets);
+      if (found.presets.samples.length > 0) {
+        setSampleId((prev) =>
+          found.presets.samples.some((s) => s.id === prev)
+            ? prev
+            : found.presets.samples[0].id
+        );
       }
-      if (p.models.length > 0) {
-        setModelName(p.models[0]);
+      if (found.presets.models.length > 0) {
+        setModelName(found.presets.models[0]);
       }
-    } catch {
+    } else {
       setHealth(null);
       setLatencyMs(null);
       setConnectionState("demo");
     }
   }, []);
 
-  const handleRefreshExtModels = async () => {
-    if (!health) {
-      setBackendModalOpen(true);
-      return;
-    }
-    if (!extApiKey.trim()) {
-      setExtModelsError(lang === "zh" ? "请先填写 API Key 再刷新模型列表" : "Enter API Key first to fetch models");
-      return;
-    }
-    setExtModelsLoading(true);
-    setExtModelsError(null);
-    try {
-      const list = await fetchExternalModels(apiBase, extApiBaseUrl, extApiKey);
-      setExtModelsList(list);
-      if (list.length > 0 && !list.includes(extModelName)) {
-        setExtModelName(list[0]);
-      }
-    } catch (err) {
-      setExtModelsError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setExtModelsLoading(false);
-    }
-  };
+  const openConfigModal = useCallback((tab: ConfigTab) => {
+    setBackendModalTab(tab);
+    setBackendModalOpen(true);
+  }, []);
 
   useEffect(() => {
     loadBackendInfo(apiBase);
   }, [apiBase, loadBackendInfo]);
 
-  const resolveClientTaxonomyRows = useCallback(
-    (activeTaxonomy: string, activeCustomRows: CustomTaxonomyRow[]): CustomTaxonomyRow[] => {
-      if (activeTaxonomy === "__custom__") return activeCustomRows;
-      const found = presets.taxonomies.find((tx) => tx.id === activeTaxonomy);
-      if (!found) return activeCustomRows;
-      return found.labels.map((lab) => ({
-        label: lab,
-        description: found.descriptions[lab] || "",
-        examples: (found.examples[lab] || []).join(", "),
-        color: found.colors[lab] || "#94a3b8",
-        is_default: lab === found.default_label,
-      }));
-    },
-    [presets.taxonomies]
-  );
-
-  const loadClientCorpusItems = useCallback(
-    async (
-      activeSource: SourceType,
-      activeSample: string
-    ): Promise<{
-      items: Array<[number, string]>;
-      title: string;
-      format: string;
-      ref: string;
-    }> => {
-      if (activeSource === "sample") {
-        const res = await fetch(`/demo/${activeSample}.json`);
-        if (!res.ok) throw new Error(`Demo snapshot unavailable (HTTP ${res.status})`);
-        const data = (await res.json()) as AnalyzeResponse;
-        return {
-          items: data.comments.map((c) => [c.sec, c.text]),
-          title: titleOverride.trim() || data.meta.title,
-          format: data.meta.source_format || "xml",
-          ref: data.meta.source_ref || activeSample,
-        };
-      }
-      if (activeSource === "upload") {
-        if (!uploadedFile) {
-          throw new Error(
-            lang === "zh" ? "请先选择要上传的弹幕文件" : "Please select a danmaku file to upload first."
-          );
-        }
-        const parsed = await parseClientUploadFile(uploadedFile);
-        if (parsed.items.length === 0) {
-          throw new Error(
-            lang === "zh"
-              ? "未在上传文件中解析出有效弹幕记录，请检查文件格式"
-              : "No valid timestamped comments were found in the uploaded file."
-          );
-        }
-        return {
-          items: parsed.items,
-          title: titleOverride.trim() || parsed.title,
-          format: parsed.format,
-          ref: uploadedFile.name,
-        };
-      }
-      throw new Error("Bilibili URL requires a connected backend or Google Colab tunnel.");
-    },
-    [lang, titleOverride, uploadedFile]
-  );
-
   const executeAnalyze = useCallback(
     async (override?: {
       sourceType?: SourceType;
       sampleId?: string;
+      file?: File | null;
       taxonomyId?: string;
       customRows?: CustomTaxonomyRow[];
     }) => {
       const activeSource = override?.sourceType ?? sourceType;
       const activeSample = override?.sampleId ?? sampleId;
+      const activeFile = override?.file !== undefined ? override.file : uploadedFile;
       const activeTaxonomy = override?.taxonomyId ?? taxonomyId;
       const activeCustomRows = override?.customRows ?? customRows;
 
-      const requestedBackend: BackendType =
-        mode === "researcher"
-          ? backend
-          : activeTaxonomy === "__custom__" && discoveryResult?.engine === "semantic"
-          ? "semantic"
-          : !health && activeSource === "upload"
-          ? "semantic"
-          : "rule";
-
-      const runInBrowserWorker =
-        (!health && activeSource !== "bilibili" && (activeSource === "upload" || requestedBackend === "semantic")) ||
-        (Boolean(health) &&
-          requestedBackend === "semantic" &&
-          !health?.backends.includes("semantic") &&
-          activeSource !== "bilibili");
-
-      if (runInBrowserWorker) {
-        setLoading(true);
+      // When user picked "__auto__" (Dynamic Topic Detection), automatically run discover + score in one step!
+      if (activeTaxonomy === "__auto__") {
         setError(null);
+        if (!health) {
+          if (activeSource === "bilibili") {
+            openConfigModal("service");
+            return;
+          }
+          setDiscoverLoading(true);
+          setLoading(true);
+          setSelectedBin(null);
+          try {
+            if (activeSource === "sample" && !(backend === "openai" && extApiKey.trim())) {
+              const [discRes, sampleRes] = await Promise.all([
+                fetch(`/demo/discover_${activeSample}.json`),
+                fetch(`/demo/${activeSample}.json`),
+              ]);
+              if (!discRes.ok || !sampleRes.ok) {
+                throw new Error("Demo snapshot unavailable");
+              }
+              const disc = (await discRes.json()) as DiscoverResponse;
+              const baseData = (await sampleRes.json()) as AnalyzeResponse;
+              const mappedRows: CustomTaxonomyRow[] = disc.categories.map((c) => ({
+                label: c.label,
+                description: c.description,
+                examples: c.examples.join(", "),
+                color: c.color,
+                is_default: c.is_default,
+                estimated_hits: c.estimated_hits,
+                estimated_ratio: c.estimated_ratio,
+                sample_quotes: c.sample_quotes,
+              }));
+              setCustomRows(mappedRows);
+              setDiscoveryResult(disc);
+              setDiscoveryReviewOpen(false);
+              setResult(rescoreDemoSnapshot(baseData, mappedRows));
+            } else {
+              let rawItems;
+              let baseShell: AnalyzeResponse;
+              if (activeSource === "sample") {
+                const sampleRes = await fetch(`/demo/${activeSample}.json`);
+                if (!sampleRes.ok) throw new Error("Sample unavailable");
+                baseShell = (await sampleRes.json()) as AnalyzeResponse;
+                rawItems = baseShell.comments.map((c) => ({ video_sec: c.sec, text: c.text }));
+              } else {
+                if (!activeFile) throw new Error(lang === "zh" ? "请先选择弹幕文件" : "Select a file first");
+                rawItems = await parseUploadedDanmakuFile(activeFile);
+                baseShell = buildBaseAnalyzeShell(
+                  rawItems,
+                  titleOverride.trim() || activeFile.name.replace(/\.[^.]+$/, ""),
+                  binMode,
+                  Number(binSecInput) || 10,
+                  relativeProgress
+                );
+              }
+              if (backend === "openai" && extApiKey.trim()) {
+                const disc = await discoverTopicsDirect(
+                  rawItems,
+                  discoverMaxCategories,
+                  extApiBaseUrl,
+                  extApiKey,
+                  extModelName,
+                  baseShell.meta.title
+                );
+                const mappedRows: CustomTaxonomyRow[] = disc.categories.map((c) => ({
+                  label: c.label,
+                  description: c.description,
+                  examples: c.examples.join(", "),
+                  color: c.color,
+                  is_default: c.is_default,
+                  estimated_hits: c.estimated_hits,
+                  estimated_ratio: c.estimated_ratio,
+                  sample_quotes: c.sample_quotes,
+                }));
+                setCustomRows(mappedRows);
+                setDiscoveryResult(disc);
+                setDiscoveryReviewOpen(false);
+                const scored = await scoreCommentsDirectAi(
+                  baseShell,
+                  mappedRows,
+                  extApiBaseUrl,
+                  extApiKey,
+                  extModelName
+                );
+                setResult(scored);
+              } else {
+                const fallbackPreset = presets.taxonomies[0];
+                const fallbackRows = fallbackPreset ? presetToCustomRows(fallbackPreset) : DEFAULT_CUSTOM_ROWS;
+                setCustomRows(fallbackRows);
+                setResult(rescoreDemoSnapshot(baseShell, fallbackRows));
+              }
+            }
+          } catch (err) {
+            setError(err instanceof Error ? err.message : String(err));
+          } finally {
+            setDiscoverLoading(false);
+            setLoading(false);
+          }
+          return;
+        }
+
+        setDiscoverLoading(true);
+        setLoading(true);
         setSelectedBin(null);
-        setWorkerProgress(null);
         try {
-          const corpus = await loadClientCorpusItems(activeSource, activeSample);
-          const rowsToScore = resolveClientTaxonomyRows(activeTaxonomy, activeCustomRows);
-          const browserRes = await analyzeSemanticInBrowser(
-            {
-              items: corpus.items,
-              rows: rowsToScore,
-              title: corpus.title,
-              sourceType: activeSource,
-              sourceRef: corpus.ref,
-              sourceFormat: corpus.format,
-              binSec: mode === "researcher" && binMode === "custom" ? binSecInput : "auto",
-              relativeProgress: mode === "researcher" ? relativeProgress : false,
-              lang: "auto",
-            },
-            (ev) => setWorkerProgress(ev)
-          );
-          setResult(browserRes);
+          const discFd = new FormData();
+          discFd.append("source_type", activeSource);
+          if (activeSource === "sample") discFd.append("sample_id", activeSample);
+          else if (activeSource === "bilibili") discFd.append("url", bilibiliUrl.trim());
+          else if (activeSource === "upload" && activeFile) discFd.append("file", activeFile);
+          discFd.append("max_categories", String(discoverMaxCategories));
+          const discBackend = backend === "openai" ? "openai" : "auto";
+          discFd.append("backend", discBackend);
+          if (discBackend === "openai") {
+            discFd.append("api_base_url", extApiBaseUrl.trim());
+            discFd.append("api_key", extApiKey.trim());
+            discFd.append("model_name", extModelName.trim());
+          }
+          if (titleOverride.trim()) discFd.append("title", titleOverride.trim());
+
+          const disc = await runDiscover(apiBase, discFd);
+          const mappedRows: CustomTaxonomyRow[] = disc.categories.map((c) => ({
+            label: c.label,
+            description: c.description,
+            examples: c.examples.join(", "),
+            color: c.color,
+            is_default: c.is_default,
+            estimated_hits: c.estimated_hits,
+            estimated_ratio: c.estimated_ratio,
+            sample_quotes: c.sample_quotes,
+          }));
+          setCustomRows(mappedRows);
+          setDiscoveryResult(disc);
+          setDiscoveryReviewOpen(false);
+
+          const anaFd = new FormData();
+          anaFd.append("source_type", activeSource);
+          if (activeSource === "sample") anaFd.append("sample_id", activeSample);
+          else if (activeSource === "bilibili") anaFd.append("url", bilibiliUrl.trim());
+          else if (activeSource === "upload" && activeFile) anaFd.append("file", activeFile);
+          anaFd.append("taxonomy_id", "__custom__");
+          anaFd.append("custom_taxonomy_json", JSON.stringify(mappedRows));
+          anaFd.append("bin_sec", binMode === "custom" ? binSecInput : "auto");
+          anaFd.append("relative_progress", String(relativeProgress));
+          const effBackend: BackendType =
+            backend === "rule" && disc.engine === "semantic" && health.backends.includes("semantic")
+              ? "semantic"
+              : backend === "semantic" && !health.backends.includes("semantic")
+              ? "rule"
+              : backend;
+          anaFd.append("backend", effBackend);
+          if (effBackend === "openai") {
+            anaFd.append("api_base_url", extApiBaseUrl.trim());
+            anaFd.append("api_key", extApiKey.trim());
+            anaFd.append("model_name", extModelName.trim());
+          } else if (effBackend === "hf" || effBackend === "vllm") {
+            anaFd.append("model_name", modelName);
+          }
+          if (titleOverride.trim()) anaFd.append("title", titleOverride.trim());
+
+          const res = await runAnalyze(apiBase, anaFd);
+          setResult(res);
         } catch (err) {
           setError(err instanceof Error ? err.message : String(err));
         } finally {
-          setWorkerProgress(null);
+          setDiscoverLoading(false);
           setLoading(false);
         }
         return;
       }
 
-      // Zero-config static demo mode when no backend is connected yet
+      // Browser-direct mode when no Python backend is connected yet
       if (!health) {
-        if (activeSource === "sample") {
-          setLoading(true);
-          setError(null);
-          setSelectedBin(null);
-          try {
-            const res = await fetch(`/demo/${activeSample}.json`);
-            if (!res.ok) throw new Error(`Demo snapshot unavailable (HTTP ${res.status})`);
-            const data = (await res.json()) as AnalyzeResponse;
-            const finalData =
-              activeTaxonomy === "__custom__"
-                ? rescoreDemoSnapshot(data, activeCustomRows)
-                : data;
-            setResult(finalData);
-          } catch (err) {
-            setError(err instanceof Error ? err.message : String(err));
-          } finally {
-            setLoading(false);
-          }
+        if (activeSource === "bilibili") {
+          openConfigModal("service");
           return;
         }
-        setBackendModalOpen(true);
+        setLoading(true);
+        setError(null);
+        setSelectedBin(null);
+        try {
+          let baseData: AnalyzeResponse;
+          if (activeSource === "sample") {
+            const res = await fetch(`/demo/${activeSample}.json`);
+            if (!res.ok) throw new Error(`Demo snapshot unavailable (HTTP ${res.status})`);
+            baseData = (await res.json()) as AnalyzeResponse;
+          } else {
+            if (!activeFile) throw new Error(lang === "zh" ? "请先选择弹幕文件" : "Select a file first");
+            const rawItems = await parseUploadedDanmakuFile(activeFile);
+            baseData = buildBaseAnalyzeShell(
+              rawItems,
+              titleOverride.trim() || activeFile.name.replace(/\.[^.]+$/, ""),
+              binMode,
+              Number(binSecInput) || 10,
+              relativeProgress
+            );
+          }
+
+          const targetRows: CustomTaxonomyRow[] =
+            activeTaxonomy === "__custom__"
+              ? activeCustomRows
+              : presetToCustomRows(
+                  presets.taxonomies.find((tx) => tx.id === activeTaxonomy) || presets.taxonomies[0]
+                );
+
+          if (backend === "openai" && extApiKey.trim()) {
+            const aiRes = await scoreCommentsDirectAi(
+              baseData,
+              targetRows,
+              extApiBaseUrl,
+              extApiKey,
+              extModelName
+            );
+            setResult(aiRes);
+          } else if (activeSource === "sample" && activeTaxonomy === "zh_danmaku_5") {
+            setResult(baseData);
+          } else {
+            setResult(rescoreDemoSnapshot(baseData, targetRows));
+          }
+        } catch (err) {
+          setError(err instanceof Error ? err.message : String(err));
+        } finally {
+          setLoading(false);
+        }
         return;
       }
 
@@ -462,29 +510,36 @@ export default function App() {
         fd.append("sample_id", activeSample);
       } else if (activeSource === "bilibili") {
         fd.append("url", bilibiliUrl.trim());
-      } else if (activeSource === "upload" && uploadedFile) {
-        fd.append("file", uploadedFile);
+      } else if (activeSource === "upload" && activeFile) {
+        fd.append("file", activeFile);
       }
 
       fd.append("taxonomy_id", activeTaxonomy);
       if (activeTaxonomy === "__custom__") {
         fd.append("custom_taxonomy_json", JSON.stringify(activeCustomRows));
       }
-      fd.append("bin_sec", mode === "researcher" && binMode === "custom" ? binSecInput : "auto");
-      fd.append("relative_progress", String(mode === "researcher" ? relativeProgress : false));
-      const activeBackend =
-        requestedBackend === "semantic" && !health.backends.includes("semantic")
+      fd.append("bin_sec", binMode === "custom" ? binSecInput : "auto");
+      fd.append("relative_progress", String(relativeProgress));
+
+      const effectiveBackend: BackendType =
+        backend === "rule" &&
+        activeTaxonomy === "__custom__" &&
+        discoveryResult?.engine === "semantic" &&
+        health.backends.includes("semantic")
+          ? "semantic"
+          : backend === "semantic" && !health.backends.includes("semantic")
           ? "rule"
-          : requestedBackend;
-      fd.append("backend", activeBackend);
-      if (activeBackend === "openai") {
+          : backend;
+
+      fd.append("backend", effectiveBackend);
+      if (effectiveBackend === "openai") {
         fd.append("api_base_url", extApiBaseUrl.trim());
         fd.append("api_key", extApiKey.trim());
         fd.append("model_name", extModelName.trim());
-      } else if (activeBackend === "hf" || activeBackend === "vllm") {
+      } else if (effectiveBackend === "hf" || effectiveBackend === "vllm") {
         fd.append("model_name", modelName);
       }
-      if (mode === "researcher" && titleOverride.trim()) {
+      if (titleOverride.trim()) {
         fd.append("title", titleOverride.trim());
       }
 
@@ -506,8 +561,8 @@ export default function App() {
       uploadedFile,
       taxonomyId,
       customRows,
+      discoverMaxCategories,
       discoveryResult,
-      mode,
       binMode,
       binSecInput,
       relativeProgress,
@@ -517,117 +572,145 @@ export default function App() {
       extApiKey,
       extModelName,
       titleOverride,
-      loadClientCorpusItems,
-      resolveClientTaxonomyRows,
+      lang,
+      openConfigModal,
+      presets.taxonomies,
     ]
   );
 
-  const applyDiscoveryResponse = useCallback((disc: DiscoverResponse) => {
-    const mappedRows: CustomTaxonomyRow[] = disc.categories.map((c) => ({
-      label: c.label,
-      description: c.description,
-      examples: c.examples.join(", "),
-      color: c.color,
-      is_default: c.is_default,
-      estimated_hits: c.estimated_hits,
-      estimated_ratio: c.estimated_ratio,
-      sample_quotes: c.sample_quotes,
-    }));
-    setCustomRows(mappedRows);
-    setDiscoveryResult(disc);
-    setDiscoveryReviewOpen(true);
-  }, []);
-
   const executeDiscover = useCallback(
-    async (forceSemantic = false) => {
-      setError(null);
-      const wantBrowserSemantic =
-        (!health &&
-          sourceType !== "bilibili" &&
-          (sourceType === "upload" ||
-            forceSemantic ||
-            (mode === "researcher" && backend === "semantic"))) ||
-        (Boolean(health) &&
-          !health?.backends.includes("semantic") &&
-          sourceType !== "bilibili" &&
-          (forceSemantic || (mode === "researcher" && backend === "semantic")));
+    async (opts?: {
+      autoApply?: boolean;
+      sourceType?: SourceType;
+      sampleId?: string;
+      file?: File | null;
+    }) => {
+      const autoApply = opts?.autoApply ?? true;
+      const activeSource = opts?.sourceType ?? sourceType;
+      const activeSample = opts?.sampleId ?? sampleId;
+      const activeFile = opts?.file !== undefined ? opts.file : uploadedFile;
 
-      if (wantBrowserSemantic) {
+      setError(null);
+      if (!health) {
+        if (activeSource === "bilibili") {
+          openConfigModal("service");
+          return;
+        }
         setDiscoverLoading(true);
-        setWorkerProgress(null);
         try {
-          const corpus = await loadClientCorpusItems(sourceType, sampleId);
-          const disc = await discoverSemanticInBrowser(
-            {
-              items: corpus.items,
-              title: corpus.title,
-              maxCategories: mode === "researcher" ? discoverMaxCategories : 5,
-              lang: "auto",
-            },
-            (ev) => setWorkerProgress(ev)
-          );
-          applyDiscoveryResponse(disc);
+          let disc: DiscoverResponse;
+          if (activeSource === "sample" && !(backend === "openai" && extApiKey.trim())) {
+            const res = await fetch(`/demo/discover_${activeSample}.json`);
+            if (!res.ok) throw new Error(`Discovery snapshot unavailable (HTTP ${res.status})`);
+            disc = (await res.json()) as DiscoverResponse;
+          } else {
+            let rawItems;
+            let title = titleOverride.trim() || "Video";
+            if (activeSource === "sample") {
+              const sRes = await fetch(`/demo/${activeSample}.json`);
+              const sData = (await sRes.json()) as AnalyzeResponse;
+              rawItems = sData.comments.map((c) => ({ video_sec: c.sec, text: c.text }));
+              title = sData.meta.title;
+            } else {
+              if (!activeFile) throw new Error(lang === "zh" ? "请先选择弹幕文件" : "Select a file first");
+              rawItems = await parseUploadedDanmakuFile(activeFile);
+              title = titleOverride.trim() || activeFile.name.replace(/\.[^.]+$/, "");
+            }
+            if (!(backend === "openai" && extApiKey.trim())) {
+              openConfigModal("apikey");
+              return;
+            }
+            disc = await discoverTopicsDirect(
+              rawItems,
+              discoverMaxCategories,
+              extApiBaseUrl,
+              extApiKey,
+              extModelName,
+              title
+            );
+          }
+          const mappedRows: CustomTaxonomyRow[] = disc.categories.map((c) => ({
+            label: c.label,
+            description: c.description,
+            examples: c.examples.join(", "),
+            color: c.color,
+            is_default: c.is_default,
+            estimated_hits: c.estimated_hits,
+            estimated_ratio: c.estimated_ratio,
+            sample_quotes: c.sample_quotes,
+          }));
+          setCustomRows(mappedRows);
+          setDiscoveryResult(disc);
+          if (autoApply) {
+            setTaxonomyId("__custom__");
+            setDiscoveryReviewOpen(false);
+            await executeAnalyze({
+              sourceType: activeSource,
+              sampleId: activeSample,
+              file: activeFile,
+              taxonomyId: "__custom__",
+              customRows: mappedRows,
+            });
+          } else {
+            setDiscoveryReviewOpen(true);
+          }
         } catch (err) {
           setError(err instanceof Error ? err.message : String(err));
         } finally {
-          setWorkerProgress(null);
           setDiscoverLoading(false);
         }
         return;
       }
 
-      if (!health) {
-        if (sourceType === "sample") {
-          setDiscoverLoading(true);
-          try {
-            const res = await fetch(`/demo/discover_${sampleId}.json`);
-            if (!res.ok) throw new Error(`Discovery snapshot unavailable (HTTP ${res.status})`);
-            const disc = (await res.json()) as DiscoverResponse;
-            applyDiscoveryResponse(disc);
-          } catch (err) {
-            setError(err instanceof Error ? err.message : String(err));
-          } finally {
-            setDiscoverLoading(false);
-          }
-          return;
-        }
-        setBackendModalOpen(true);
-        return;
-      }
-
       setDiscoverLoading(true);
       const fd = new FormData();
-      fd.append("source_type", sourceType);
-      if (sourceType === "sample") {
-        fd.append("sample_id", sampleId);
-      } else if (sourceType === "bilibili") {
+      fd.append("source_type", activeSource);
+      if (activeSource === "sample") {
+        fd.append("sample_id", activeSample);
+      } else if (activeSource === "bilibili") {
         fd.append("url", bilibiliUrl.trim());
-      } else if (sourceType === "upload" && uploadedFile) {
-        fd.append("file", uploadedFile);
+      } else if (activeSource === "upload" && activeFile) {
+        fd.append("file", activeFile);
       }
-      fd.append("max_categories", String(mode === "researcher" ? discoverMaxCategories : 5));
-      const discBackend = forceSemantic
-        ? health.backends.includes("semantic")
-          ? "semantic"
-          : "auto"
-        : mode === "researcher" && backend === "openai"
-        ? "openai"
-        : mode === "researcher" && backend === "rule"
-        ? "rule"
-        : "auto";
+      fd.append("max_categories", String(discoverMaxCategories));
+      const discBackend = backend === "openai" ? "openai" : "auto";
       fd.append("backend", discBackend);
       if (discBackend === "openai") {
         fd.append("api_base_url", extApiBaseUrl.trim());
         fd.append("api_key", extApiKey.trim());
         fd.append("model_name", extModelName.trim());
       }
-      if (mode === "researcher" && titleOverride.trim()) {
+      if (titleOverride.trim()) {
         fd.append("title", titleOverride.trim());
       }
 
       try {
         const disc = await runDiscover(apiBase, fd);
-        applyDiscoveryResponse(disc);
+        const mappedRows: CustomTaxonomyRow[] = disc.categories.map((c) => ({
+          label: c.label,
+          description: c.description,
+          examples: c.examples.join(", "),
+          color: c.color,
+          is_default: c.is_default,
+          estimated_hits: c.estimated_hits,
+          estimated_ratio: c.estimated_ratio,
+          sample_quotes: c.sample_quotes,
+        }));
+        setCustomRows(mappedRows);
+        setDiscoveryResult(disc);
+        if (autoApply) {
+          setTaxonomyId("__custom__");
+          setDiscoveryReviewOpen(false);
+          await executeAnalyze({
+            sourceType: activeSource,
+            sampleId: activeSample,
+            file: activeFile,
+            taxonomyId: "__custom__",
+            customRows: mappedRows,
+          });
+        } else {
+          setDiscoveryReviewOpen(true);
+        }
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
       } finally {
@@ -641,15 +724,15 @@ export default function App() {
       sampleId,
       bilibiliUrl,
       uploadedFile,
-      mode,
       discoverMaxCategories,
       backend,
       extApiBaseUrl,
       extApiKey,
       extModelName,
       titleOverride,
-      applyDiscoveryResponse,
-      loadClientCorpusItems,
+      lang,
+      openConfigModal,
+      executeAnalyze,
     ]
   );
 
@@ -720,71 +803,58 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2">
-            {/* Backend status pill */}
+            {/* Unified AI Key / Serverless GPU / Service Pill */}
             <button
               type="button"
-              onClick={() => setBackendModalOpen(true)}
-              title={
-                connectionState === "connected" && health
-                  ? `${formatApiHost(apiBase) || window.location.host} · v${health.version}${latencyMs !== null ? ` · ${latencyMs}ms` : ""}`
-                  : t.backendConfigTitle
+              onClick={() =>
+                openConfigModal(
+                  backend === "openai"
+                    ? openAiModeLabel
+                    : connectionState === "connected"
+                    ? "service"
+                    : "apikey"
+                )
               }
-              className="pressable inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] hover:border-[var(--border-strong)] cursor-pointer whitespace-nowrap shrink-0"
+              title={latencyMs ? `${t.backendConfigTitle} (${latencyMs} ms)` : t.backendConfigTitle}
+              className="pressable inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] hover:border-[var(--border-strong)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer whitespace-nowrap"
             >
               {connectionState === "checking" ? (
-                <Loader2 className="w-3 h-3 animate-spin text-[var(--accent-primary)] shrink-0" />
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent-primary)]" />
               ) : (
                 <span
                   className={`w-2 h-2 rounded-full shrink-0 ${
-                    connectionState === "connected" ? "bg-emerald-500" : "bg-amber-500"
+                    (backend === "openai" && (extApiKey.trim() || health?.server_api_key)) ||
+                    connectionState === "connected"
+                      ? "bg-emerald-500"
+                      : "bg-amber-400"
                   }`}
                 />
               )}
-              <Server className="w-3.5 h-3.5 text-[var(--text-secondary)] hidden sm:inline shrink-0" />
-              <span className="text-[var(--text-primary)] font-medium hidden sm:inline">
-                {connectionState === "checking"
-                  ? lang === "zh"
-                    ? "正在连接引擎..."
-                    : "Connecting..."
-                  : connectionState === "connected"
-                  ? `${t.backendConnected}${formatApiHost(apiBase) ? ` · ${formatApiHost(apiBase)}` : ""}`
-                  : t.backendOffline}
-              </span>
-              <span className="text-[var(--text-primary)] font-medium sm:hidden">
-                {connectionState === "connected" ? "ON" : "API"}
-              </span>
-              {health?.gpu_available && (
-                <span className="hidden md:inline text-[10px] font-mono-num px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-                  GPU
-                </span>
+              {backend === "openai" && openAiModeLabel === "gpu" ? (
+                <Cpu className="w-3.5 h-3.5 shrink-0 text-[var(--accent-primary)]" />
+              ) : backend === "openai" ? (
+                <KeyRound className="w-3.5 h-3.5 shrink-0 text-[var(--accent-primary)]" />
+              ) : (
+                <Server className="w-3.5 h-3.5 shrink-0" />
               )}
+              <span className="hidden sm:inline font-medium">
+                {backend === "openai" && (extApiKey.trim() || health?.server_api_key)
+                  ? openAiModeLabel === "gpu"
+                    ? lang === "zh"
+                      ? "无服务器显卡"
+                      : "Serverless GPU"
+                    : providerShortName(extApiBaseUrl)
+                  : connectionState === "connected"
+                  ? apiBase.includes("modal.run")
+                    ? "Modal"
+                    : lang === "zh"
+                    ? "已连服务"
+                    : "Connected"
+                  : lang === "zh"
+                  ? "配置 AI 与算力"
+                  : "AI & Compute"}
+              </span>
             </button>
-
-            {/* Simple vs Researcher Mode toggle */}
-            <div className="hidden sm:inline-flex rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-0.5 text-xs">
-              <button
-                type="button"
-                onClick={() => setMode("simple")}
-                className={`pressable px-2.5 py-1 rounded-md cursor-pointer ${
-                  mode === "simple"
-                    ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium shadow-xs"
-                    : "text-[var(--text-secondary)]"
-                }`}
-              >
-                {t.simpleMode}
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode("researcher")}
-                className={`pressable px-2.5 py-1 rounded-md cursor-pointer ${
-                  mode === "researcher"
-                    ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium shadow-xs"
-                    : "text-[var(--text-secondary)]"
-                }`}
-              >
-                {t.researcherMode}
-              </button>
-            </div>
 
             {/* Language toggle */}
             <button
@@ -817,7 +887,7 @@ export default function App() {
         data-collapsed={sidebarCollapsed ? "true" : "false"}
         className="studio-grid flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-5 grid grid-cols-1 gap-6 items-start"
       >
-        {/* Left Controls Column (Controls Rail + Optional Emotion Donut Overview below) */}
+        {/* Left Controls Column */}
         <div
           className={`space-y-4 lg:sticky lg:top-[76px] lg:max-h-[calc(100vh-96px)] overflow-x-hidden ${
             sidebarCollapsed
@@ -825,703 +895,654 @@ export default function App() {
               : "lg:overflow-y-auto lg:overscroll-contain"
           }`}
         >
-        <aside
-          className={`rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden ${
-            sidebarCollapsed ? "p-4 lg:p-2" : "p-4"
-          }`}
-        >
-          {/* Desktop Collapsed 56px Icon Rail */}
-          {sidebarCollapsed && (
-            <div className="hidden lg:flex flex-col items-center gap-2 py-1">
-              <button
-                type="button"
-                onClick={() => setSidebarCollapsed(false)}
-                title={t.expandPanel}
-                aria-label={t.expandPanel}
-                className="pressable w-9 h-9 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
-              >
-                <PanelLeftOpen className="w-4 h-4" strokeWidth={1.8} />
-              </button>
-
-              <div className="w-5 h-px bg-[var(--border-hairline)] my-0.5" />
-
-              {(
-                [
-                  { id: "sample", label: t.tabSample, icon: Sparkles },
-                  { id: "bilibili", label: t.tabBilibili, icon: Link2 },
-                  { id: "upload", label: t.tabUpload, icon: Upload },
-                ] as const
-              ).map(({ id, label, icon: Icon }) => (
+          <aside
+            className={`rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden ${
+              sidebarCollapsed ? "p-4 lg:p-2" : "p-4"
+            }`}
+          >
+            {/* Desktop Collapsed 56px Icon Rail */}
+            {sidebarCollapsed && (
+              <div className="hidden lg:flex flex-col items-center gap-2 py-1">
                 <button
-                  key={id}
                   type="button"
-                  onClick={() => {
-                    setSourceType(id);
-                    setSidebarCollapsed(false);
-                  }}
-                  title={label}
-                  aria-label={label}
-                  className={`pressable w-9 h-9 rounded-lg flex items-center justify-center cursor-pointer ${
-                    sourceType === id
-                      ? "bg-[var(--accent-soft)] text-[var(--accent-primary)]"
-                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
-                  }`}
+                  onClick={() => setSidebarCollapsed(false)}
+                  title={t.expandPanel}
+                  aria-label={t.expandPanel}
+                  className="pressable w-9 h-9 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
                 >
-                  <Icon className="w-4 h-4" strokeWidth={1.8} />
+                  <PanelLeftOpen className="w-4 h-4" strokeWidth={1.8} />
                 </button>
-              ))}
 
-              <div className="w-5 h-px bg-[var(--border-hairline)] my-0.5" />
+                <div className="w-5 h-px bg-[var(--border-hairline)] my-0.5" />
 
-              <button
-                type="button"
-                disabled={loading || (!health && sourceType === "bilibili")}
-                onClick={() => executeAnalyze()}
-                title={t.runBtn}
-                aria-label={t.runBtn}
-                className="pressable w-9 h-9 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-50 text-white flex items-center justify-center cursor-pointer disabled:cursor-not-allowed"
-              >
-                {loading ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Play className="w-4 h-4 fill-current" />
-                )}
-              </button>
-            </div>
-          )}
+                {(
+                  [
+                    { id: "sample", label: t.tabSample, icon: Sparkles },
+                    { id: "bilibili", label: t.tabBilibili, icon: Link2 },
+                    { id: "upload", label: t.tabUpload, icon: Upload },
+                  ] as const
+                ).map(({ id, label, icon: Icon }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => {
+                      setSourceType(id);
+                      setSidebarCollapsed(false);
+                    }}
+                    title={label}
+                    aria-label={label}
+                    className={`pressable w-9 h-9 rounded-lg flex items-center justify-center cursor-pointer ${
+                      sourceType === id
+                        ? "bg-[var(--accent-soft)] text-[var(--accent-primary)]"
+                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                    }`}
+                  >
+                    <Icon className="w-4 h-4" strokeWidth={1.8} />
+                  </button>
+                ))}
 
-          {/* Full Controls Content (always visible on mobile, visible on desktop when expanded) */}
-          <div className={`space-y-5 ${sidebarCollapsed ? "lg:hidden" : ""}`}>
-          {/* Mobile mode switcher */}
-          <div className="flex sm:hidden rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-0.5 text-xs">
-            <button
-              type="button"
-              onClick={() => setMode("simple")}
-              className={`pressable flex-1 py-1.5 rounded-md cursor-pointer ${
-                mode === "simple"
-                  ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium"
-                  : "text-[var(--text-secondary)]"
-              }`}
-            >
-              {t.simpleMode}
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode("researcher")}
-              className={`pressable flex-1 py-1.5 rounded-md cursor-pointer ${
-                mode === "researcher"
-                  ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium"
-                  : "text-[var(--text-secondary)]"
-              }`}
-            >
-              {t.researcherMode}
-            </button>
-          </div>
+                <div className="w-5 h-px bg-[var(--border-hairline)] my-0.5" />
 
-          {/* 1. Data Source */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
-                <Database className="w-3.5 h-3.5 text-[var(--text-muted)]" strokeWidth={1.8} />
-                <span>{t.sourceHeading}</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSidebarCollapsed(true)}
-                title={t.collapsePanel}
-                aria-label={t.collapsePanel}
-                className="pressable hidden lg:inline-flex items-center justify-center w-7 h-7 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
-              >
-                <PanelLeftClose className="w-4 h-4" strokeWidth={1.8} />
-              </button>
-            </div>
-            <div className="grid grid-cols-3 gap-1 rounded-lg bg-[var(--bg-subtle)] p-1 text-xs">
-              {(
-                [
-                  { id: "sample", label: t.tabSample, icon: Sparkles },
-                  { id: "bilibili", label: t.tabBilibili, icon: Link2 },
-                  { id: "upload", label: t.tabUpload, icon: Upload },
-                ] as const
-              ).map(({ id, label, icon: Icon }) => (
                 <button
-                  key={id}
                   type="button"
-                  onClick={() => setSourceType(id)}
-                  className={`pressable flex items-center justify-center gap-1 py-1.5 rounded-md cursor-pointer ${
-                    sourceType === id
-                      ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium shadow-xs"
-                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                  }`}
+                  disabled={loading}
+                  onClick={() => executeAnalyze()}
+                  title={t.runBtn}
+                  aria-label={t.runBtn}
+                  className="pressable w-9 h-9 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-50 text-white flex items-center justify-center cursor-pointer disabled:cursor-not-allowed"
                 >
-                  <Icon className="w-3.5 h-3.5" />
-                  <span>{label}</span>
+                  {loading ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Play className="w-4 h-4 fill-current" />
+                  )}
                 </button>
-              ))}
-            </div>
-
-            {sourceType === "sample" && (
-              <div className="space-y-2">
-                <p className="text-[11px] text-[var(--text-muted)]">{t.sampleHint}</p>
-                <div className="space-y-1.5">
-                  {(presets?.samples || []).map((s) => {
-                    const isActive = sampleId === s.id;
-                    const displayTitle = cleanSampleTitle(lang === "zh" ? s.title_zh : s.title_en);
-                    const category = lang === "zh" ? s.category_zh : s.category_en;
-                    return (
-                      <button
-                        key={s.id}
-                        type="button"
-                        onClick={() => {
-                          if (s.id !== sampleId) {
-                            setSampleId(s.id);
-                            if (discoveryResult) {
-                              setDiscoveryResult(null);
-                              setDiscoveryReviewOpen(false);
-                              setTaxonomyId("zh_danmaku_5");
-                            }
-                          }
-                        }}
-                        className={`card-lift w-full text-left px-3 py-2.5 rounded-xl border text-xs cursor-pointer flex items-center gap-3 ${
-                          isActive
-                            ? "border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--text-primary)]"
-                            : "border-[var(--border-hairline)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] text-[var(--text-secondary)]"
-                        }`}
-                      >
-                        <span
-                          className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                            isActive
-                              ? "bg-[var(--bg-surface)]"
-                              : "bg-[var(--bg-subtle)]"
-                          }`}
-                        >
-                          <SampleIcon id={s.id} active={isActive} />
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block font-medium text-[var(--text-primary)] truncate">
-                            {displayTitle}
-                          </span>
-                          <span className="flex items-center gap-2 text-[11px] text-[var(--text-muted)] mt-0.5 tabular-nums">
-                            <span>{category}</span>
-                            <span className="opacity-50">/</span>
-                            <span>{s.bvid}</span>
-                          </span>
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
               </div>
             )}
 
-            {sourceType === "bilibili" && (
-              <div className="space-y-2">
-                <input
-                  type="text"
-                  value={bilibiliUrl}
-                  onChange={(e) => setBilibiliUrl(e.target.value)}
-                  placeholder={t.bilibiliPlaceholder}
-                  className="w-full px-3 py-2 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
-                />
-                <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-                  {t.bilibiliHint}
-                </p>
-                {!health && (
-                  <div className="rounded-lg border border-[var(--accent-primary)]/30 bg-[var(--accent-soft)] p-2.5 space-y-2 text-[11px]">
-                    <p className="text-[var(--text-secondary)] leading-relaxed">
-                      {lang === "zh"
-                        ? "静态网页受浏览器跨域限制无法直接拉取 B 站接口。推荐一键打开 Google Colab 免费 T4 GPU 运行，或连接云端隧道："
-                        : "Static pages cannot fetch Bilibili directly due to browser CORS. Run on free Google Colab T4 GPU or connect a backend tunnel:"}
-                    </p>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <a
-                        href="https://colab.research.google.com/github/alexxhchen-nu/danmakucurve/blob/main/DanmakuCurve.ipynb"
-                        target="_blank"
-                        rel="noreferrer"
-                        className="pressable inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[var(--accent-primary)] text-white font-medium hover:bg-[var(--accent-hover)]"
-                      >
-                        <span>{lang === "zh" ? "打开 Colab T4 笔记本" : "Open Colab T4"}</span>
-                        <ArrowUpRight className="w-3 h-3" />
-                      </a>
-                      <button
-                        type="button"
-                        onClick={() => setBackendModalOpen(true)}
-                        className="pressable inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] cursor-pointer"
-                      >
-                        <Server className="w-3 h-3 text-[var(--accent-primary)]" />
-                        <span>{lang === "zh" ? "连接 Colab 隧道" : "Connect Tunnel"}</span>
-                      </button>
+            {/* Full Controls Content */}
+            <div className={`space-y-4 ${sidebarCollapsed ? "lg:hidden" : ""}`}>
+              {/* 1. Data Source */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+                    <Database className="w-3.5 h-3.5 text-[var(--text-muted)]" strokeWidth={1.8} />
+                    <span>{t.sourceHeading}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSidebarCollapsed(true)}
+                    title={t.collapsePanel}
+                    aria-label={t.collapsePanel}
+                    className="pressable hidden lg:inline-flex items-center justify-center w-7 h-7 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+                  >
+                    <PanelLeftClose className="w-4 h-4" strokeWidth={1.8} />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-3 gap-1 rounded-lg bg-[var(--bg-subtle)] p-1 text-xs">
+                  {(
+                    [
+                      { id: "sample", label: t.tabSample, icon: Sparkles },
+                      { id: "bilibili", label: t.tabBilibili, icon: Link2 },
+                      { id: "upload", label: t.tabUpload, icon: Upload },
+                    ] as const
+                  ).map(({ id, label, icon: Icon }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setSourceType(id)}
+                      className={`pressable flex items-center justify-center gap-1 py-1.5 rounded-md cursor-pointer ${
+                        sourceType === id
+                          ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium shadow-xs"
+                          : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5" />
+                      <span>{label}</span>
+                    </button>
+                  ))}
+                </div>
+
+                {sourceType === "sample" && (
+                  <div className="space-y-2">
+                    <p className="text-[11px] text-[var(--text-muted)]">{t.sampleHint}</p>
+                    <div className="space-y-1.5">
+                      {(presets?.samples || []).map((s) => {
+                        const isActive = sampleId === s.id;
+                        const displayTitle = cleanSampleTitle(
+                          lang === "zh" ? s.title_zh : s.title_en
+                        );
+                        const category = lang === "zh" ? s.category_zh : s.category_en;
+                        return (
+                          <button
+                            key={s.id}
+                            type="button"
+                            onClick={() => {
+                              setSampleId(s.id);
+                              setDiscoveryReviewOpen(false);
+                              if (taxonomyId === "__auto__") {
+                                void executeAnalyze({
+                                  sourceType: "sample",
+                                  sampleId: s.id,
+                                  taxonomyId: "__auto__",
+                                });
+                              } else if (taxonomyId === "__custom__" && discoveryResult) {
+                                void executeDiscover({
+                                  autoApply: true,
+                                  sourceType: "sample",
+                                  sampleId: s.id,
+                                });
+                              } else {
+                                void executeAnalyze({
+                                  sourceType: "sample",
+                                  sampleId: s.id,
+                                });
+                              }
+                            }}
+                            className={`card-lift w-full text-left px-3 py-2.5 rounded-xl border text-xs cursor-pointer flex items-center gap-3 ${
+                              isActive
+                                ? "border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--text-primary)]"
+                                : "border-[var(--border-hairline)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] text-[var(--text-secondary)]"
+                            }`}
+                          >
+                            <span
+                              className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                                isActive ? "bg-[var(--bg-surface)]" : "bg-[var(--bg-subtle)]"
+                              }`}
+                            >
+                              <SampleIcon id={s.id} active={isActive} />
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block font-medium text-[var(--text-primary)] truncate">
+                                {displayTitle}
+                              </span>
+                              <span className="flex items-center gap-2 text-[11px] text-[var(--text-muted)] mt-0.5 tabular-nums">
+                                <span>{category}</span>
+                                <span className="opacity-50">/</span>
+                                <span>{s.bvid}</span>
+                              </span>
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
-              </div>
-            )}
 
-            {sourceType === "upload" && (
-              <div className="space-y-1.5">
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".xml,.csv,.jsonl,.ndjson,.json"
-                  onChange={(e) => setUploadedFile(e.target.files?.[0] || null)}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    const f = e.dataTransfer.files?.[0];
-                    if (f) setUploadedFile(f);
-                  }}
-                  className="pressable w-full rounded-lg border border-dashed border-[var(--border-strong)] bg-[var(--bg-subtle)]/60 hover:bg-[var(--bg-subtle)] hover:border-[var(--accent-primary)] px-3 py-5 text-center cursor-pointer"
-                >
-                  <Upload className="w-5 h-5 mx-auto text-[var(--accent-primary)] mb-1.5" />
-                  <div className="text-xs font-medium text-[var(--text-primary)] truncate">
-                    {uploadedFile ? uploadedFile.name : t.uploadDrop}
+                {sourceType === "bilibili" && (
+                  <div className="space-y-1.5">
+                    <input
+                      type="text"
+                      value={bilibiliUrl}
+                      onChange={(e) => setBilibiliUrl(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && bilibiliUrl.trim() && !loading) {
+                          e.preventDefault();
+                          void executeAnalyze({ sourceType: "bilibili" });
+                        }
+                      }}
+                      placeholder={t.bilibiliPlaceholder}
+                      className="w-full px-3 py-2 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
+                    />
+                    <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                      {t.bilibiliHint}
+                    </p>
                   </div>
-                  <div className="text-[11px] text-[var(--text-muted)] mt-1">
-                    {uploadedFile
-                      ? `${(uploadedFile.size / 1024).toFixed(1)} KB`
-                      : t.uploadHint}
-                  </div>
-                </button>
-                {!health && (
-                  <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-                    {lang === "zh"
-                      ? "零后端直跑：文件仅在当前浏览器本地通过 WebGPU / WASM 句向量计算，不会上传服务器。"
-                      : "Zero-backend mode: parsed and scored locally in your browser via WebGPU / WASM."}
-                  </p>
                 )}
-              </div>
-            )}
-          </div>
 
-          {/* 2. Taxonomy Template (Researcher Mode only — Simple Mode stays clean & zero-clutter) */}
-          {mode === "researcher" && (
-          <div className="space-y-2 pt-3 border-t border-[var(--border-hairline)]">
-            <div className="flex items-center justify-between gap-2">
-              <label className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
-                <Tags className="w-3.5 h-3.5 text-[var(--text-muted)]" strokeWidth={1.8} />
-                <span>{t.taxonomyHeading}</span>
-              </label>
-              <div className="flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
-                <span>{t.discoverMaxCountLabel}</span>
-                <select
-                  value={discoverMaxCategories}
-                  onChange={(e) => setDiscoverMaxCategories(Number(e.target.value))}
-                  className="px-1.5 py-0.5 rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)] tabular-nums"
-                >
-                  {[4, 5, 6, 7].map((n) => (
-                    <option key={n} value={n}>
-                      {n}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              disabled={discoverLoading || loading}
-              onClick={() => executeDiscover(false)}
-              className="pressable w-full py-2 px-3 rounded-lg border border-[var(--accent-primary)]/40 bg-[var(--accent-soft)] hover:border-[var(--accent-primary)] text-[var(--accent-primary)] text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-            >
-              {discoverLoading ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>{t.discoveringBtn}</span>
-                </>
-              ) : (
-                <>
-                  <Wand2 className="w-3.5 h-3.5" />
-                  <span>{t.discoverBtn}</span>
-                </>
-              )}
-            </button>
-
-            <select
-              value={taxonomyId}
-              onChange={(e) => setTaxonomyId(e.target.value)}
-              className="w-full px-3 py-2 text-xs font-medium rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
-            >
-              {(presets?.taxonomies || []).map((tax) => (
-                <option key={tax.id} value={tax.id}>
-                  {TAXONOMY_DISPLAY[tax.id]?.[lang] || tax.name}
-                </option>
-              ))}
-              {mode === "researcher" && (
-                <option value="__custom__">{t.customTaxonomyOption}</option>
-              )}
-            </select>
-
-            {taxonomyId !== "__custom__" && (() => {
-              const activeTax = presets?.taxonomies.find((tx) => tx.id === taxonomyId);
-              const meta = TAXONOMY_DISPLAY[taxonomyId];
-              if (!activeTax) return null;
-              return (
-                <div className="rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-hairline)] px-3 py-2.5 space-y-2">
-                  <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
-                    {meta ? (lang === "zh" ? meta.descZh : meta.descEn) : activeTax.description}
-                  </p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {activeTax.labels.map((lab) => {
-                      const color = activeTax.colors[lab] || "#94a3b8";
-                      const desc = activeTax.descriptions[lab] || "";
-                      const exs = activeTax.examples[lab]?.slice(0, 3).join(", ") || "";
-                      const tip = [desc, exs ? (lang === "zh" ? `例如：${exs}` : `e.g. ${exs}`) : ""]
-                        .filter(Boolean)
-                        .join(" · ");
-                      return (
-                        <span
-                          key={lab}
-                          title={tip || lab}
-                          className="card-lift inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-hairline)] hover:border-[var(--border-strong)] text-[var(--text-primary)] cursor-help"
-                        >
-                          <span
-                            className="w-1.5 h-1.5 rounded-full shrink-0"
-                            style={{ backgroundColor: color }}
-                          />
-                          <span>{localizeLabel(lab, lang)}</span>
-                        </span>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })()}
-
-            {mode === "researcher" && taxonomyId === "__custom__" && (
-              <div className="space-y-2 pt-2">
-                {customRows.map((row, i) => (
-                  <div
-                    key={i}
-                    className="grid grid-cols-[1fr_1fr_28px_24px] gap-1 items-center"
-                  >
+                {sourceType === "upload" && (
+                  <div className="space-y-1.5">
                     <input
-                      type="text"
-                      value={row.label}
+                      ref={fileInputRef}
+                      type="file"
+                      accept=".xml,.csv,.jsonl,.ndjson,.json"
                       onChange={(e) => {
-                        const next = [...customRows];
-                        next[i] = { ...next[i], label: e.target.value };
-                        setCustomRows(next);
+                        const f = e.target.files?.[0] || null;
+                        setUploadedFile(f);
+                        if (f) {
+                          void executeAnalyze({ sourceType: "upload", file: f });
+                        }
                       }}
-                      placeholder={t.colLabel}
-                      className="px-2 py-1 text-[11px] rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)]"
-                    />
-                    <input
-                      type="text"
-                      value={row.examples}
-                      onChange={(e) => {
-                        const next = [...customRows];
-                        next[i] = { ...next[i], examples: e.target.value };
-                        setCustomRows(next);
-                      }}
-                      placeholder={t.colExamples}
-                      className="px-2 py-1 text-[11px] rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)]"
-                    />
-                    <input
-                      type="color"
-                      value={row.color || "#7c3aed"}
-                      onChange={(e) => {
-                        const next = [...customRows];
-                        next[i] = { ...next[i], color: e.target.value };
-                        setCustomRows(next);
-                      }}
-                      className="w-7 h-6 rounded border-0 bg-transparent cursor-pointer"
+                      className="hidden"
                     />
                     <button
                       type="button"
-                      disabled={customRows.length <= 2}
-                      onClick={() => setCustomRows((rows) => rows.filter((_, idx) => idx !== i))}
-                      className="p-1 text-[var(--text-muted)] hover:text-rose-500 disabled:opacity-30 cursor-pointer"
+                      onClick={() => fileInputRef.current?.click()}
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const f = e.dataTransfer.files?.[0];
+                        if (f) {
+                          setUploadedFile(f);
+                          void executeAnalyze({ sourceType: "upload", file: f });
+                        }
+                      }}
+                      className="pressable w-full rounded-lg border border-dashed border-[var(--border-strong)] bg-[var(--bg-subtle)]/60 hover:bg-[var(--bg-subtle)] hover:border-[var(--accent-primary)] px-3 py-5 text-center cursor-pointer"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Upload className="w-5 h-5 mx-auto text-[var(--accent-primary)] mb-1.5" />
+                      <div className="text-xs font-medium text-[var(--text-primary)] truncate">
+                        {uploadedFile ? uploadedFile.name : t.uploadDrop}
+                      </div>
+                      <div className="text-[11px] text-[var(--text-muted)] mt-1">
+                        {uploadedFile
+                          ? `${(uploadedFile.size / 1024).toFixed(1)} KB`
+                          : t.uploadHint}
+                      </div>
                     </button>
                   </div>
-                ))}
+                )}
+              </div>
+
+              {/* Always-visible 1-Click Classification Mode Switcher right on the sidebar */}
+              <div className="pt-2 border-t border-[var(--border-hairline)] space-y-1.5">
+                <div className="text-xs font-semibold text-[var(--text-primary)]">
+                  {t.taxonomyHeading}
+                </div>
+                <div className="grid grid-cols-2 gap-1 rounded-lg bg-[var(--bg-subtle)] p-1 text-xs">
+                  <button
+                    type="button"
+                    disabled={loading || discoverLoading}
+                    onClick={() => {
+                      setTaxonomyId("zh_danmaku_5");
+                      setDiscoveryReviewOpen(false);
+                      if (result) {
+                        void executeAnalyze({ taxonomyId: "zh_danmaku_5" });
+                      }
+                    }}
+                    className={`pressable py-1.5 px-2 rounded-md cursor-pointer ${
+                      taxonomyId !== "__auto__" && taxonomyId !== "__custom__"
+                        ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium shadow-xs"
+                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {lang === "zh" ? "通用五情绪" : "5 Emotions"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={loading || discoverLoading}
+                    onClick={() => {
+                      setTaxonomyId("__auto__");
+                      setDiscoveryReviewOpen(false);
+                      if (result || sourceType === "sample") {
+                        void executeAnalyze({ taxonomyId: "__auto__" });
+                      }
+                    }}
+                    className={`pressable inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-md cursor-pointer ${
+                      taxonomyId === "__auto__" || taxonomyId === "__custom__"
+                        ? "bg-[var(--accent-primary)] text-white font-medium shadow-xs"
+                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    <Wand2 className="w-3.5 h-3.5" />
+                    <span>{lang === "zh" ? "自动探测话题" : "Auto Topics"}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Intuitive 1-Click AI Key / Serverless GPU / Service Bar right on sidebar */}
+              <div className="pt-2 border-t border-[var(--border-hairline)] space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[var(--text-primary)]">
+                    {lang === "zh" ? "AI 与算力" : "AI & Compute"}
+                  </span>
+                  <span className="text-[11px] text-[var(--text-muted)] truncate max-w-[155px]">
+                    {backend === "openai" && (extApiKey.trim() || health?.server_api_key)
+                      ? `${providerShortName(extApiBaseUrl)} · ${extModelName}`
+                      : backend === "hf" || backend === "vllm"
+                      ? `GPU · ${modelName.split("/").pop()}`
+                      : backend === "semantic" && health?.backends.includes("semantic")
+                      ? lang === "zh"
+                        ? "双语句向量"
+                        : "Semantic"
+                      : connectionState === "connected"
+                      ? lang === "zh"
+                        ? "已连后端"
+                        : "Connected"
+                      : lang === "zh"
+                      ? "内置快速词表"
+                      : "Built-in Fast"}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-1 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => openConfigModal("apikey")}
+                    className={`pressable flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg border cursor-pointer ${
+                      backend === "openai" && openAiModeLabel === "apikey" && (extApiKey.trim() || health?.server_api_key)
+                        ? "border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-primary)] font-semibold"
+                        : "border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    <KeyRound className="w-3 h-3 shrink-0" />
+                    <span className="truncate">{lang === "zh" ? "AI 密钥" : "API Key"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openConfigModal("gpu")}
+                    className={`pressable flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg border cursor-pointer ${
+                      (backend === "openai" && openAiModeLabel === "gpu") ||
+                      backend === "hf" ||
+                      backend === "vllm" ||
+                      Boolean(health?.gpu_available)
+                        ? "border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-primary)] font-semibold"
+                        : "border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    <Cpu className="w-3 h-3 shrink-0" />
+                    <span className="truncate">{lang === "zh" ? "无服务器显卡" : "Cloud GPU"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openConfigModal("service")}
+                    className={`pressable flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg border cursor-pointer ${
+                      connectionState === "connected" && backend !== "openai"
+                        ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-semibold"
+                        : "border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    <Server className="w-3 h-3 shrink-0" />
+                    <span className="truncate">{lang === "zh" ? "B 站后端" : "Service"}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* 2. Collapsible More Options */}
+              <div className="pt-2 border-t border-[var(--border-hairline)]">
                 <button
                   type="button"
-                  onClick={() =>
-                    setCustomRows((rows) => [
-                      ...rows,
-                      { label: "", description: "", examples: "", color: "#2563eb" },
-                    ])
-                  }
-                  className="inline-flex items-center gap-1 text-[11px] text-[var(--accent-primary)] hover:underline cursor-pointer"
+                  onClick={() => setSettingsOpen((prev) => !prev)}
+                  className="pressable w-full flex items-center justify-between gap-2 py-1 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
                 >
-                  <Plus className="w-3 h-3" />
-                  {t.addRow}
-                </button>
-              </div>
-            )}
-          </div>
-          )}
-
-          {/* 3. Researcher Mode Parameters */}
-          {mode === "researcher" && (
-            <div className="space-y-3 pt-3 border-t border-[var(--border-hairline)]">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
-                <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--text-muted)]" strokeWidth={1.8} />
-                <span>{t.advancedHeading}</span>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-[11px] text-[var(--text-secondary)]">
-                  {t.binSecLabel}
-                </label>
-                <div className="flex items-center gap-2">
-                  <select
-                    value={binMode}
-                    onChange={(e) => setBinMode(e.target.value as "auto" | "custom")}
-                    className="flex-1 px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)]"
-                  >
-                    <option value="auto">{t.binAuto}</option>
-                    <option value="custom">{t.binCustom}</option>
-                  </select>
-                  {binMode === "custom" && (
-                    <input
-                      type="number"
-                      min={1}
-                      max={600}
-                      value={binSecInput}
-                      onChange={(e) => setBinSecInput(e.target.value)}
-                      className="w-20 px-2.5 py-1.5 text-xs font-mono-num rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]"
+                  <span className="inline-flex items-center gap-1.5">
+                    <SlidersHorizontal
+                      className="w-3.5 h-3.5 text-[var(--text-muted)]"
+                      strokeWidth={1.8}
                     />
-                  )}
-                </div>
-                <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] pt-1 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={relativeProgress}
-                    onChange={(e) => setRelativeProgress(e.target.checked)}
-                    className="accent-[var(--accent-primary)]"
+                    <span>{t.settingsToggle}</span>
+                  </span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                      settingsOpen ? "rotate-180" : ""
+                    }`}
                   />
-                  <span>{t.relativeProgress}</span>
-                </label>
-              </div>
+                </button>
 
-              <div className="space-y-1.5">
-                <label className="block text-[11px] text-[var(--text-secondary)]">
-                  {t.backendLabel}
-                </label>
-                <select
-                  value={backend}
-                  onChange={(e) => setBackend(e.target.value as BackendType)}
-                  className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)]"
-                >
-                  <option value="rule">{t.backendRule}</option>
-                  <option value="semantic">{t.backendSemantic}</option>
-                  <option value="openai">{t.backendOpenai}</option>
-                  <option value="hf" disabled={!health?.backends.includes("hf")}>
-                    {t.backendHf}
-                  </option>
-                  <option value="vllm" disabled={!health?.backends.includes("vllm")}>
-                    {t.backendVllm}
-                  </option>
-                </select>
-              </div>
+                {settingsOpen && (
+                  <div className="animate-stage-enter space-y-3.5 pt-3">
+                    {/* Category Template & Auto-Discovery */}
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-[11px] font-medium text-[var(--text-secondary)]">
+                          {lang === "zh" ? "细分模板选择" : "Template"}
+                        </label>
+                        <div className="flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
+                          <span>{t.discoverMaxCountLabel}</span>
+                          <select
+                            value={discoverMaxCategories}
+                            onChange={(e) => setDiscoverMaxCategories(Number(e.target.value))}
+                            className="px-1.5 py-0.5 rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)] tabular-nums"
+                          >
+                            {[4, 5, 6, 7].map((n) => (
+                              <option key={n} value={n}>
+                                {n}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
 
-              {backend === "openai" && (
-                <div className="space-y-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3">
-                  <div className="flex flex-wrap gap-1.5">
-                    {EXTERNAL_API_PRESETS.map((p) => (
-                      <button
-                        key={p.name}
-                        type="button"
-                        onClick={() => {
-                          setExtApiBaseUrl(p.baseUrl);
-                          setExtModelName(p.model);
-                        }}
-                        className={`pressable text-[11px] px-2 py-0.5 rounded-md border cursor-pointer ${
-                          extApiBaseUrl === p.baseUrl
-                            ? "border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-primary)] font-medium"
-                            : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)]"
-                        }`}
-                      >
-                        {p.name}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="space-y-1">
-                    <label className="block text-[11px] text-[var(--text-secondary)]">
-                      {t.extApiUrlLabel}
-                    </label>
-                    <input
-                      type="text"
-                      value={extApiBaseUrl}
-                      onChange={(e) => setExtApiBaseUrl(e.target.value)}
-                      className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="block text-[11px] text-[var(--text-secondary)]">
-                      {t.extApiKeyLabel}
-                    </label>
-                    <input
-                      type="password"
-                      autoComplete="off"
-                      value={extApiKey}
-                      onChange={(e) => setExtApiKey(e.target.value)}
-                      placeholder={t.extApiKeyPlaceholder}
-                      className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <label className="block text-[11px] text-[var(--text-secondary)]">
-                        {t.modelLabel}
-                      </label>
-                      <button
-                        type="button"
-                        disabled={extModelsLoading}
-                        onClick={handleRefreshExtModels}
-                        className="pressable inline-flex items-center gap-1 text-[11px] text-[var(--accent-primary)] hover:underline cursor-pointer disabled:opacity-50"
-                      >
-                        <RefreshCw
-                          className={`w-3 h-3 ${extModelsLoading ? "animate-spin" : ""}`}
-                        />
-                        <span>
-                          {lang === "zh"
-                            ? extModelsList.length > 0
-                              ? `刷新模型 (${extModelsList.length})`
-                              : "拉取可用模型"
-                            : extModelsList.length > 0
-                            ? `Refresh (${extModelsList.length})`
-                            : "Fetch models"}
-                        </span>
-                      </button>
-                    </div>
-                    {extModelsList.length > 0 ? (
                       <select
-                        value={extModelName}
-                        onChange={(e) => setExtModelName(e.target.value)}
-                        className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)]"
+                        value={taxonomyId}
+                        onChange={(e) => {
+                          const nextTax = e.target.value;
+                          setTaxonomyId(nextTax);
+                          if (result) {
+                            void executeAnalyze({ taxonomyId: nextTax });
+                          }
+                        }}
+                        className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
                       >
-                        {!extModelsList.includes(extModelName) && extModelName && (
-                          <option value={extModelName}>{extModelName}</option>
-                        )}
-                        {extModelsList.map((m) => (
-                          <option key={m} value={m}>
-                            {m}
+                        <option value="__auto__">
+                          {lang === "zh"
+                            ? "自动探测视频专属话题（动态分类）"
+                            : "Auto-Detect Video Topics (Dynamic)"}
+                        </option>
+                        {(presets?.taxonomies || []).map((tax) => (
+                          <option key={tax.id} value={tax.id}>
+                            {TAXONOMY_DISPLAY[tax.id]?.[lang] || tax.name}
                           </option>
                         ))}
+                        <option value="__custom__">
+                          {lang === "zh" ? "手动自定义分类词表" : "Manual Custom Categories"}
+                        </option>
                       </select>
-                    ) : (
+
+                      {taxonomyId === "__auto__" && (
+                        <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                          {lang === "zh"
+                            ? "将根据当前视频弹幕自动归纳话题分类并出图；出图后可点「编辑分类」微调名称与代表词。"
+                            : "Automatically extracts topics from this video's comments. Click Edit Topics after running to tweak names."}
+                        </p>
+                      )}
+
+                      {taxonomyId !== "__custom__" &&
+                        (() => {
+                          const activeTax = presets?.taxonomies.find(
+                            (tx) => tx.id === taxonomyId
+                          );
+                          const meta = TAXONOMY_DISPLAY[taxonomyId];
+                          if (!activeTax) return null;
+                          return (
+                            <div className="rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-hairline)] px-3 py-2 space-y-1.5">
+                              <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                                {meta
+                                  ? lang === "zh"
+                                    ? meta.descZh
+                                    : meta.descEn
+                                  : activeTax.description}
+                              </p>
+                              <div className="flex flex-wrap gap-1.5">
+                                {activeTax.labels.map((lab) => {
+                                  const color = activeTax.colors[lab] || "#94a3b8";
+                                  const desc = activeTax.descriptions[lab] || "";
+                                  const exs =
+                                    activeTax.examples[lab]?.slice(0, 3).join(", ") || "";
+                                  const tip = [
+                                    desc,
+                                    exs ? (lang === "zh" ? `例如：${exs}` : `e.g. ${exs}`) : "",
+                                  ]
+                                    .filter(Boolean)
+                                    .join(" · ");
+                                  return (
+                                    <span
+                                      key={lab}
+                                      title={tip || lab}
+                                      className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[var(--text-primary)] cursor-help"
+                                    >
+                                      <span
+                                        className="w-1.5 h-1.5 rounded-full shrink-0"
+                                        style={{ backgroundColor: color }}
+                                      />
+                                      <span>{localizeLabel(lab, lang)}</span>
+                                    </span>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })()}
+
+                      {taxonomyId === "__custom__" && (
+                        <div className="space-y-1.5 pt-1">
+                          {customRows.map((row, i) => (
+                            <div
+                              key={i}
+                              className="grid grid-cols-[1fr_1fr_28px_24px] gap-1 items-center"
+                            >
+                              <input
+                                type="text"
+                                value={row.label}
+                                onChange={(e) => {
+                                  const next = [...customRows];
+                                  next[i] = { ...next[i], label: e.target.value };
+                                  setCustomRows(next);
+                                }}
+                                placeholder={t.colLabel}
+                                className="px-2 py-1 text-[11px] rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)]"
+                              />
+                              <input
+                                type="text"
+                                value={row.examples}
+                                onChange={(e) => {
+                                  const next = [...customRows];
+                                  next[i] = { ...next[i], examples: e.target.value };
+                                  setCustomRows(next);
+                                }}
+                                placeholder={t.colExamples}
+                                className="px-2 py-1 text-[11px] rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)]"
+                              />
+                              <input
+                                type="color"
+                                value={row.color || "#7c3aed"}
+                                onChange={(e) => {
+                                  const next = [...customRows];
+                                  next[i] = { ...next[i], color: e.target.value };
+                                  setCustomRows(next);
+                                }}
+                                className="w-7 h-6 rounded border-0 bg-transparent cursor-pointer"
+                              />
+                              <button
+                                type="button"
+                                disabled={customRows.length <= 2}
+                                onClick={() =>
+                                  setCustomRows((rows) => rows.filter((_, idx) => idx !== i))
+                                }
+                                className="p-1 text-[var(--text-muted)] hover:text-rose-500 disabled:opacity-30 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ))}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCustomRows((rows) => [
+                                ...rows,
+                                { label: "", description: "", examples: "", color: "#2563eb" },
+                              ])
+                            }
+                            className="inline-flex items-center gap-1 text-[11px] text-[var(--accent-primary)] hover:underline cursor-pointer"
+                          >
+                            <Plus className="w-3 h-3" />
+                            {t.addRow}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Time Interval */}
+                    <div className="space-y-1.5 pt-2 border-t border-[var(--border-hairline)]">
+                      <label className="block text-[11px] font-medium text-[var(--text-secondary)]">
+                        {t.binSecLabel}
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <select
+                          value={binMode}
+                          onChange={(e) => setBinMode(e.target.value as "auto" | "custom")}
+                          className="flex-1 px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)]"
+                        >
+                          <option value="auto">{t.binAuto}</option>
+                          <option value="custom">{t.binCustom}</option>
+                        </select>
+                        {binMode === "custom" && (
+                          <input
+                            type="number"
+                            min={1}
+                            max={600}
+                            value={binSecInput}
+                            onChange={(e) => setBinSecInput(e.target.value)}
+                            className="w-20 px-2.5 py-1.5 text-xs font-mono-num rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]"
+                          />
+                        )}
+                      </div>
+                      <label className="flex items-start gap-2 text-[11px] text-[var(--text-secondary)] pt-1 cursor-pointer leading-snug">
+                        <input
+                          type="checkbox"
+                          checked={relativeProgress}
+                          onChange={(e) => setRelativeProgress(e.target.checked)}
+                          className="accent-[var(--accent-primary)] mt-0.5"
+                        />
+                        <span>{t.relativeProgress}</span>
+                      </label>
+                    </div>
+
+                    <div className="space-y-1 pt-2 border-t border-[var(--border-hairline)]">
+                      <label className="block text-[11px] font-medium text-[var(--text-secondary)]">
+                        {t.titleOverrideLabel}
+                      </label>
                       <input
                         type="text"
-                        value={extModelName}
-                        onChange={(e) => setExtModelName(e.target.value)}
-                        placeholder={t.extModelPlaceholder}
-                        className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
+                        value={titleOverride}
+                        onChange={(e) => setTitleOverride(e.target.value)}
+                        placeholder={t.titleOverridePlaceholder}
+                        className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]"
                       />
-                    )}
-                    {extModelsError && (
-                      <p className="text-[11px] text-rose-600 dark:text-rose-400">
-                        {extModelsError}
-                      </p>
+                    </div>
+
+                    {result && (
+                      <button
+                        type="button"
+                        onClick={() => downloadManifest(result)}
+                        className="pressable w-full inline-flex items-center justify-center gap-1.5 text-[11px] font-medium px-3 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-canvas)] text-[var(--text-secondary)] cursor-pointer"
+                      >
+                        <FileJson className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                        <span>{t.exportManifest}</span>
+                      </button>
                     )}
                   </div>
-                </div>
-              )}
-
-              {(backend === "hf" || backend === "vllm") && (
-                <div className="space-y-1">
-                  <label className="block text-[11px] text-[var(--text-secondary)]">
-                    {t.modelLabel}
-                  </label>
-                  <select
-                    value={modelName}
-                    onChange={(e) => setModelName(e.target.value)}
-                    className="w-full px-2.5 py-1.5 text-xs font-mono-num rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]"
-                  >
-                    {(presets?.models || []).map((m) => (
-                      <option key={m} value={m}>
-                        {m}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              <div className="space-y-1">
-                <label className="block text-[11px] text-[var(--text-secondary)]">
-                  {t.titleOverrideLabel}
-                </label>
-                <input
-                  type="text"
-                  value={titleOverride}
-                  onChange={(e) => setTitleOverride(e.target.value)}
-                  placeholder={t.titleOverridePlaceholder}
-                  className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]"
-                />
-              </div>
-            </div>
-          )}
-
-          {/* Simple Mode 1-Click Dynamic Category Auto-Discovery Trigger */}
-          {mode === "simple" && (
-            <div className="space-y-1.5 pt-2 border-t border-[var(--border-hairline)]">
-              <button
-                type="button"
-                disabled={discoverLoading || loading}
-                onClick={() => executeDiscover(false)}
-                className="pressable w-full py-2 px-3 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-subtle)]/75 hover:border-[var(--accent-primary)] hover:bg-[var(--accent-soft)] text-xs font-medium text-[var(--text-primary)] flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                {discoverLoading ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent-primary)]" />
-                    <span>{t.discoveringBtn}</span>
-                  </>
-                ) : (
-                  <>
-                    <Wand2 className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                    <span>{t.discoverBtn}</span>
-                  </>
                 )}
-              </button>
+              </div>
+
+              {/* Primary CTA (shown when needed — clicking samples or dropping files already runs automatically!) */}
+              {(sourceType === "bilibili" || (sourceType === "sample" && !result) || settingsOpen) && (
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => executeAnalyze()}
+                  className="pressable w-full py-2.5 px-4 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-50 text-white text-sm font-medium flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  {loading ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>{t.runningBtn}</span>
+                    </>
+                  ) : (
+                    <span>{t.runBtn}</span>
+                  )}
+                </button>
+              )}
+
+              <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                {t.nonPoliticalNote}
+              </p>
             </div>
+          </aside>
+
+          {/* Compact Emotion Breakdown Card */}
+          {result && !sidebarCollapsed && (
+            <EmotionDonutCard
+              result={result}
+              lang={lang}
+              presets={presets}
+              customRows={customRows}
+            />
           )}
-
-          {/* Primary CTA */}
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => executeAnalyze()}
-            className="pressable w-full py-2.5 px-4 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-50 text-white text-sm font-medium flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
-          >
-            {loading ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>{t.runningBtn}</span>
-              </>
-            ) : !health && sourceType === "bilibili" ? (
-              <span>{lang === "zh" ? "连接 Colab / 引擎以抓取 B 站" : "Connect Colab / Engine"}</span>
-            ) : (
-              <span>{t.runBtn}</span>
-            )}
-          </button>
-
-          <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-            {t.nonPoliticalNote}
-          </p>
-          </div>
-        </aside>
-
-        {/* Compact Emotion Breakdown Card (Donut / Stacked Bar interchangeable) */}
-        {result && !sidebarCollapsed && (
-          <EmotionDonutCard
-            result={result}
-            lang={lang}
-            presets={presets}
-            customRows={customRows}
-          />
-        )}
         </div>
 
         {/* Main Analytical Stage */}
         <main className="space-y-5 min-w-0">
-          {/* Inline Loading Status Bar when running analysis or browser semantic Worker */}
+          {/* Inline Loading Status Bar */}
           {(loading || discoverLoading) && (
             <div className="animate-stage-enter rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3 space-y-2">
               <div className="flex items-center justify-between gap-2 text-xs">
@@ -1529,33 +1550,18 @@ export default function App() {
                   <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent-primary)]" />
                   <span>{discoverLoading ? t.discoveringBtn : t.runningBtn}</span>
                 </div>
-                <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
-                  {workerProgress
-                    ? workerProgress.stage === "download"
-                      ? lang === "zh"
-                        ? `正在下载本地句向量模型 (${workerProgress.modelId.split("/").pop()}) · ${workerProgress.pct}%`
-                        : `Downloading model (${workerProgress.modelId.split("/").pop()}) · ${workerProgress.pct}%`
-                      : lang === "zh"
-                      ? `正在编码弹幕句向量 · ${workerProgress.pct}%`
-                      : `Encoding comment vectors · ${workerProgress.pct}%`
-                    : sourceType === "bilibili"
+                <span className="text-[11px] text-[var(--text-muted)]">
+                  {sourceType === "bilibili"
                     ? lang === "zh"
-                      ? "正在抓取并分类 B 站弹幕..."
+                      ? "正在拉取并归类 B 站弹幕..."
                       : "Fetching & scoring Bilibili comments..."
                     : lang === "zh"
-                    ? "正在计算情绪曲线与峰值..."
+                    ? "正在计算情绪曲线与高点..."
                     : "Computing emotion timeline & peaks..."}
                 </span>
               </div>
-              <div className="loading-bar-track h-1.5 w-full rounded-full overflow-hidden">
-                {workerProgress ? (
-                  <div
-                    className="h-full bg-[var(--accent-primary)] transition-all duration-200 rounded-full"
-                    style={{ width: `${Math.max(4, Math.min(100, workerProgress.pct))}%` }}
-                  />
-                ) : (
-                  <div className="loading-bar-fill rounded-full" />
-                )}
+              <div className="loading-bar-track h-1.5 w-full rounded-full">
+                <div className="loading-bar-fill rounded-full" />
               </div>
             </div>
           )}
@@ -1574,63 +1580,17 @@ export default function App() {
             </div>
           )}
 
-          {/* Stage 1: Dynamic Category Auto-Discovery Review & Confirmation Workbench */}
+          {/* Optional Category Editor Card (only shown when user clicks "编辑分类") */}
           {discoveryResult && discoveryReviewOpen && (
             <DiscoveryReviewCard
               discovery={discoveryResult}
               rows={customRows}
               lang={lang}
               loading={loading}
-              discoverLoading={discoverLoading}
               onChangeRows={setCustomRows}
               onConfirm={handleConfirmDiscovered}
               onResetDefault={handleResetDefaultTaxonomy}
-              onRediscoverSemantic={() => executeDiscover(true)}
             />
-          )}
-
-          {/* Compact Active Dynamic Taxonomy Strip after Stage 2 Confirmation */}
-          {discoveryResult && !discoveryReviewOpen && taxonomyId === "__custom__" && (
-            <div className="animate-chip-pop rounded-xl border border-[var(--accent-primary)]/35 bg-[var(--bg-surface)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex flex-wrap items-center gap-2 min-w-0">
-                <span className="inline-flex items-center gap-1 font-semibold text-[var(--accent-primary)]">
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>{t.discoverActiveTag(customRows.filter((r) => r.label.trim()).length)}</span>
-                </span>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {customRows
-                    .filter((r) => r.label.trim())
-                    .map((r, idx) => (
-                      <span
-                        key={idx}
-                        className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] text-[var(--text-primary)]"
-                      >
-                        <span
-                          className="w-1.5 h-1.5 rounded-full"
-                          style={{ backgroundColor: r.color || "#94a3b8" }}
-                        />
-                        <span>{r.label}</span>
-                      </span>
-                    ))}
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setDiscoveryReviewOpen(true)}
-                  className="pressable px-2.5 py-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] hover:border-[var(--accent-primary)] text-[var(--text-primary)] font-medium cursor-pointer"
-                >
-                  {t.discoverEditAgain}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleResetDefaultTaxonomy}
-                  className="pressable px-2 py-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
-                >
-                  {t.discoverResetBtn}
-                </button>
-              </div>
-            </div>
           )}
 
           {/* Welcome Empty State */}
@@ -1654,7 +1614,9 @@ export default function App() {
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     {presets.samples.map((s) => {
-                      const displayTitle = cleanSampleTitle(lang === "zh" ? s.title_zh : s.title_en);
+                      const displayTitle = cleanSampleTitle(
+                        lang === "zh" ? s.title_zh : s.title_en
+                      );
                       const category = lang === "zh" ? s.category_zh : s.category_en;
                       return (
                         <button
@@ -1698,66 +1660,76 @@ export default function App() {
           {/* Results Analytical Workspace */}
           {result && (
             <>
-              {/* KPI Strip + Export Actions */}
+              {/* KPI Strip + Post-Chart Auto-Discovery Action + Export Actions */}
               <section
                 key={`${result.meta.source_ref}-${result.meta.elapsed_sec}`}
                 className="animate-stage-enter space-y-3"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  {mode === "simple" ? (
-                    <div className="inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)] tabular-nums">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                      <span>{t.runSummarySimple(result.meta.elapsed_sec)}</span>
-                    </div>
-                  ) : (
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)] tabular-nums">
-                      <span className="px-2.5 py-0.5 rounded-md bg-[var(--bg-surface)] border border-[var(--border-hairline)]">
-                        {t.metaFormatLabel}: {result.meta.source_format.toUpperCase()}
-                      </span>
-                      <span className="px-2.5 py-0.5 rounded-md bg-[var(--bg-surface)] border border-[var(--border-hairline)]">
-                        {t.metaEngineLabel}:{" "}
-                        {result.meta.backend === "rule"
-                          ? t.engineShortRule
-                          : result.meta.backend === "semantic"
-                          ? t.engineShortSemantic
-                          : result.meta.backend === "openai"
-                          ? t.engineShortOpenai
-                          : result.meta.backend === "vllm"
-                          ? t.engineShortVllm
-                          : t.engineShortHf}
-                        {result.meta.model_name
-                          ? ` (${result.meta.model_name.split("/").pop()})`
-                          : ""}
-                      </span>
-                      <span className="text-[var(--text-muted)]">
-                        {result.meta.elapsed_sec}s
-                      </span>
-                    </div>
-                  )}
-
+                  {/* Instant 1-Click Switcher: 5 General Emotions vs Video Topics */}
                   <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => downloadCsv(result)}
-                      className="pressable inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-[var(--text-primary)] cursor-pointer"
-                    >
-                      <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                      {t.exportCsv}
-                    </button>
-                    {mode === "researcher" && (
+                    <div className="inline-flex rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-0.5 text-xs">
                       <button
                         type="button"
-                        onClick={() => downloadManifest(result)}
-                        className="pressable inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-[var(--text-primary)] cursor-pointer"
+                        disabled={loading || discoverLoading}
+                        onClick={handleResetDefaultTaxonomy}
+                        className={`pressable px-3 py-1 rounded-md cursor-pointer ${
+                          taxonomyId !== "__auto__" && taxonomyId !== "__custom__"
+                            ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium shadow-xs"
+                            : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                        }`}
                       >
-                        <FileJson className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                        {t.exportManifest}
+                        {lang === "zh" ? "通用情绪" : "5 Emotions"}
                       </button>
-                    )}
+                      <button
+                        type="button"
+                        disabled={loading || discoverLoading}
+                        onClick={() => {
+                          if (taxonomyId !== "__auto__" && taxonomyId !== "__custom__") {
+                            setTaxonomyId("__auto__");
+                            void executeAnalyze({ taxonomyId: "__auto__" });
+                          }
+                        }}
+                        className={`pressable inline-flex items-center gap-1 px-3 py-1 rounded-md cursor-pointer ${
+                          taxonomyId === "__auto__" || taxonomyId === "__custom__"
+                            ? "bg-[var(--accent-primary)] text-white font-medium shadow-xs"
+                            : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        {discoverLoading ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <Wand2 className="w-3 h-3" />
+                        )}
+                        <span>{lang === "zh" ? "视频话题" : "Video Topics"}</span>
+                      </button>
+                    </div>
+
+                    {(taxonomyId === "__auto__" || taxonomyId === "__custom__") &&
+                      discoveryResult &&
+                      !discoveryReviewOpen && (
+                        <button
+                          type="button"
+                          onClick={() => setDiscoveryReviewOpen(true)}
+                          className="pressable inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                        >
+                          <Pencil className="w-3 h-3" />
+                          <span>{t.discoverEditAgain}</span>
+                        </button>
+                      )}
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => downloadCsv(result)}
+                    className="pressable inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-[var(--text-primary)] cursor-pointer"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                    {t.exportCsv}
+                  </button>
                 </div>
 
-                {/* 4 KPI Cards */}
+                {/* 4 Human-Meaningful Summary Cards */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
                     <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
@@ -1787,34 +1759,45 @@ export default function App() {
                     {dominantNonNeutral && (
                       <div className="flex items-baseline gap-2 mt-1.5">
                         <span
-                          className="font-display text-xl"
+                          className="font-display text-xl truncate"
                           style={{ color: dominantNonNeutral.color }}
                         >
                           {localizeLabel(dominantNonNeutral.label, lang)}
                         </span>
-                        <span className="text-xs tabular-nums text-[var(--text-muted)]">
+                        <span className="text-xs tabular-nums text-[var(--text-muted)] shrink-0">
                           {animatedDominantPct.toFixed(1)}%
                         </span>
                       </div>
                     )}
                   </div>
 
-                  <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
+                  <button
+                    type="button"
+                    disabled={!result.peaks[0]}
+                    onClick={() => {
+                      if (result.peaks[0]) {
+                        setSelectedBin((prev) =>
+                          prev === result.peaks[0].bin_index ? null : result.peaks[0].bin_index
+                        );
+                      }
+                    }}
+                    className="card-lift text-left rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:border-[var(--accent-primary)] p-4 cursor-pointer disabled:cursor-default"
+                  >
                     <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
-                      <span>{t.kpiBin}</span>
-                      <Layers className="w-3.5 h-3.5 opacity-70" strokeWidth={1.8} />
+                      <span>{t.kpiPeak}</span>
+                      <Flame className="w-3.5 h-3.5 text-[var(--accent-primary)] opacity-80" strokeWidth={1.8} />
                     </div>
-                    <div className="flex items-baseline gap-1.5 mt-1.5">
+                    <div className="flex items-baseline gap-2 mt-1.5">
                       <span className="font-display text-2xl tabular-nums text-[var(--text-primary)]">
-                        {result.meta.relative_progress ? "5%" : `${result.meta.bin_sec}s`}
+                        {result.peaks[0]?.time_label || "--:--"}
                       </span>
-                      {result.meta.auto_bin && !result.meta.relative_progress && (
-                        <span className="text-[11px] px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--text-secondary)]">
-                          {t.autoTag}
+                      {result.peaks[0] && (
+                        <span className="text-xs tabular-nums text-[var(--text-muted)]">
+                          {result.peaks[0].total_count} {lang === "zh" ? "条" : ""}
                         </span>
                       )}
                     </div>
-                  </div>
+                  </button>
                 </div>
               </section>
 
@@ -1853,16 +1836,40 @@ export default function App() {
         </main>
       </div>
 
-      {/* Decoupled Backend Config Modal */}
+      {/* Unified AI Key / Serverless GPU / Service Config Modal */}
       <BackendModal
         open={backendModalOpen}
+        initialTab={backendModalTab}
         lang={lang}
         currentBase={apiBase}
+        currentHealth={health}
+        backend={backend}
+        modelName={modelName}
+        availableServerModels={presets?.models || []}
+        extApiBaseUrl={extApiBaseUrl}
+        extApiKey={extApiKey}
+        extModelName={extModelName}
         onClose={() => setBackendModalOpen(false)}
-        onSave={(newBase, testedHealth) => {
+        onApplyService={(newBase, testedHealth, nextBackend, nextServerModel) => {
           setStoredApiBase(newBase);
           setApiBase(newBase);
-          if (testedHealth) setHealth(testedHealth);
+          setHealth(testedHealth);
+          setConnectionState(testedHealth ? "connected" : "demo");
+          if (nextBackend) setBackend(nextBackend);
+          if (nextServerModel) setModelName(nextServerModel);
+          setBackendModalOpen(false);
+        }}
+        onApplyOpenAi={({ baseUrl, apiKey, model, modeLabel }) => {
+          setExtApiBaseUrl(baseUrl);
+          setExtApiKey(apiKey);
+          setExtModelName(model);
+          setOpenAiModeLabel(modeLabel);
+          setBackend("openai");
+          setBackendModalOpen(false);
+        }}
+        onResetToBuiltIn={() => {
+          setExtApiKey("");
+          setBackend(health?.backends.includes("semantic") ? "semantic" : "rule");
           setBackendModalOpen(false);
         }}
       />

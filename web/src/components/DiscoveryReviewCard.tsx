@@ -2,7 +2,6 @@ import {
   ArrowRight,
   Cpu,
   Download,
-  Loader2,
   Plus,
   Quote,
   RotateCcw,
@@ -18,11 +17,9 @@ interface DiscoveryReviewCardProps {
   rows: CustomTaxonomyRow[];
   lang: Lang;
   loading: boolean;
-  discoverLoading?: boolean;
   onChangeRows: (next: CustomTaxonomyRow[]) => void;
   onConfirm: () => void;
   onResetDefault: () => void;
-  onRediscoverSemantic?: () => void;
 }
 
 const PALETTE_CYCLE = [
@@ -40,11 +37,9 @@ export function DiscoveryReviewCard({
   rows,
   lang,
   loading,
-  discoverLoading = false,
   onChangeRows,
   onConfirm,
   onResetDefault,
-  onRediscoverSemantic,
 }: DiscoveryReviewCardProps) {
   const t = getCopy(lang);
   const isZh = lang === "zh";
@@ -55,15 +50,15 @@ export function DiscoveryReviewCard({
   const engineBadge =
     discovery.engine === "semantic"
       ? isZh
-        ? `句向量语义 · ${shortModel || "BGE/E5"}`
-        : `Semantic · ${shortModel || "BGE/E5"}`
+        ? `句向量语义归纳 · ${shortModel || "BGE/E5"}`
+        : `Semantic Vectors · ${shortModel || "BGE/E5"}`
       : discovery.engine === "openai"
       ? isZh
-        ? `大模型 API · ${shortModel || "LLM"}`
-        : `LLM API · ${shortModel || "LLM"}`
+        ? "外部大模型归纳"
+        : "LLM Discovery"
       : isZh
-      ? "规则快速扫描"
-      : "Rule Quick-Scan";
+      ? "词表高频提炼"
+      : "Keyword Extraction";
 
   const handleAddRow = () => {
     const insertIdx = Math.max(0, rows.length - 1);
@@ -104,22 +99,6 @@ export function DiscoveryReviewCard({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {discovery.engine === "rule" && onRediscoverSemantic && (
-            <button
-              type="button"
-              disabled={discoverLoading || loading}
-              onClick={onRediscoverSemantic}
-              className="pressable inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg border border-[var(--accent-primary)]/40 bg-[var(--accent-soft)] hover:border-[var(--accent-primary)] text-[var(--accent-primary)] cursor-pointer disabled:opacity-50"
-            >
-              {discoverLoading ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Cpu className="w-3.5 h-3.5" />
-              )}
-              <span>{isZh ? "用 BGE/E5 句向量深度重探" : "Re-scan with AI Vectors"}</span>
-            </button>
-          )}
-
           <button
             type="button"
             onClick={() =>
@@ -197,14 +176,14 @@ export function DiscoveryReviewCard({
                     next[idx] = { ...next[idx], description: e.target.value };
                     onChangeRows(next);
                   }}
-                  placeholder={isZh ? "一句话判定边界说明" : "Short definition"}
+                  placeholder={isZh ? "一句话说明归类范围" : "Short definition"}
                   className="px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] focus:outline-none focus:border-[var(--accent-primary)]"
                 />
 
                 {isFallback ? (
                   <div className="px-2.5 py-1.5 text-[11px] text-[var(--text-muted)] rounded-lg border border-dashed border-[var(--border-hairline)]">
                     {isZh
-                      ? "未命中上方关键词或纯打卡弹幕自动归入此兜底类"
+                      ? "未归入上方分类或日常打卡弹幕自动归到这里"
                       : "Unmatched & neutral check-in comments fall back here"}
                   </div>
                 ) : (
@@ -218,7 +197,7 @@ export function DiscoveryReviewCard({
                     }}
                     placeholder={
                       isZh
-                        ? "触发关键词，逗号分隔（如：厉害, 细节, 666）"
+                        ? "代表词，用逗号分隔（如：厉害, 细节, 666）"
                         : "Keywords, comma-separated"
                     }
                     className="px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
@@ -236,7 +215,7 @@ export function DiscoveryReviewCard({
                 </button>
               </div>
 
-              {/* Corpus Evidence Sub-line (Estimated Hits + Real Danmaku Quote) */}
+              {/* Corpus Evidence Sub-line */}
               {(typeof row.estimated_hits === "number" || quote || isFallback) && (
                 <div className="flex flex-wrap items-center gap-2 pl-0 sm:pl-9 text-[11px]">
                   {isFallback && (
@@ -262,7 +241,7 @@ export function DiscoveryReviewCard({
         })}
       </div>
 
-      {/* Footer Actions: Add Category + Stage 2 Confirm & Generate Curve */}
+      {/* Footer Actions */}
       <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--border-hairline)]">
         <button
           type="button"

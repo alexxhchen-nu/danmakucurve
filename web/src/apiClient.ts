@@ -26,11 +26,55 @@ function buildUrl(base: string, path: string): string {
   return cleanBase ? `${cleanBase}${path}` : path;
 }
 
+export async function autoConnectBackend(
+  preferredBase: string
+): Promise<{
+  activeBase: string;
+  health: HealthResponse;
+  latencyMs: number;
+  presets: PresetsResponse;
+} | null> {
+  const envBase = ((import.meta.env.VITE_API_BASE as string | undefined) || "").trim();
+  const candidates = Array.from(
+    new Set(
+      [
+        preferredBase.trim(),
+        envBase,
+        "",
+        "http://127.0.0.1:8765",
+        "http://127.0.0.1:8000",
+      ].map((u) => u.replace(/\/+$/, ""))
+    )
+  );
+
+  for (const candidate of candidates) {
+    try {
+      const [{ data: health, latencyMs }, presets] = await Promise.all([
+        fetchHealth(candidate),
+        fetchPresets(candidate),
+      ]);
+      return { activeBase: candidate, health, latencyMs, presets };
+    } catch {
+      // try next candidate silently
+    }
+  }
+  return null;
+}
+
+function timeoutSignal(base: string): AbortSignal | undefined {
+  if (typeof AbortSignal === "undefined" || !("timeout" in AbortSignal)) {
+    return undefined;
+  }
+  const isLocal = !base || base.includes("127.0.0.1") || base.includes("localhost");
+  return AbortSignal.timeout(isLocal ? 1800 : 20000);
+}
+
 export async function fetchHealth(base: string): Promise<{ data: HealthResponse; latencyMs: number }> {
   const t0 = performance.now();
   const res = await fetch(buildUrl(base, "/api/health"), {
     method: "GET",
     headers: { Accept: "application/json" },
+    signal: timeoutSignal(base),
   });
   if (!res.ok) {
     throw new Error(`HTTP ${res.status}`);
@@ -40,6 +84,9 @@ export async function fetchHealth(base: string): Promise<{ data: HealthResponse;
     throw new Error("Backend API not reachable at this URL");
   }
   const data = (await res.json()) as HealthResponse;
+  if (!data || !Array.isArray(data.backends)) {
+    throw new Error("Endpoint is not a DanmakuCurve backend");
+  }
   return { data, latencyMs: Math.round(performance.now() - t0) };
 }
 
@@ -47,6 +94,7 @@ export async function fetchPresets(base: string): Promise<PresetsResponse> {
   const res = await fetch(buildUrl(base, "/api/presets"), {
     method: "GET",
     headers: { Accept: "application/json" },
+    signal: timeoutSignal(base),
   });
   if (!res.ok) {
     throw new Error(`Failed to load presets (HTTP ${res.status})`);

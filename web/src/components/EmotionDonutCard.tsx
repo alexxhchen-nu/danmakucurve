@@ -317,6 +317,33 @@ export function EmotionDonutCard({
                 ? t.methodOpenaiExplain(result.meta.model_name || "LLM")
                 : t.methodLlmExplain(result.meta.model_name || "Qwen")}
             </p>
+            <div className="space-y-1 pt-1 border-t border-[var(--border-hairline)]">
+              <div className="font-medium text-[var(--text-muted)]">
+                {t.methodCompareTitle}
+              </div>
+              {t.methodCompareItems.map((item) => {
+                const isActive =
+                  (item.key === "rule" && result.meta.backend === "rule") ||
+                  (item.key === "semantic" && result.meta.backend === "semantic") ||
+                  (item.key === "llm" &&
+                    (result.meta.backend === "openai" ||
+                      result.meta.backend === "hf" ||
+                      result.meta.backend === "vllm"));
+                return (
+                  <div
+                    key={item.key}
+                    className={`rounded px-2 py-1 leading-snug ${
+                      isActive
+                        ? "bg-[var(--accent-soft)] text-[var(--text-primary)]"
+                        : "text-[var(--text-muted)]"
+                    }`}
+                  >
+                    <span className="font-semibold text-[var(--text-primary)]">{item.name}：</span>
+                    <span>{item.detail}</span>
+                  </div>
+                );
+              })}
+            </div>
             <div className="space-y-1">
               <div className="font-medium text-[var(--text-muted)]">
                 {t.methodCategoriesLabel}

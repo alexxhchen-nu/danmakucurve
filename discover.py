@@ -37,7 +37,7 @@ jieba.setLogLevel(60)
 
 SHARED_SPAM_REGEX = (
     r"藩茄|富豪股神|全款购|"
-    r"^(?:正在看|正在刷弹幕|弹幕飞过|学到了|打卡|前排|路过|来了|第一|沙发|入站必刷|first|here|watching|[0-9\s\W_]+)$"
+    r"^(?:正在看|正在刷弹幕|弹幕飞过|学到了|打卡|前排|路过|来了|第一|沙发|入站必刷|first|here|watching|[\s_.!?,;:'\"~…·。，！？、；：\-]+)$"
 )
 _SPAM_PATTERN_STR = SHARED_SPAM_REGEX
 _SPAM_RE = re.compile(SHARED_SPAM_REGEX, re.I)

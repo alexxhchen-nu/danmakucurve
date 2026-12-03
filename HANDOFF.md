@@ -1,15 +1,15 @@
 # HANDOFF.md — Live Session Handoff
 
-- **Last Updated**: `2026-12-02T22:47:00-06:00`
-- **Branch / Sync**: `main` (`HEAD` @ `f7fbb89` + uncommitted verified Spec `0001` Semantic Discovery, Browser Worker & Colab Tunnel changes, tag `v1.2.0` @ `99b9877`)
+- **Last Updated**: `2026-12-03T02:41:00-06:00`
+- **Branch / Sync**: `main` (synced with `origin/main` — Intuitive 3-Tab AI Key / Serverless GPU / Service UI, Browser-Direct AI & File Parser, Production API Safeguards & Modal Serverless `modal_app.py`, tag `v1.2.0` @ `99b9877`)
 - **Latest Live Release**: `v1.2.0` (tag `v1.2.0` @ `99b9877`)
   - Online Studio: https://danmakucurve-studio.pages.dev
   - PyPI: https://pypi.org/project/danmakucurve/1.2.0/
   - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.2.0
   - User Tutorial & Specs: `docs/tutorial.md`, `docs/web-deploy.md`, `docs/specs/0001-dynamic-category-discovery.md`, `docs/dynamic-discovery-flow.html`
 - **Verification Baseline**:
-  - Offline tests: **149 / 149 passed** (`.venv\Scripts\python.exe -m pytest tests -v`)
-  - Frontend build: `web/` (`tsc -b && vite build`) passing cleanly in `9.84s` (separate `semanticWorker` bundle, all assets `< 1.4 MB` within Cloudflare Pages `< 25 MiB` cap)
+  - Offline tests: **151 / 151 passed** (`.venv\Scripts\python.exe -m pytest tests -q`)
+  - Frontend build: `web/` (`tsc -b && vite build`) passing cleanly (`458.65 kB` gzip, zero browser ML bloat)
   - OpenSpec: **12 / 12 main specs passed** (`openspec validate --all --strict`)
   - GitHub Actions CI: Python 3.10, 3.11, 3.12 passing; PyPI OIDC Trusted Publisher (`pypi` environment) verified live across `v1.1.0`, `v1.1.1`, `v1.1.2`
 
@@ -24,7 +24,7 @@
 
 - **Two-Stage Semantic Dynamic Category Auto-Discovery & Colab GPU Tunnel (`docs/specs/0001-dynamic-category-discovery.md`)**:
   - **Python & Colab Core (`discover.py` + `cache.py` + `run.py` + `api.py`)**: Stage 1 supports open-source `fastembed` ONNX embeddings (`BAAI/bge-small-zh-v1.5` for Chinese, `intfloat/multilingual-e5-small` for English/Japanese/multilingual, auto-enabling `CUDAExecutionProvider` on Google Colab GPU) + `jieba` + deterministic contextual keyword NMF (`scikit-learn` / pure-NumPy NNDSVD fallback), gracefully degrading to `<50ms` rule discovery when `fastembed` is absent (`engine="auto"`). Stage 2 (`score_corpus_semantic`, `backend="semantic"`) reuses cached vectors in SQLite `embedding_cache` (`float16` prefix-isolated SHA-256 keys, 450-row chunking) to compute order-preserving calibrated cosine prototype soft probabilities (`sum == 1.0`, `argmax == label`), plus CSV formula-injection escaping.
-  - **Browser Worker & First-Class Colab Integration (`web/` + `make_notebook.py` + `DanmakuCurve.ipynb`)**: `@huggingface/transformers` Web Worker (`semanticWorker.ts`) runs `WebGPU fp16` / `WASM q8` zero-backend semantic discovery and prototype scoring on uploaded `.xml`/`.csv`/`.jsonl`/`.json` files and built-in samples right inside the browser (`Intl.Segmenter` + seeded Spherical K-Means++ + c-TF-IDF). `DanmakuCurve.ipynb` now bundles `discover.py`, `api.py`, and `data/*.xml`, supports 1-click dynamic semantic discovery on Colab T4 GPU, and adds Cell ⑤ to launch a live `cloudflared` GPU API tunnel directly into Web Studio.
+  - **Pure Thin-Client Studio UI + Modal Serverless & Colab GPU (`web/` + `modal_app.py` + `Dockerfile` + `DanmakuCurve.ipynb`)**: Removed browser-side `@huggingface/transformers` bloat so `web/` stays a pure, fast visualization shell (`450 kB` gzip). Unified the UI into a single clean mode (removing the artificial Simple/Researcher toggle), keeping the initial sidebar clean with a collapsed plain-language `更多分析设置` drawer (`/oil-tone`), post-chart 1-click `按本视频弹幕自动细分`, and a 3-way pipeline comparison inside `EmotionDonutCard`. Added `modal_app.py` (`@modal.asgi_app()` + `enable_memory_snapshot=True` pre-warming `jieba` and `fastembed` ONNX) and a standard `Dockerfile` alongside Colab Cell ⑤ GPU tunnel.
 
 ## 2. Next Up (Active Backlog)
 

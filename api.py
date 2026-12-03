@@ -11,7 +11,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
-from collections import Counter
+from collections import Counter, deque
 import importlib.util
 import ipaddress
 import json
@@ -23,7 +23,7 @@ import time
 from typing import Optional
 from urllib.parse import urlparse
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
@@ -48,6 +48,60 @@ DATA_DIR = os.path.join(HERE, "data")
 WEB_DIST_DIR = os.path.join(HERE, "web", "dist")
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024  # 20 MB
+
+_RATE_BUCKETS: dict[str, deque[float]] = {}
+_RATE_LOCK = threading.Lock()
+
+
+def _resolve_cache_path() -> str:
+    env_path = os.environ.get("DANMAKUCURVE_CACHE_PATH", "").strip()
+    return env_path if env_path else os.path.join(HERE, ".danmakucurve_cache.sqlite")
+
+
+def _enforce_rate_limit(request: Request) -> None:
+    raw_env = os.environ.get("DANMAKUCURVE_RATE_LIMIT_PER_MIN")
+    limit = int(raw_env) if raw_env is not None else 30
+    if limit <= 0:
+        return
+    client_host = request.client.host if request.client else "unknown"
+    if client_host == "testclient" and raw_env is None:
+        return
+    if os.environ.get("DANMAKUCURVE_TRUST_PROXY") == "1":
+        xff = request.headers.get("x-forwarded-for", "")
+        if xff.strip():
+            client_host = xff.split(",")[0].strip()
+
+    now = time.monotonic()
+    cutoff = now - 60.0
+    with _RATE_LOCK:
+        bucket = _RATE_BUCKETS.get(client_host)
+        if bucket is None:
+            bucket = deque()
+            _RATE_BUCKETS[client_host] = bucket
+        while bucket and bucket[0] < cutoff:
+            bucket.popleft()
+        if len(bucket) >= limit:
+            raise HTTPException(
+                status_code=429,
+                detail="请求过于频繁，请稍等片刻再试。 / Too many requests, please wait a moment.",
+            )
+        bucket.append(now)
+        if len(_RATE_BUCKETS) > 4096:
+            stale_ips = [ip for ip, dq in _RATE_BUCKETS.items() if not dq or dq[-1] < cutoff]
+            for ip in stale_ips:
+                _RATE_BUCKETS.pop(ip, None)
+
+
+def _enforce_comment_limit(items: list) -> None:
+    max_comments = int(os.environ.get("DANMAKUCURVE_MAX_COMMENTS", "20000"))
+    if max_comments > 0 and len(items) > max_comments:
+        raise HTTPException(
+            status_code=413,
+            detail=(
+                f"单次最多分析 {max_comments:,} 条弹幕（当前 {len(items):,} 条）。"
+                f" / Single request limit is {max_comments:,} comments."
+            ),
+        )
 
 SAMPLE_CATALOG = [
     {
@@ -149,15 +203,35 @@ def _validate_external_api_base(url: str) -> str:
     return cleaned
 
 
+def _resolve_openai_creds(
+    api_base_url: Optional[str],
+    api_key: Optional[str],
+    model_name: Optional[str] = None,
+) -> tuple[str, str, str]:
+    resolved_base = (api_base_url or "").strip() or os.environ.get(
+        "DANMAKUCURVE_LLM_API_BASE", "https://api.deepseek.com/v1"
+    ).strip()
+    resolved_key = (api_key or "").strip() or os.environ.get(
+        "DANMAKUCURVE_LLM_API_KEY", ""
+    ).strip()
+    resolved_model = (model_name or "").strip() or os.environ.get(
+        "DANMAKUCURVE_LLM_MODEL", "deepseek-chat"
+    ).strip()
+    return resolved_base, resolved_key, resolved_model
+
+
 def _label_with_openai_compat(items, taxonomy, api_base_url: str, api_key: str, model_name: str, batch_size: int = 40):
     """Classify (sec, text) items in batches using any OpenAI-compatible /chat/completions API."""
     import requests
 
-    base = _validate_external_api_base(api_base_url)
-    if not (api_key or "").strip():
+    eff_base, eff_key, eff_model = _resolve_openai_creds(api_base_url, api_key, model_name)
+    base = _validate_external_api_base(eff_base)
+    if not eff_key:
         raise HTTPException(status_code=400, detail="api_key is required for external API labeling.")
-    if not (model_name or "").strip():
+    if not eff_model:
         raise HTTPException(status_code=400, detail="model_name is required for external API labeling.")
+    api_key = eff_key
+    model_name = eff_model
 
     valid_labels = list(taxonomy.labels)
     valid_set = set(valid_labels)
@@ -387,23 +461,27 @@ def create_app() -> FastAPI:
             "version": TOOL_VERSION,
             "backends": caps["backends"],
             "gpu_available": caps["gpu_available"],
+            "server_api_key": bool(os.environ.get("DANMAKUCURVE_LLM_API_KEY", "").strip()),
         }
 
     @app.post("/api/external/models")
     def list_external_models(
-        api_base_url: str = Form(...),
-        api_key: str = Form(...),
+        request: Request,
+        api_base_url: str = Form(""),
+        api_key: str = Form(""),
     ):
+        _enforce_rate_limit(request)
         import requests
 
-        base = _validate_external_api_base(api_base_url)
-        if not (api_key or "").strip():
+        eff_base, eff_key, _ = _resolve_openai_creds(api_base_url, api_key, None)
+        base = _validate_external_api_base(eff_base)
+        if not eff_key:
             raise HTTPException(status_code=400, detail="api_key is required to list models.")
         endpoint = base if base.endswith("/models") else f"{base}/models"
         try:
             resp = requests.get(
                 endpoint,
-                headers={"Authorization": f"Bearer {api_key.strip()}"},
+                headers={"Authorization": f"Bearer {eff_key}"},
                 timeout=15,
             )
         except Exception as exc:
@@ -464,6 +542,7 @@ def create_app() -> FastAPI:
 
     @app.post("/api/discover")
     async def discover_endpoint(
+        request: Request,
         source_type: str = Form("sample"),
         sample_id: Optional[str] = Form(None),
         url: Optional[str] = Form(None),
@@ -477,6 +556,7 @@ def create_app() -> FastAPI:
         title: Optional[str] = Form(None),
         lang: str = Form("auto"),
     ):
+        _enforce_rate_limit(request)
         t0 = time.perf_counter()
         if not (2 <= int(max_categories) <= 10):
             raise HTTPException(status_code=400, detail="max_categories must be between 2 and 10.")
@@ -493,22 +573,29 @@ def create_app() -> FastAPI:
         )
         if not items:
             raise HTTPException(status_code=400, detail="No valid comments found in the selected input.")
+        _enforce_comment_limit(items)
 
         chosen_engine = (engine if engine is not None else backend or "auto").strip().lower()
         if chosen_engine not in {"auto", "semantic", "rule", "openai", "hf", "vllm"}:
             raise HTTPException(status_code=400, detail=f"Unsupported discovery engine: {chosen_engine!r}")
 
+        eff_disc_base, eff_disc_key, eff_disc_model = (
+            _resolve_openai_creds(api_base_url, api_key, model_name)
+            if chosen_engine == "openai"
+            else (api_base_url, api_key, model_name)
+        )
+
         def _run_disc():
-            with DanmakuCache() as cache_db:
+            with DanmakuCache(_resolve_cache_path()) as cache_db:
                 return discover_taxonomy(
                     items,
                     title=resolved_title,
                     max_categories=int(max_categories),
                     engine=chosen_engine,
                     backend=chosen_engine,
-                    api_base_url=api_base_url,
-                    api_key=api_key,
-                    model_name=model_name,
+                    api_base_url=eff_disc_base,
+                    api_key=eff_disc_key,
+                    model_name=eff_disc_model,
                     lang=lang,
                     cache=cache_db,
                 )
@@ -535,6 +622,7 @@ def create_app() -> FastAPI:
 
     @app.post("/api/analyze")
     async def analyze(
+        request: Request,
         source_type: str = Form("sample"),
         sample_id: Optional[str] = Form(None),
         url: Optional[str] = Form(None),
@@ -550,6 +638,7 @@ def create_app() -> FastAPI:
         title: Optional[str] = Form(None),
         lang: str = Form("auto"),
     ):
+        _enforce_rate_limit(request)
         t0 = time.perf_counter()
         upload_bytes = await file.read() if file is not None else None
         upload_filename = file.filename if file is not None else None
@@ -565,6 +654,7 @@ def create_app() -> FastAPI:
         )
         if not items:
             raise HTTPException(status_code=400, detail="No valid comments found in the selected input.")
+        _enforce_comment_limit(items)
 
         # Normalize backend
         backend_clean = (backend or "rule").strip().lower()
@@ -577,7 +667,7 @@ def create_app() -> FastAPI:
             chosen_model = SEMANTIC_MODEL_SPECS[sem_lang]["model_id"]
 
             def _run_sem_score():
-                with DanmakuCache() as cache_db:
+                with DanmakuCache(_resolve_cache_path()) as cache_db:
                     return score_corpus_semantic(
                         items, taxonomy=taxonomy, cache=cache_db, lang=sem_lang
                     )
@@ -778,16 +868,37 @@ def create_app() -> FastAPI:
 app = create_app()
 
 
+def _pick_free_port(host: str, preferred: int) -> int:
+    import socket
+
+    bind_host = "127.0.0.1" if host in {"0.0.0.0", "::"} else host
+    for candidate in (preferred, 8765, 8766, 8767):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            if sock.connect_ex((bind_host, candidate)) != 0:
+                return candidate
+    return preferred
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Start DanmakuCurve decoupled FastAPI server.")
     ap.add_argument("--host", default="127.0.0.1", help="Bind host (use 0.0.0.0 for cloud/Colab)")
-    ap.add_argument("--port", type=int, default=8000, help="Bind port (default 8000)")
+    ap.add_argument("--port", type=int, default=8000, help="Bind port (default 8000, auto-falls back to 8765)")
     ap.add_argument("--reload", action="store_true", help="Enable auto-reload for development")
+    ap.add_argument("--open", action="store_true", help="Open Studio UI in default browser")
     args = ap.parse_args(argv)
+
+    chosen_port = _pick_free_port(args.host, args.port)
+    target_host = "127.0.0.1" if args.host in {"0.0.0.0", "::"} else args.host
+    print(f"DanmakuCurve Studio -> http://{target_host}:{chosen_port}/", flush=True)
+
+    if args.open:
+        import webbrowser
+
+        threading.Timer(1.0, lambda: webbrowser.open(f"http://{target_host}:{chosen_port}")).start()
 
     import uvicorn
 
-    uvicorn.run("api:app", host=args.host, port=args.port, reload=args.reload)
+    uvicorn.run("api:app", host=args.host, port=chosen_port, reload=args.reload)
 
 
 if __name__ == "__main__":

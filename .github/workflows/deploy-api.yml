@@ -1,0 +1,55 @@
+name: Deploy Serverless API
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "api.py"
+      - "discover.py"
+      - "danmaku.py"
+      - "importers.py"
+      - "adapters.py"
+      - "taxonomy.py"
+      - "label.py"
+      - "curve.py"
+      - "cache.py"
+      - "manifest.py"
+      - "modal_app.py"
+      - "taxonomies/**"
+      - "data/**"
+
+jobs:
+  deploy-modal:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check Modal credentials
+        id: check_secrets
+        env:
+          HAS_MODAL_ID: ${{ secrets.MODAL_TOKEN_ID != '' }}
+          HAS_MODAL_SECRET: ${{ secrets.MODAL_TOKEN_SECRET != '' }}
+        run: |
+          if [ "$HAS_MODAL_ID" = "true" ] && [ "$HAS_MODAL_SECRET" = "true" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Modal secrets not configured yet; skipping cloud deploy."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-python@v5
+        if: steps.check_secrets.outputs.enabled == 'true'
+        with:
+          python-version: "3.12"
+
+      - name: Deploy FastAPI backend to Modal
+        if: steps.check_secrets.outputs.enabled == 'true'
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+          MODAL_GPU: ${{ vars.MODAL_GPU }}
+          MODAL_SECRET_NAME: ${{ vars.MODAL_SECRET_NAME }}
+        run: |
+          pip install -q modal
+          modal deploy modal_app.py

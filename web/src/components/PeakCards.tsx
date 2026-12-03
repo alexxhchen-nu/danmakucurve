@@ -71,8 +71,8 @@ export function PeakCards({ result, lang, selectedBin, onSelectBin }: PeakCardsP
                   localizeLabel(peak.dominant_label, lang),
                   peak.dominant_count,
                   peak.total_count
-                )}{" "}
-                <span className="font-mono-num text-[var(--text-muted)]">({pct}%)</span>
+                )}
+                <span className="font-mono-num text-[var(--text-muted)]"> · {pct}%</span>
               </p>
 
               {peak.quotes.length > 0 && (

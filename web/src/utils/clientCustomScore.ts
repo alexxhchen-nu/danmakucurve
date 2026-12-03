@@ -1,7 +1,7 @@
 import type { AnalyzeResponse, CustomTaxonomyRow, PeakItem } from "../types";
 
-const SPAM_RE =
-  /藩茄|富豪股神|全款购|^(?:正在看|正在刷弹幕|弹幕飞过|学到了|打卡|前排|路过|来了|第一|沙发|入站必刷|first|here|watching|[0-9\s\W_]+)$/i;
+const SHARED_SPAM_RE =
+  /藩茄|富豪股神|全款购|^(?:正在看|正在刷弹幕|弹幕飞过|学到了|打卡|前排|路过|来了|第一|沙发|入站必刷|first|here|watching|[\s_.!?,;:'"~…·。，！？、；：\-]+)$/i;
 
 /**
  * Re-score a static demo AnalyzeResponse in-browser using user-confirmed CustomTaxonomyRows.
@@ -51,7 +51,7 @@ export function rescoreDemoSnapshot(
 
   const rescoredComments = base.comments.map((c) => {
     let picked = defaultLabel;
-    if (!SPAM_RE.test(c.text)) {
+    if (!SHARED_SPAM_RE.test(c.text)) {
       const lower = c.text.toLowerCase();
       let bestScore = 0;
       for (const rule of activeRules) {

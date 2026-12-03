@@ -1,5 +1,4 @@
 export type Lang = "zh" | "en";
-export type UiMode = "simple" | "researcher";
 export type SourceType = "sample" | "bilibili" | "upload";
 export type BackendType = "rule" | "semantic" | "openai" | "hf" | "vllm";
 
@@ -8,6 +7,7 @@ export interface HealthResponse {
   version: string;
   backends: BackendType[];
   gpu_available: boolean;
+  server_api_key?: boolean;
 }
 
 export interface SamplePreset {
