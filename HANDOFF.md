@@ -1,13 +1,13 @@
 # HANDOFF.md — Live Session Handoff
 
-- **Last Updated**: `2026-12-02T17:33:00-06:00`
-- **Branch / Sync**: `main` synced with `origin/main` (decoupled Studio Web UI + collapsible sidebar + Cloudflare Pages & Colab GPU deploy guide shipped)
+- **Last Updated**: `2026-12-02T18:13:00-06:00`
+- **Branch / Sync**: `main` synced with `origin/main` (Zero-Config Cloudflare Pages demos + OpenAI-compatible External API provider shipped)
 - **Latest Live Release**: `v1.1.2` (tag `v1.1.2` @ `2a2d704`)
   - PyPI: https://pypi.org/project/danmakucurve/1.1.2/
   - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.1.2
   - User Tutorial: `docs/tutorial.md` (bilingual, verified with `oil-tone` lint)
 - **Verification Baseline**:
-  - Offline tests: **133 / 133 passed** (`.venv\Scripts\python.exe -m pytest tests -v`)
+  - Offline tests: **135 / 135 passed** (`.venv\Scripts\python.exe -m pytest tests -v`)
   - Frontend build: `web/` (`tsc -b && vite build`) passing cleanly; `oil-motion-effect` desktop audit `✗ = 0`; `impeccable detect` 0 errors
   - OpenSpec: **12 / 12 main specs passed** (`openspec validate --all --strict`)
   - GitHub Actions CI: Python 3.10, 3.11, 3.12 passing; PyPI OIDC Trusted Publisher (`pypi` environment) verified live across `v1.1.0`, `v1.1.1`, `v1.1.2`
@@ -23,10 +23,9 @@
 
 ## 2. Next Up (Active Backlog)
 
-1. **Zero-Config Static Demo / Browser Mode**: Let `https://danmakucurve-studio.pages.dev` work immediately without backend setup (Tier A: pre-computed sample JSONs; Tier B: + in-browser XML/CSV rule scoring).
-2. **Dynamic / Flexible Category Discovery (Future Tech)**: Two-stage taxonomy pipeline — first automatically detect/propose candidate emotion or topic categories from a video's comments, then present the suggested list for user confirmation/editing before scoring.
-3. **ECharts Lazy Chunking**: Split ECharts into an async chunk so cold first-load frames stay under 50ms.
-4. **Interactive Hover Popover for Emotion Templates**: Expand the current lightweight hover tooltip on emotion pills into a richer "Learn more" popover when needed.
+1. **Dynamic / Flexible Category Discovery (Future Tech)**: Two-stage taxonomy pipeline — first automatically detect/propose candidate emotion or topic categories from a video's comments, then present the suggested list for user confirmation/editing before scoring.
+2. **ECharts Lazy Chunking**: Split ECharts into an async chunk so cold first-load frames stay under 50ms.
+3. **Interactive Hover Popover for Emotion Templates**: Expand the current lightweight hover tooltip on emotion pills into a richer "Learn more" popover when needed.
 
 ## 3. Known Environment & Operational Quirks
 

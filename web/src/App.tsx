@@ -86,6 +86,29 @@ const TAXONOMY_DISPLAY: Record<
   },
 };
 
+const EXTERNAL_API_PRESETS = [
+  {
+    name: "DeepSeek",
+    baseUrl: "https://api.deepseek.com/v1",
+    model: "deepseek-chat",
+  },
+  {
+    name: "Gemini",
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+    model: "gemini-2.5-flash",
+  },
+  {
+    name: "OpenAI",
+    baseUrl: "https://api.openai.com/v1",
+    model: "gpt-4o-mini",
+  },
+  {
+    name: "OpenRouter",
+    baseUrl: "https://openrouter.ai/api/v1",
+    model: "google/gemini-2.5-flash",
+  },
+];
+
 function cleanSampleTitle(raw: string): string {
   const parts = raw.split("·");
   return parts.length > 1 ? parts.slice(1).join("·").trim() : raw;
@@ -137,6 +160,9 @@ export default function App() {
   const [relativeProgress, setRelativeProgress] = useState<boolean>(false);
   const [backend, setBackend] = useState<BackendType>("rule");
   const [modelName, setModelName] = useState<string>("Qwen/Qwen2.5-1.5B-Instruct");
+  const [extApiBaseUrl, setExtApiBaseUrl] = useState<string>("https://api.deepseek.com/v1");
+  const [extApiKey, setExtApiKey] = useState<string>("");
+  const [extModelName, setExtModelName] = useState<string>("deepseek-chat");
   const [titleOverride, setTitleOverride] = useState<string>("");
 
   // Visualization & Result state
@@ -206,16 +232,34 @@ export default function App() {
 
   const executeAnalyze = useCallback(
     async (override?: { sourceType?: SourceType; sampleId?: string }) => {
+      const activeSource = override?.sourceType ?? sourceType;
+      const activeSample = override?.sampleId ?? sampleId;
+
+      // Zero-config static demo mode when no backend is connected yet
       if (!health) {
+        if (activeSource === "sample") {
+          setLoading(true);
+          setError(null);
+          setSelectedBin(null);
+          try {
+            const res = await fetch(`/demo/${activeSample}.json`);
+            if (!res.ok) throw new Error(`Demo snapshot unavailable (HTTP ${res.status})`);
+            const data = (await res.json()) as AnalyzeResponse;
+            setResult(data);
+          } catch (err) {
+            setError(err instanceof Error ? err.message : String(err));
+          } finally {
+            setLoading(false);
+          }
+          return;
+        }
         setBackendModalOpen(true);
         return;
       }
+
       setLoading(true);
       setError(null);
       setSelectedBin(null);
-
-      const activeSource = override?.sourceType ?? sourceType;
-      const activeSample = override?.sampleId ?? sampleId;
 
       const fd = new FormData();
       fd.append("source_type", activeSource);
@@ -233,8 +277,13 @@ export default function App() {
       }
       fd.append("bin_sec", mode === "researcher" && binMode === "custom" ? binSecInput : "auto");
       fd.append("relative_progress", String(mode === "researcher" ? relativeProgress : false));
-      fd.append("backend", mode === "researcher" ? backend : "rule");
-      if (mode === "researcher" && backend !== "rule") {
+      const activeBackend = mode === "researcher" ? backend : "rule";
+      fd.append("backend", activeBackend);
+      if (activeBackend === "openai") {
+        fd.append("api_base_url", extApiBaseUrl.trim());
+        fd.append("api_key", extApiKey.trim());
+        fd.append("model_name", extModelName.trim());
+      } else if (activeBackend !== "rule") {
         fd.append("model_name", modelName);
       }
       if (mode === "researcher" && titleOverride.trim()) {
@@ -265,6 +314,9 @@ export default function App() {
       relativeProgress,
       backend,
       modelName,
+      extApiBaseUrl,
+      extApiKey,
+      extModelName,
       titleOverride,
     ]
   );
@@ -798,6 +850,7 @@ export default function App() {
                   className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)]"
                 >
                   <option value="rule">{t.backendRule}</option>
+                  <option value="openai">{t.backendOpenai}</option>
                   <option value="hf" disabled={!health?.backends.includes("hf")}>
                     {t.backendHf}
                   </option>
@@ -807,7 +860,67 @@ export default function App() {
                 </select>
               </div>
 
-              {backend !== "rule" && (
+              {backend === "openai" && (
+                <div className="space-y-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3">
+                  <div className="flex flex-wrap gap-1.5">
+                    {EXTERNAL_API_PRESETS.map((p) => (
+                      <button
+                        key={p.name}
+                        type="button"
+                        onClick={() => {
+                          setExtApiBaseUrl(p.baseUrl);
+                          setExtModelName(p.model);
+                        }}
+                        className={`pressable text-[11px] px-2 py-0.5 rounded-md border cursor-pointer ${
+                          extApiBaseUrl === p.baseUrl
+                            ? "border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-primary)] font-medium"
+                            : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)]"
+                        }`}
+                      >
+                        {p.name}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block text-[11px] text-[var(--text-secondary)]">
+                      {t.extApiUrlLabel}
+                    </label>
+                    <input
+                      type="text"
+                      value={extApiBaseUrl}
+                      onChange={(e) => setExtApiBaseUrl(e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block text-[11px] text-[var(--text-secondary)]">
+                      {t.extApiKeyLabel}
+                    </label>
+                    <input
+                      type="password"
+                      autoComplete="off"
+                      value={extApiKey}
+                      onChange={(e) => setExtApiKey(e.target.value)}
+                      placeholder={t.extApiKeyPlaceholder}
+                      className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block text-[11px] text-[var(--text-secondary)]">
+                      {t.modelLabel}
+                    </label>
+                    <input
+                      type="text"
+                      value={extModelName}
+                      onChange={(e) => setExtModelName(e.target.value)}
+                      placeholder={t.extModelPlaceholder}
+                      className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {(backend === "hf" || backend === "vllm") && (
                 <div className="space-y-1">
                   <label className="block text-[11px] text-[var(--text-secondary)]">
                     {t.modelLabel}
@@ -853,8 +966,8 @@ export default function App() {
                 <Loader2 className="w-4 h-4 animate-spin" />
                 <span>{t.runningBtn}</span>
               </>
-            ) : !health ? (
-              <span>{lang === "zh" ? "连接后端以开始分析" : "Connect Backend to Analyze"}</span>
+            ) : !health && sourceType !== "sample" ? (
+              <span>{lang === "zh" ? "连接引擎以分析个人数据" : "Connect Engine to Analyze"}</span>
             ) : (
               <span>{t.runBtn}</span>
             )}
@@ -967,6 +1080,8 @@ export default function App() {
                         {t.metaEngineLabel}:{" "}
                         {result.meta.backend === "rule"
                           ? t.engineShortRule
+                          : result.meta.backend === "openai"
+                          ? t.engineShortOpenai
                           : result.meta.backend === "vllm"
                           ? t.engineShortVllm
                           : t.engineShortHf}

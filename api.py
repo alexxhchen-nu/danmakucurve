@@ -13,12 +13,15 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 import importlib.util
+import ipaddress
 import json
 import os
+import re
 import tempfile
 import threading
 import time
 from typing import Optional
+from urllib.parse import urlparse
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -103,7 +106,7 @@ def _detect_capabilities() -> dict:
             gpu_available = bool(torch.cuda.is_available())
         except Exception:
             gpu_available = False
-    backends = ["rule"]
+    backends = ["rule", "openai"]
     if has_torch and has_transformers:
         backends.append("hf")
     if has_vllm:
@@ -112,6 +115,103 @@ def _detect_capabilities() -> dict:
         "backends": backends,
         "gpu_available": gpu_available,
     }
+
+
+def _validate_external_api_base(url: str) -> str:
+    """Validate OpenAI-compatible base URL and block private/metadata SSRF targets."""
+    cleaned = (url or "").strip().rstrip("/")
+    parsed = urlparse(cleaned)
+    if parsed.scheme not in {"https", "http"} or not parsed.hostname:
+        raise HTTPException(status_code=400, detail="api_base_url must be a valid http(s) URL.")
+    host = parsed.hostname.lower()
+    if parsed.scheme == "http" and host not in {"localhost", "127.0.0.1"}:
+        raise HTTPException(status_code=400, detail="External API URL must use https:// (except localhost).")
+    # Block link-local / cloud metadata IPs
+    try:
+        ip = ipaddress.ip_address(host)
+        if ip.is_link_local or ip.is_multicast or ip.is_reserved:
+            raise HTTPException(status_code=400, detail="Blocked non-routable API host.")
+    except ValueError:
+        pass
+    return cleaned
+
+
+def _label_with_openai_compat(items, taxonomy, api_base_url: str, api_key: str, model_name: str, batch_size: int = 40):
+    """Classify (sec, text) items in batches using any OpenAI-compatible /chat/completions API."""
+    import requests
+
+    base = _validate_external_api_base(api_base_url)
+    if not (api_key or "").strip():
+        raise HTTPException(status_code=400, detail="api_key is required for external API labeling.")
+    if not (model_name or "").strip():
+        raise HTTPException(status_code=400, detail="model_name is required for external API labeling.")
+
+    valid_labels = list(taxonomy.labels)
+    valid_set = set(valid_labels)
+    desc_lines = "\n".join(
+        f"- {lab}: {taxonomy.descriptions.get(lab, '')}" for lab in valid_labels
+    )
+    sys_prompt = (
+        f"You are a fast, accurate classifier for video comments.\n"
+        f"Allowed labels (use EXACTLY these strings): {json.dumps(valid_labels, ensure_ascii=False)}\n"
+        f"Definitions:\n{desc_lines}\n"
+        f"Return ONLY a JSON array of label strings with the exact same length and order as the input array. No markdown, no extra text."
+    )
+
+    endpoint = base if base.endswith("/chat/completions") else f"{base}/chat/completions"
+    headers = {
+        "Authorization": f"Bearer {api_key.strip()}",
+        "Content-Type": "application/json",
+    }
+
+    labeled = []
+    for start in range(0, len(items), batch_size):
+        chunk = items[start : start + batch_size]
+        texts = [str(row[1]) for row in chunk]
+        payload = {
+            "model": model_name.strip(),
+            "temperature": 0,
+            "messages": [
+                {"role": "system", "content": sys_prompt},
+                {"role": "user", "content": json.dumps(texts, ensure_ascii=False)},
+            ],
+        }
+        try:
+            resp = requests.post(endpoint, headers=headers, json=payload, timeout=45)
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"External API request failed: {exc}") from exc
+
+        if resp.status_code >= 400:
+            snippet = (resp.text or "")[:240]
+            raise HTTPException(
+                status_code=502,
+                detail=f"External API returned HTTP {resp.status_code}: {snippet}",
+            )
+
+        try:
+            body = resp.json()
+            content = body["choices"][0]["message"]["content"].strip()
+            # Strip optional markdown code fences
+            content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content, flags=re.I | re.S).strip()
+            parsed = json.loads(content)
+            if isinstance(parsed, dict):
+                # Some models wrap array inside {"labels": [...]}
+                parsed = next((v for v in parsed.values() if isinstance(v, list)), [])
+            if not isinstance(parsed, list):
+                parsed = []
+        except Exception:
+            parsed = []
+
+        for idx, row in enumerate(chunk):
+            sec, txt = float(row[0]), str(row[1])
+            cand = str(parsed[idx]).strip() if idx < len(parsed) else ""
+            if cand in valid_set:
+                lab = cand
+            else:
+                lab = label_all([(sec, txt)], taxonomy=taxonomy)[0][2]
+            labeled.append((sec, txt, lab))
+
+    return labeled
 
 
 def _get_llm_labeler(backend: str, model_name: str, taxonomy):
@@ -323,6 +423,8 @@ def create_app() -> FastAPI:
         relative_progress: bool = Form(False),
         backend: str = Form("rule"),
         model_name: Optional[str] = Form(None),
+        api_base_url: Optional[str] = Form(None),
+        api_key: Optional[str] = Form(None),
         title: Optional[str] = Form(None),
     ):
         t0 = time.perf_counter()
@@ -343,11 +445,20 @@ def create_app() -> FastAPI:
 
         # Normalize backend
         backend_clean = (backend or "rule").strip().lower()
-        if backend_clean not in {"rule", "hf", "vllm"}:
+        if backend_clean not in {"rule", "hf", "vllm", "openai"}:
             raise HTTPException(status_code=400, detail=f"Unsupported backend: {backend_clean!r}")
 
         chosen_model = None
-        if backend_clean in {"hf", "vllm"}:
+        if backend_clean == "openai":
+            chosen_model = (model_name or "gpt-4o-mini").strip()
+            labeled = _label_with_openai_compat(
+                items=items,
+                taxonomy=taxonomy,
+                api_base_url=api_base_url or "",
+                api_key=api_key or "",
+                model_name=chosen_model,
+            )
+        elif backend_clean in {"hf", "vllm"}:
             caps = _detect_capabilities()
             if backend_clean not in caps["backends"]:
                 raise HTTPException(

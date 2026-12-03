@@ -141,3 +141,47 @@ def test_analyze_bilibili_url_unpacking(monkeypatch):
     assert data["meta"]["source_ref"] == "BV16j421o7Cj"
     assert data["meta"]["total"] == 2
 
+
+def test_analyze_openai_compat_backend_and_key_redaction(monkeypatch):
+    class _DummyResp:
+        status_code = 200
+        text = ""
+
+        def json(self):
+            return {
+                "choices": [
+                    {"message": {"content": '["开心", "感动"]'}}
+                ]
+            }
+
+    captured = {}
+
+    def _fake_post(url, headers=None, json=None, timeout=None):
+        captured["url"] = url
+        captured["auth"] = (headers or {}).get("Authorization")
+        return _DummyResp()
+
+    monkeypatch.setattr("requests.post", _fake_post)
+    secret_key = "sk-test-never-leak-this-secret"
+    csv_content = "video_sec,text\n1.0,哈哈哈哈\n8.0,看哭了\n".encode("utf-8")
+    resp = client.post(
+        "/api/analyze",
+        data={
+            "source_type": "upload",
+            "taxonomy_id": "zh_danmaku_5",
+            "backend": "openai",
+            "api_base_url": "https://api.deepseek.com/v1",
+            "api_key": secret_key,
+            "model_name": "deepseek-chat",
+        },
+        files={"file": ("demo.csv", csv_content, "text/csv")},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert captured["url"] == "https://api.deepseek.com/v1/chat/completions"
+    assert captured["auth"] == f"Bearer {secret_key}"
+    assert [c["label"] for c in data["comments"]] == ["开心", "感动"]
+    # Verify API key is NEVER leaked into response or manifest
+    assert secret_key not in json.dumps(data, ensure_ascii=False)
+
+

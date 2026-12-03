@@ -1,7 +1,7 @@
 export type Lang = "zh" | "en";
 export type UiMode = "simple" | "researcher";
 export type SourceType = "sample" | "bilibili" | "upload";
-export type BackendType = "rule" | "hf" | "vllm";
+export type BackendType = "rule" | "openai" | "hf" | "vllm";
 
 export interface HealthResponse {
   status: string;

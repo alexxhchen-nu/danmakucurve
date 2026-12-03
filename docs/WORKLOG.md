@@ -4,6 +4,17 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-02T18:13:00-06:00` — Zero-Config Static Demos & OpenAI-Compatible External LLM API
+
+- **Files / Scope**: `api.py`, `tests/test_api.py`, `web/public/demo/*.json`, `web/src/App.tsx`, `web/src/i18n.ts`, `web/src/types.ts`.
+- **Key Changes & Decisions**:
+  - Generated pre-computed static JSON snapshots for all 3 built-in samples (`47 KB`, `155 KB`, `51 KB`) so `https://danmakucurve-studio.pages.dev` works immediately with zero backend configuration.
+  - Added `backend="openai"` to `api.py` supporting any OpenAI-compatible `/chat/completions` provider (DeepSeek, Gemini, OpenAI, OpenRouter, custom HTTPS endpoints) with SSRF host guards, batched JSON labeling, automatic rule fallback, and strict zero-persistence API key handling.
+  - Added 1-click provider presets and in-memory API key input in Researcher Mode.
+- **Verification**: `tests/test_api.py` 8/8 passed (including key-redaction check), `web/` `tsc -b && vite build` clean (6.87s).
+
+---
+
 ## `2026-12-02T17:33:00-06:00` — Cloudflare Static Deployment Config & Colab GPU Tunnel Guide
 
 - **Files / Scope**: `web/wrangler.jsonc`, `web/public/_redirects`, `web/.env.example`, `docs/web-deploy.md`.
