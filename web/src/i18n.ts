@@ -79,6 +79,14 @@ export const COPY = {
     engineShortOpenai: "外部大模型 API",
     engineShortHf: "Qwen 大模型",
     engineShortVllm: "vLLM 加速",
+    methodToggleTitle: "这些弹幕是怎么分类的？查看判定依据",
+    methodRuleExplain:
+      "当前使用「离线规则与词表」引擎：按固定优先级依次过滤纯刷屏、命中高频弹幕梗词、计算情绪关键词与情感词典得分，未命中则归为中性。优点是离线毫秒级出图且结果 100% 可复现；如需理解反讽或自定义题材维度，可在右上角切到研究者模式使用大模型。",
+    methodOpenaiExplain: (model: string) =>
+      `当前使用「外部大模型 API（${model}）」引擎：系统将弹幕按 40 条分批送入模型，结合下方维度定义理解上下文与玩梗含义；若单条返回异常则自动由规则兜底。`,
+    methodLlmExplain: (model: string) =>
+      `当前使用「本地 / Colab Qwen 大模型（${model}）」引擎：逐条输出各情绪维度的软概率分布，对跨题材反讽与隐含情绪更准确。`,
+    methodCategoriesLabel: "本次使用的分类维度与判定边界",
     peaksTitle: "关键情绪峰值解读",
     peaksSubtitle: "点击任意峰值卡片，自动定位曲线并筛选该时段真实弹幕",
     peakDominant: "主导情绪",
@@ -182,6 +190,14 @@ export const COPY = {
     engineShortOpenai: "External LLM API",
     engineShortHf: "Qwen LLM",
     engineShortVllm: "vLLM GPU",
+    methodToggleTitle: "How were these comments categorized?",
+    methodRuleExplain:
+      "Scored with the offline Rule & Lexicon engine: comments pass through spam filtering, high-confidence slang/meme rules, and keyword/sentiment lexicon matching, defaulting to Neutral when no signal matches. Chosen for instant offline speed and 100% reproducibility; switch to Researcher mode to use an LLM for irony or custom topics.",
+    methodOpenaiExplain: (model: string) =>
+      `Scored with External LLM API (${model}): comments are classified in batches of 40 using the category definitions below to capture context and humor, with rule fallback on any unparseable item.`,
+    methodLlmExplain: (model: string) =>
+      `Scored with Local / Colab Qwen LLM (${model}): produces calibrated soft probabilities across categories for stronger cross-genre accuracy.`,
+    methodCategoriesLabel: "Active categories and definitions",
     peaksTitle: "Key Peak Moments",
     peaksSubtitle: "Click any peak card to highlight its time slice and inspect original comments",
     peakDominant: "Dominant",

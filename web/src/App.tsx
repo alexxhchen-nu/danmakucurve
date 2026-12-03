@@ -5,11 +5,13 @@ import {
   ArrowUpRight,
   Cat,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Database,
   FileJson,
   FileSpreadsheet,
   Globe,
+  Info,
   Layers,
   Link2,
   Loader2,
@@ -189,6 +191,7 @@ export default function App() {
   const [proportion, setProportion] = useState<boolean>(false);
   const [showNeutral, setShowNeutral] = useState<boolean>(false);
   const [selectedBin, setSelectedBin] = useState<number | null>(null);
+  const [methodOpen, setMethodOpen] = useState<boolean>(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const t = getCopy(lang);
@@ -738,7 +741,8 @@ export default function App() {
             )}
           </div>
 
-          {/* 2. Taxonomy Template */}
+          {/* 2. Taxonomy Template (Researcher Mode only — Simple Mode stays clean & zero-clutter) */}
+          {mode === "researcher" && (
           <div className="space-y-2 pt-3 border-t border-[var(--border-hairline)]">
             <label className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
               <Tags className="w-3.5 h-3.5 text-[var(--text-muted)]" strokeWidth={1.8} />
@@ -860,6 +864,7 @@ export default function App() {
               </div>
             )}
           </div>
+          )}
 
           {/* 3. Researcher Mode Parameters */}
           {mode === "researcher" && (
@@ -1319,6 +1324,74 @@ export default function App() {
                         </span>
                       </div>
                     ))}
+                  </div>
+
+                  {/* Collapsible Categorization Methodology & Reasoning Disclosure */}
+                  <div className="mt-3 pt-2.5 border-t border-[var(--border-hairline)]">
+                    <button
+                      type="button"
+                      onClick={() => setMethodOpen((prev) => !prev)}
+                      className="pressable w-full flex items-center justify-between gap-2 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                    >
+                      <span className="inline-flex items-center gap-1.5 font-medium">
+                        <Info className="w-3.5 h-3.5 text-[var(--accent-primary)]" strokeWidth={1.8} />
+                        <span>{t.methodToggleTitle}</span>
+                      </span>
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                          methodOpen ? "rotate-180" : ""
+                        }`}
+                      />
+                    </button>
+
+                    {methodOpen && (
+                      <div className="animate-stage-enter mt-2.5 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-hairline)] p-3 space-y-2.5 text-xs">
+                        <p className="text-[var(--text-secondary)] leading-relaxed">
+                          {result.meta.backend === "rule"
+                            ? t.methodRuleExplain
+                            : result.meta.backend === "openai"
+                            ? t.methodOpenaiExplain(result.meta.model_name || "LLM")
+                            : t.methodLlmExplain(result.meta.model_name || "Qwen")}
+                        </p>
+                        <div>
+                          <div className="text-[11px] font-medium text-[var(--text-muted)] mb-1.5">
+                            {t.methodCategoriesLabel}
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                            {result.meta.taxonomy.labels.map((lab) => {
+                              const color = result.meta.taxonomy.colors[lab] || "#94a3b8";
+                              const matchedTax = presets.taxonomies.find(
+                                (tx) => tx.id === result.meta.taxonomy.id
+                              );
+                              const customRow = customRows.find((r) => r.label === lab);
+                              const desc =
+                                matchedTax?.descriptions[lab] || customRow?.description || "";
+                              return (
+                                <div
+                                  key={lab}
+                                  className="flex items-start gap-2 rounded-md bg-[var(--bg-surface)] border border-[var(--border-hairline)] px-2.5 py-1.5"
+                                >
+                                  <span
+                                    className="w-2 h-2 rounded-full shrink-0 mt-1"
+                                    style={{ backgroundColor: color }}
+                                  />
+                                  <div className="min-w-0">
+                                    <span className="font-medium text-[var(--text-primary)]">
+                                      {localizeLabel(lab, lang)}
+                                    </span>
+                                    {desc && (
+                                      <span className="text-[11px] text-[var(--text-muted)] ml-1.5">
+                                        {desc}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
               </section>
