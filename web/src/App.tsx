@@ -56,6 +56,7 @@ import { EmotionChart } from "./components/EmotionChart";
 import { PeakCards } from "./components/PeakCards";
 import { CommentInspector } from "./components/CommentInspector";
 import { BackendModal } from "./components/BackendModal";
+import { EmotionDonutCard } from "./components/EmotionDonutCard";
 import { useAnimatedNumber } from "./hooks/useAnimatedNumber";
 import { DEFAULT_PRESETS } from "./defaultPresets";
 
@@ -395,6 +396,15 @@ export default function App() {
     <div className="min-h-screen flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       {/* Top Studio Header */}
       <header className="sticky top-0 z-30 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/90 backdrop-blur-md">
+        {loading && (
+          <div
+            className="loading-bar-track absolute inset-x-0 bottom-0 h-[2.5px]"
+            role="progressbar"
+            aria-label={t.runningBtn}
+          >
+            <div className="loading-bar-fill" />
+          </div>
+        )}
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-lg bg-[var(--accent-primary)] text-white flex items-center justify-center shrink-0">
@@ -510,12 +520,17 @@ export default function App() {
         data-collapsed={sidebarCollapsed ? "true" : "false"}
         className="studio-grid flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-5 grid grid-cols-1 gap-6 items-start"
       >
-        {/* Left Controls Rail */}
-        <aside
-          className={`rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] lg:sticky lg:top-[76px] lg:max-h-[calc(100vh-96px)] overflow-x-hidden ${
+        {/* Left Controls Column (Controls Rail + Optional Emotion Donut Overview below) */}
+        <div
+          className={`space-y-4 lg:sticky lg:top-[76px] lg:max-h-[calc(100vh-96px)] overflow-x-hidden ${
             sidebarCollapsed
-              ? "p-4 lg:p-2 lg:overflow-y-hidden"
-              : "p-4 lg:overflow-y-auto lg:overscroll-contain"
+              ? "lg:overflow-y-hidden"
+              : "lg:overflow-y-auto lg:overscroll-contain"
+          }`}
+        >
+        <aside
+          className={`rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden ${
+            sidebarCollapsed ? "p-4 lg:p-2" : "p-4"
           }`}
         >
           {/* Desktop Collapsed 56px Icon Rail */}
@@ -1091,8 +1106,38 @@ export default function App() {
           </div>
         </aside>
 
+        {/* Compact Emotion Breakdown Donut Card in Left Rail when results exist */}
+        {result && !sidebarCollapsed && (
+          <EmotionDonutCard result={result} lang={lang} />
+        )}
+        </div>
+
         {/* Main Analytical Stage */}
         <main className="space-y-5 min-w-0">
+          {/* Inline Loading Status Bar when re-running analysis over existing results */}
+          {loading && (
+            <div className="animate-stage-enter rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3 space-y-2">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 font-medium text-[var(--text-primary)]">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent-primary)]" />
+                  <span>{t.runningBtn}</span>
+                </div>
+                <span className="text-[11px] text-[var(--text-muted)]">
+                  {sourceType === "bilibili"
+                    ? lang === "zh"
+                      ? "正在抓取并分类 B 站弹幕..."
+                      : "Fetching & scoring Bilibili comments..."
+                    : lang === "zh"
+                    ? "正在计算情绪曲线与峰值..."
+                    : "Computing emotion timeline & peaks..."}
+                </span>
+              </div>
+              <div className="loading-bar-track h-1.5 w-full rounded-full">
+                <div className="loading-bar-fill rounded-full" />
+              </div>
+            </div>
+          )}
+
           {/* Error Banner */}
           {error && (
             <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 flex items-start gap-3">
