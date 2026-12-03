@@ -21,7 +21,7 @@ jobs:
       - name: Run offline verification tests
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt pytest build
+          pip install -r requirements.txt pytest build fastapi uvicorn python-multipart httpx
           python -m pytest tests
       - name: Build sdist and wheel
         run: python -m build
