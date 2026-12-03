@@ -23,9 +23,10 @@
 
 ## 2. Next Up (Active Backlog)
 
-1. **Connect Cloudflare Pages in Dashboard**: Bind `alexxhchen-nu/danmakucurve` (`web/` root, `npm run build`, `dist`) for automatic production deploys, and test live Colab GPU tunnel via `docs/web-deploy.md`.
-2. **ECharts Lazy Chunking**: Split ECharts into an async chunk so cold first-load frames stay under 50ms.
-3. **Interactive Hover Popover for Emotion Templates**: Expand the current lightweight hover tooltip on emotion pills into a richer "Learn more" popover when needed.
+1. **Zero-Config Static Demo / Browser Mode**: Let `https://danmakucurve-studio.pages.dev` work immediately without backend setup (Tier A: pre-computed sample JSONs; Tier B: + in-browser XML/CSV rule scoring).
+2. **Dynamic / Flexible Category Discovery (Future Tech)**: Two-stage taxonomy pipeline — first automatically detect/propose candidate emotion or topic categories from a video's comments, then present the suggested list for user confirmation/editing before scoring.
+3. **ECharts Lazy Chunking**: Split ECharts into an async chunk so cold first-load frames stay under 50ms.
+4. **Interactive Hover Popover for Emotion Templates**: Expand the current lightweight hover tooltip on emotion pills into a richer "Learn more" popover when needed.
 
 ## 3. Known Environment & Operational Quirks
 
