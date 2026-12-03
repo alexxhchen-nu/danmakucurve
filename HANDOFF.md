@@ -1,15 +1,16 @@
 # HANDOFF.md — Live Session Handoff
 
-- **Last Updated**: `2026-12-03T15:45:00-06:00`
-- **Branch / Sync**: `main` (synced with `origin/main` — Universal Any-Endpoint Connection Adapter across `discover.py`, `api.py`, and `web/`, active release tag `v1.3.0` @ `4898fe9`)
+- **Last Updated**: `2026-12-03T17:30:00-06:00`
+- **Branch / Sync**: `main` (local uncommitted Start-Home redesign ready for review on top of `origin/main` @ `e806c8c`, active release tag `v1.3.0` @ `4898fe9`)
 - **Latest Live Release**: `v1.3.0` (tag `v1.3.0` @ `4898fe9`)
   - Online Studio: https://danmakucurve-studio.pages.dev
   - PyPI: https://pypi.org/project/danmakucurve/1.3.0/
   - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.3.0
-  - User Tutorial & Specs: `docs/tutorial.md`, `docs/web-deploy.md`, `docs/specs/0001-dynamic-category-discovery.md`, `docs/dynamic-discovery-flow.html`
+  - User Tutorial & Specs: `docs/tutorial.md`, `docs/web-deploy.md`, `DESIGN.md`, `docs/specs/0001-dynamic-category-discovery.md`, `docs/dynamic-discovery-flow.html`
 - **Verification Baseline**:
   - Offline tests: **152 / 152 passed** (`.venv\Scripts\python.exe -m pytest tests -q`)
-  - Frontend build: `web/` (`tsc -b && vite build`) zero warnings (`index.js` `110.69 kB` gzip + async `echarts.js` `182.21 kB` gzip — **76% smaller cold load**)
+  - Design Spec Lint: `npx @google/design.md lint DESIGN.md` **passed (exit 0)**
+  - Frontend build & A11y: `web/` (`tsc -b && vite build`) zero warnings (`index.js` `116.6 kB` gzip + async `echarts.js` `182.21 kB` gzip); Lighthouse **Accessibility 100 / Best Practices 100 / SEO 100 / Agentic Browsing 100** on both Desktop (`1440x900`) and Mobile (`390x844`, `0` undersized `<48x48` controls)
   - OpenSpec: **12 / 12 main specs passed** (`openspec validate --all --strict`)
   - GitHub Actions CI: Python 3.10, 3.11, 3.12 passing; PyPI OIDC Trusted Publisher (`pypi` environment) verified live across `v1.1.0`, `v1.1.1`, `v1.1.2`, `v1.2.0`, `v1.3.0`
 

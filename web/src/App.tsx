@@ -2,7 +2,6 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react"
 import {
   Activity,
   AlertCircle,
-  ArrowUpRight,
   Cat,
   ChevronDown,
   Clock,
@@ -65,6 +64,7 @@ import { CommentInspector } from "./components/CommentInspector";
 import { BackendModal, type ConfigTab } from "./components/BackendModal";
 import { EmotionDonutCard } from "./components/EmotionDonutCard";
 import { DiscoveryReviewCard } from "./components/DiscoveryReviewCard";
+import { StartHomeStage } from "./components/StartHomeStage";
 import { useAnimatedNumber } from "./hooks/useAnimatedNumber";
 import { DEFAULT_PRESETS } from "./defaultPresets";
 
@@ -815,14 +815,40 @@ export default function App() {
     }
   };
 
-  const handleQuickSample = (id: string) => {
+  const handleLaunchSampleFromStart = (id: string, mode: "emotion" | "topic") => {
     setSourceType("sample");
     setSampleId(id);
     setDiscoveryReviewOpen(false);
     setDiscoveryResult(null);
-    setTaxonomyId("zh_danmaku_5");
-    executeAnalyze({ sourceType: "sample", sampleId: id, taxonomyId: "zh_danmaku_5" });
+    const nextTax = mode === "topic" ? "__auto__" : "zh_danmaku_5";
+    setTaxonomyId(nextTax);
+    void executeAnalyze({ sourceType: "sample", sampleId: id, taxonomyId: nextTax });
   };
+
+  const handleReturnStartHome = () => {
+    setResult(null);
+    setDiscoveryReviewOpen(false);
+    setError(null);
+    setSelectedBin(null);
+  };
+
+  const isStartHome = !result && !loading && !discoveryReviewOpen && !error;
+
+  const engineSummaryLabel = isUniversalAiActive
+    ? `${providerShortName(extApiBaseUrl)} · ${extModelName}`
+    : backend === "hf" || backend === "vllm"
+    ? `GPU · ${modelName.split("/").pop()}`
+    : backend === "semantic" && health?.backends.includes("semantic")
+    ? lang === "zh"
+      ? "双语句向量"
+      : "Semantic"
+    : connectionState === "connected"
+    ? lang === "zh"
+      ? "已连后端"
+      : "Connected"
+    : lang === "zh"
+    ? "内置快速词表"
+    : "Built-in Fast";
 
   const dominantNonNeutral = result
     ? result.distribution
@@ -849,8 +875,12 @@ export default function App() {
             <div className="loading-bar-fill" />
           </div>
         )}
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 min-h-14 py-1.5 flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={handleReturnStartHome}
+            className="pressable min-h-[48px] sm:min-h-[36px] flex items-center gap-2.5 min-w-0 text-left cursor-pointer rounded-lg px-1"
+          >
             <div className="w-8 h-8 rounded-lg bg-[var(--accent-primary)] text-white flex items-center justify-center shrink-0">
               <Activity className="w-4 h-4" />
             </div>
@@ -859,12 +889,12 @@ export default function App() {
                 <span className="font-display text-base text-[var(--text-primary)]">
                   DanmakuCurve
                 </span>
-                <span className="hidden sm:inline text-xs text-[var(--text-muted)]">
+                <span className="hidden sm:inline text-[13px] text-[var(--text-muted)]">
                   {t.brandSub}
                 </span>
               </div>
             </div>
-          </div>
+          </button>
 
           <div className="flex items-center gap-2">
             {/* Universal AI / GPU / Server Connection Pill */}
@@ -872,7 +902,7 @@ export default function App() {
               type="button"
               onClick={() => openConfigModal("universal")}
               title={latencyMs ? `${t.backendConfigTitle} (${latencyMs} ms)` : t.backendConfigTitle}
-              className="pressable inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] hover:border-[var(--border-strong)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer whitespace-nowrap"
+              className="pressable min-h-[48px] min-w-[48px] sm:min-h-[36px] sm:min-w-0 inline-flex items-center justify-center gap-1.5 text-[13px] px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] hover:border-[var(--border-strong)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer whitespace-nowrap"
             >
               {connectionState === "checking" ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent-primary)]" />
@@ -886,7 +916,7 @@ export default function App() {
                 />
               )}
               <PlugZap className="w-3.5 h-3.5 shrink-0 text-[var(--accent-primary)]" />
-              <span className="hidden sm:inline font-medium">
+              <span className="sr-only sm:not-sr-only font-medium">
                 {isUniversalAiActive
                   ? providerShortName(extApiBaseUrl)
                   : connectionState === "connected"
@@ -905,8 +935,8 @@ export default function App() {
             <button
               type="button"
               onClick={() => setLang((l) => (l === "zh" ? "en" : "zh"))}
-              className="pressable inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
-              title="Switch Language"
+              className="pressable min-h-[48px] min-w-[48px] sm:min-h-[36px] sm:min-w-0 inline-flex items-center justify-center gap-1 text-[13px] px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+              title={lang === "zh" ? "Switch language to English" : "切换为中文"}
             >
               <Globe className="w-3.5 h-3.5" />
               <span>{lang === "zh" ? "EN" : "中文"}</span>
@@ -916,7 +946,8 @@ export default function App() {
             <button
               type="button"
               onClick={() => setDark((d) => !d)}
-              className="pressable p-1.5 rounded-lg border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+              aria-label={dark ? "Switch to light theme" : "Switch to dark theme"}
+              className="pressable min-h-[48px] min-w-[48px] sm:min-h-[36px] sm:min-w-0 inline-flex items-center justify-center p-1.5 rounded-lg border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
               title="Toggle Theme"
             >
               <span className="theme-icon-wrap" data-dark={dark ? "true" : "false"}>
@@ -927,7 +958,50 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Studio Body */}
+      {/* Start-Only Launchpad (Intercom x Midjourney) vs Full Studio Workspace */}
+      {isStartHome ? (
+        <main className="flex-1 w-full">
+          <StartHomeStage
+            lang={lang}
+            presets={presets}
+            bilibiliUrl={bilibiliUrl}
+            uploadedFile={uploadedFile}
+            taxonomyId={taxonomyId}
+            discoverMaxCategories={discoverMaxCategories}
+            binMode={binMode}
+            binSecInput={binSecInput}
+            relativeProgress={relativeProgress}
+            customRows={customRows}
+            engineSummaryLabel={engineSummaryLabel}
+            isEngineConnected={isUniversalAiActive || connectionState === "connected"}
+            onChangeBilibiliUrl={setBilibiliUrl}
+            onSelectFile={(f) => {
+              setUploadedFile(f);
+              if (f) {
+                setSourceType("upload");
+                void executeAnalyze({ sourceType: "upload", file: f });
+              }
+            }}
+            onChangeTaxonomyId={setTaxonomyId}
+            onChangeDiscoverMax={setDiscoverMaxCategories}
+            onChangeBinMode={setBinMode}
+            onChangeBinSecInput={setBinSecInput}
+            onChangeRelativeProgress={setRelativeProgress}
+            onChangeCustomRows={setCustomRows}
+            onOpenEngineModal={() => openConfigModal("universal")}
+            onSubmitStart={() => {
+              if (uploadedFile) {
+                setSourceType("upload");
+                void executeAnalyze({ sourceType: "upload", file: uploadedFile });
+              } else if (bilibiliUrl.trim()) {
+                setSourceType("bilibili");
+                void executeAnalyze({ sourceType: "bilibili" });
+              }
+            }}
+            onLaunchSample={handleLaunchSampleFromStart}
+          />
+        </main>
+      ) : (
       <div
         data-collapsed={sidebarCollapsed ? "true" : "false"}
         className="studio-grid flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-5 grid grid-cols-1 gap-6 items-start"
@@ -1659,62 +1733,6 @@ export default function App() {
             />
           )}
 
-          {/* Welcome Empty State */}
-          {!result && !loading && !discoveryReviewOpen && (
-            <section className="animate-stage-enter rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden">
-              <div className="bg-[var(--hero-bg)] text-[var(--hero-ink)] px-6 py-8 sm:px-10 sm:py-11">
-                <div className="max-w-3xl">
-                  <h1 className="font-display text-3xl sm:text-4xl leading-[1.15]">
-                    {t.welcomeTitle}
-                  </h1>
-                  <p className="text-sm text-[var(--hero-muted)] leading-relaxed mt-3.5">
-                    {t.welcomeDesc}
-                  </p>
-                </div>
-              </div>
-
-              {presets && presets.samples.length > 0 && (
-                <div className="animate-stage-delay-1 p-6 sm:p-8">
-                  <div className="text-xs font-semibold text-[var(--text-muted)] mb-3">
-                    {t.quickStartLabel}
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    {presets.samples.map((s) => {
-                      const displayTitle = cleanSampleTitle(
-                        lang === "zh" ? s.title_zh : s.title_en
-                      );
-                      const category = lang === "zh" ? s.category_zh : s.category_en;
-                      return (
-                        <button
-                          key={s.id}
-                          type="button"
-                          onClick={() => handleQuickSample(s.id)}
-                          className="card-lift text-left rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] hover:border-[var(--accent-primary)] hover:bg-[var(--accent-soft)] p-4 cursor-pointer group flex flex-col justify-between gap-3"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="w-9 h-9 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] flex items-center justify-center">
-                              <SampleIcon id={s.id} active />
-                            </span>
-                            <ArrowUpRight className="w-4 h-4 text-[var(--text-muted)] group-hover:text-[var(--accent-primary)] transition-colors" />
-                          </div>
-                          <div>
-                            <div className="font-display text-base text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] transition-colors leading-snug">
-                              {displayTitle}
-                            </div>
-                            <div className="flex items-center justify-between gap-2 text-xs text-[var(--text-muted)] mt-2 tabular-nums">
-                              <span>{category}</span>
-                              <span className="text-[11px] opacity-80">{s.bvid}</span>
-                            </div>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </section>
-          )}
-
           {/* Loading Skeleton */}
           {loading && !result && (
             <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-12 flex flex-col items-center justify-center gap-3">
@@ -1909,6 +1927,7 @@ export default function App() {
           )}
         </main>
       </div>
+      )}
 
       {/* Universal Model / GPU / Server Config Modal */}
       <BackendModal

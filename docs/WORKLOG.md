@@ -4,6 +4,22 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-03T17:30:00-06:00` — Start-Only Launchpad Redesign (Intercom × Midjourney) + `DESIGN.md` & Full A11y Audit
+
+- **Parent Commit**: `e806c8c` (local uncommitted draft, ready for user review before push)
+- **Files / Scope**: `DESIGN.md`, `web/index.html`, `web/src/index.css`, `web/src/App.tsx`, `web/src/components/StartHomeStage.tsx`, `HANDOFF.md`, `docs/WORKLOG.md`.
+- **Key Changes & Decisions**:
+  - Redesigned **only the initial start home stage** (`isStartHome = !result && !loading && !discoveryReviewOpen && !error`) inspired by Mobbin references **Intercom** (`0ca610f9-9ac3-417d-9ac8-94cc008480b6`) and **Midjourney** (`f4a3aff7-2e92-4bf4-a298-b021712182c1`): replaced the duplicate sample list + static purple banner with a calm centered prompt (`从哪条视频开始？` / `Where shall we start?`), a unified URL/BV + drag-and-drop file omnibox (`上传文件`, `[通用五情绪 | 自动话题]`, inline `选项` parameters tray, circular `↑` submit), and a 3-card live SVG waveform gallery (`MiniCurvePreview` rendered from real `/demo/*.json` + `/demo/discover_*.json`).
+  - Strictly preserved the full two-column Studio workspace (`aside` + `EmotionDonutCard` + `EmotionChart` + `PeakCards` + `CommentInspector`) the moment an analysis runs or opens, with clicking `DanmakuCurve` in the top-left returning to Start Home anytime.
+  - Authored `DESIGN.md` following `google-labs-code/design.md` and upgraded `--text-muted` WCAG AA contrast (`> 5.4:1`), `48x48` mobile touch targets, accessible button naming (`0` `label-content-name-mismatch` warnings), meta description, and inline SVG favicon.
+- **Verification**:
+  - `npx @google/design.md lint DESIGN.md` -> **passed (exit 0)**
+  - `.venv\Scripts\python.exe -m pytest tests -q` -> **152 passed**
+  - `web/` `npm run build` (`tsc -b && vite build`) -> **passed (0 warnings)**
+  - `chrome-devtools-headless` Lighthouse (`1440x900` Desktop & `390x844` Mobile) -> **Accessibility 100, Best Practices 100, SEO 100, Agentic Browsing 100 (0 failed audits)**; `390x844` viewport `hasHorizontalOverflow: false`, `undersized (<48x48): []`.
+
+---
+
 ## `2026-12-03T15:45:00-06:00` — Universal Any-Endpoint Connection Engine (OpenAI / Anthropic / Ollama / Azure / Modal Proxy / Custom Headers)
 
 - **Parent Commit**: `ba24676`
