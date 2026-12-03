@@ -1,7 +1,7 @@
 # HANDOFF.md — Live Session Handoff
 
-- **Last Updated**: `2026-12-02T19:22:00-06:00`
-- **Branch / Sync**: `main` synced with `origin/main` (tag `v1.2.0` @ `99b9877`)
+- **Last Updated**: `2026-12-02T19:49:00-06:00`
+- **Branch / Sync**: `main` synced with `origin/main` (`HEAD` @ `f7fbb89`, tag `v1.2.0` @ `99b9877`)
 - **Latest Live Release**: `v1.2.0` (tag `v1.2.0` @ `99b9877`)
   - Online Studio: https://danmakucurve-studio.pages.dev
   - PyPI: https://pypi.org/project/danmakucurve/1.2.0/
@@ -20,7 +20,7 @@
 - **v1.1.0 (`ede5f68` / `cb7f0f2`)**: Local-first framework (`run.analyze_corpus`, `launch_web.bat`, `launch_web.command`), cross-platform adapters (YouTube/Twitch/Niconico), zero-labor distilled CPU sample model + traffic-light scorecard (`distill.py`), personal Colab Gradio launcher, PyPI OIDC publishing.
 - **v1.1.1 (`29e2480`)**: Full-repo 18-finding audit fixed in parallel via Swarm (+29 regression tests), cross-OS LF normalization in `make_notebook.py`.
 - **v1.1.2 (`2a2d704`)**: Bundled `data/*.xml` into PyPI wheel (fixed `uvx` Web UI sample-not-found error), added bilingual (`简体中文` / `English`) and Simple vs Developer/Researcher modes to `app.py`, added `docs/tutorial.md` and two-track `README.md`.
-- **Decoupled Modern Web UI (`api.py` + `web/`)**: Live at https://danmakucurve-studio.pages.dev (auto-deploying from `main` via Cloudflare Pages). Includes CORS-enabled FastAPI backend (`api.py`, `danmakucurve-api`, 9 API tests in `tests/test_api.py`), OpenAI-compatible external LLM API + live `/api/external/models` refresh, zero-config pre-computed static sample demos (`web/public/demo/*.json`), Cal Sans + Inter/Noto Sans SC editorial theme (light/dark), `oil-motion-effect` spring physics (`✗ = 0`), collapsible 330px ↔ 56px icon-rail sidebar, unified interchangeable Emotion Donut / Single-Line Stacked Bar sidebar card with categorization methodology disclosure, coral loading status bar, titled 2x PNG export, and UTF-8 BOM CSV / Manifest export.
+- **Decoupled Modern Web UI (`api.py` + `web/`)**: Live at https://danmakucurve-studio.pages.dev (auto-deploying from `main` via Cloudflare Pages). Includes CORS-enabled FastAPI backend (`api.py`, `danmakucurve-api`, 9 API tests in `tests/test_api.py`), OpenAI-compatible external LLM API + live `/api/external/models` refresh, zero-config pre-computed static sample demos (`web/public/demo/*.json`), Cal Sans + Inter/Noto Sans SC signature DanmakuCurve violet (`#7C3AED`) light & obsidian-violet dark themes, `oil-motion-effect` spring physics (`✗ = 0`), collapsible 330px ↔ 56px icon-rail sidebar, unified interchangeable Emotion Donut / Single-Line Stacked Bar sidebar card with categorization methodology disclosure, loading status bar, titled 2x PNG export, UTF-8 BOM CSV / Manifest export, and refreshed `README.md` with restored iconic purple ASCII banner + `docs/studio_preview.png` (`f7fbb89`).
 
 ## 2. Next Up (Active Backlog)
 

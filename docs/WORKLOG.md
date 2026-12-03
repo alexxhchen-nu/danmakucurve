@@ -4,6 +4,17 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-02T19:49:00-06:00` — Brand Violet Unification & Refreshed README
+
+- **Commit**: `f7fbb89`
+- **Files / Scope**: `README.md`, `docs/studio_preview.png`, `web/src/index.css`, `web/src/components/EmotionChart.tsx`.
+- **Key Changes & Decisions**:
+  - Restored the iconic purple ASCII-line `docs/banner-light.svg` / `docs/banner-dark.svg` banners and unified both the Cloudflare Pages Studio Web UI (`#7C3AED` light / `#110E1A` obsidian dark) and `README.md` badges/Mermaid/screenshots around DanmakuCurve's signature violet palette.
+  - Streamlined `README.md` with a live zero-config Studio CTA, fresh purple `docs/studio_preview.png`, and deduplicated Quick Start tracks while preserving all bilingual anchors.
+- **Verification**: `web/` `tsc -b && vite build` clean (10.91s), `pytest tests/test_css_improvements.py tests/test_packaging.py -q` (21 passed), local preview daemon stopped cleanly.
+
+---
+
 ## `2026-12-02T19:22:00-06:00` — Release `v1.2.0` (Decoupled Studio Web UI, Cloudflare Pages & External LLM API)
 
 - **Commit / Tag**: `45ad2d8`, `99b9877` / `v1.2.0`
