@@ -376,6 +376,44 @@ def create_app() -> FastAPI:
             "gpu_available": caps["gpu_available"],
         }
 
+    @app.post("/api/external/models")
+    def list_external_models(
+        api_base_url: str = Form(...),
+        api_key: str = Form(...),
+    ):
+        import requests
+
+        base = _validate_external_api_base(api_base_url)
+        if not (api_key or "").strip():
+            raise HTTPException(status_code=400, detail="api_key is required to list models.")
+        endpoint = base if base.endswith("/models") else f"{base}/models"
+        try:
+            resp = requests.get(
+                endpoint,
+                headers={"Authorization": f"Bearer {api_key.strip()}"},
+                timeout=15,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"Failed to fetch models: {exc}") from exc
+        if resp.status_code >= 400:
+            raise HTTPException(
+                status_code=502,
+                detail=f"Provider returned HTTP {resp.status_code}: {(resp.text or '')[:200]}",
+            )
+        try:
+            payload = resp.json()
+            raw_list = payload.get("data", payload if isinstance(payload, list) else [])
+            models = sorted(
+                {
+                    str(item["id"]).strip()
+                    for item in raw_list
+                    if isinstance(item, dict) and item.get("id")
+                }
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"Failed to parse model list: {exc}") from exc
+        return {"models": models}
+
     @app.get("/api/presets")
     def presets():
         taxonomies = []

@@ -75,3 +75,29 @@ export async function runAnalyze(base: string, formData: FormData): Promise<Anal
   }
   return (await res.json()) as AnalyzeResponse;
 }
+
+export async function fetchExternalModels(
+  base: string,
+  apiBaseUrl: string,
+  apiKey: string
+): Promise<string[]> {
+  const fd = new FormData();
+  fd.append("api_base_url", apiBaseUrl.trim());
+  fd.append("api_key", apiKey.trim());
+  const res = await fetch(buildUrl(base, "/api/external/models"), {
+    method: "POST",
+    body: fd,
+  });
+  if (!res.ok) {
+    let detail = `HTTP ${res.status}`;
+    try {
+      const errJson = await res.json();
+      if (errJson?.detail) detail = String(errJson.detail);
+    } catch {
+      // ignore
+    }
+    throw new Error(detail);
+  }
+  const data = (await res.json()) as { models?: string[] };
+  return Array.isArray(data.models) ? data.models : [];
+}

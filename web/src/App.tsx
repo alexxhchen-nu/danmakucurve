@@ -20,6 +20,7 @@ import {
   PanelLeftOpen,
   Play,
   Plus,
+  RefreshCw,
   Server,
   SlidersHorizontal,
   Sparkles,
@@ -41,6 +42,7 @@ import type {
 } from "./types";
 import { getCopy, localizeLabel } from "./i18n";
 import {
+  fetchExternalModels,
   fetchHealth,
   fetchPresets,
   getStoredApiBase,
@@ -109,6 +111,16 @@ const EXTERNAL_API_PRESETS = [
   },
 ];
 
+function formatApiHost(base: string): string {
+  const clean = base.trim();
+  if (!clean) return "";
+  try {
+    return new URL(clean).host;
+  } catch {
+    return clean.replace(/^https?:\/\//, "").slice(0, 28);
+  }
+}
+
 function cleanSampleTitle(raw: string): string {
   const parts = raw.split("·");
   return parts.length > 1 ? parts.slice(1).join("·").trim() : raw;
@@ -143,6 +155,8 @@ export default function App() {
   // Backend connection state
   const [apiBase, setApiBase] = useState<string>(() => getStoredApiBase());
   const [health, setHealth] = useState<HealthResponse | null>(null);
+  const [connectionState, setConnectionState] = useState<"checking" | "connected" | "demo">("checking");
+  const [latencyMs, setLatencyMs] = useState<number | null>(null);
   const [presets, setPresets] = useState<PresetsResponse>(DEFAULT_PRESETS);
   const [backendModalOpen, setBackendModalOpen] = useState(false);
 
@@ -163,6 +177,9 @@ export default function App() {
   const [extApiBaseUrl, setExtApiBaseUrl] = useState<string>("https://api.deepseek.com/v1");
   const [extApiKey, setExtApiKey] = useState<string>("");
   const [extModelName, setExtModelName] = useState<string>("deepseek-chat");
+  const [extModelsList, setExtModelsList] = useState<string[]>([]);
+  const [extModelsLoading, setExtModelsLoading] = useState<boolean>(false);
+  const [extModelsError, setExtModelsError] = useState<string | null>(null);
   const [titleOverride, setTitleOverride] = useState<string>("");
 
   // Visualization & Result state
@@ -211,9 +228,15 @@ export default function App() {
   }, []);
 
   const loadBackendInfo = useCallback(async (base: string) => {
+    setConnectionState("checking");
     try {
-      const [{ data: h }, p] = await Promise.all([fetchHealth(base), fetchPresets(base)]);
+      const [{ data: h, latencyMs: ms }, p] = await Promise.all([
+        fetchHealth(base),
+        fetchPresets(base),
+      ]);
       setHealth(h);
+      setLatencyMs(ms);
+      setConnectionState("connected");
       setPresets(p);
       if (p.samples.length > 0) {
         setSampleId((prev) => (p.samples.some((s) => s.id === prev) ? prev : p.samples[0].id));
@@ -223,8 +246,34 @@ export default function App() {
       }
     } catch {
       setHealth(null);
+      setLatencyMs(null);
+      setConnectionState("demo");
     }
   }, []);
+
+  const handleRefreshExtModels = async () => {
+    if (!health) {
+      setBackendModalOpen(true);
+      return;
+    }
+    if (!extApiKey.trim()) {
+      setExtModelsError(lang === "zh" ? "请先填写 API Key 再刷新模型列表" : "Enter API Key first to fetch models");
+      return;
+    }
+    setExtModelsLoading(true);
+    setExtModelsError(null);
+    try {
+      const list = await fetchExternalModels(apiBase, extApiBaseUrl, extApiKey);
+      setExtModelsList(list);
+      if (list.length > 0 && !list.includes(extModelName)) {
+        setExtModelName(list[0]);
+      }
+    } catch (err) {
+      setExtModelsError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setExtModelsLoading(false);
+    }
+  };
 
   useEffect(() => {
     loadBackendInfo(apiBase);
@@ -365,19 +414,34 @@ export default function App() {
             <button
               type="button"
               onClick={() => setBackendModalOpen(true)}
+              title={
+                connectionState === "connected" && health
+                  ? `${formatApiHost(apiBase) || window.location.host} · v${health.version}${latencyMs !== null ? ` · ${latencyMs}ms` : ""}`
+                  : t.backendConfigTitle
+              }
               className="pressable inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] hover:border-[var(--border-strong)] cursor-pointer whitespace-nowrap shrink-0"
             >
-              <span
-                className={`w-2 h-2 rounded-full shrink-0 ${
-                  health ? "bg-emerald-500" : "bg-amber-500"
-                }`}
-              />
+              {connectionState === "checking" ? (
+                <Loader2 className="w-3 h-3 animate-spin text-[var(--accent-primary)] shrink-0" />
+              ) : (
+                <span
+                  className={`w-2 h-2 rounded-full shrink-0 ${
+                    connectionState === "connected" ? "bg-emerald-500" : "bg-amber-500"
+                  }`}
+                />
+              )}
               <Server className="w-3.5 h-3.5 text-[var(--text-secondary)] hidden sm:inline shrink-0" />
               <span className="text-[var(--text-primary)] font-medium hidden sm:inline">
-                {health ? t.backendConnected : t.backendOffline}
+                {connectionState === "checking"
+                  ? lang === "zh"
+                    ? "正在连接引擎..."
+                    : "Connecting..."
+                  : connectionState === "connected"
+                  ? `${t.backendConnected}${formatApiHost(apiBase) ? ` · ${formatApiHost(apiBase)}` : ""}`
+                  : t.backendOffline}
               </span>
               <span className="text-[var(--text-primary)] font-medium sm:hidden">
-                API
+                {connectionState === "connected" ? "ON" : "API"}
               </span>
               {health?.gpu_available && (
                 <span className="hidden md:inline text-[10px] font-mono-num px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
@@ -906,16 +970,59 @@ export default function App() {
                     />
                   </div>
                   <div className="space-y-1">
-                    <label className="block text-[11px] text-[var(--text-secondary)]">
-                      {t.modelLabel}
-                    </label>
-                    <input
-                      type="text"
-                      value={extModelName}
-                      onChange={(e) => setExtModelName(e.target.value)}
-                      placeholder={t.extModelPlaceholder}
-                      className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
-                    />
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="block text-[11px] text-[var(--text-secondary)]">
+                        {t.modelLabel}
+                      </label>
+                      <button
+                        type="button"
+                        disabled={extModelsLoading}
+                        onClick={handleRefreshExtModels}
+                        className="pressable inline-flex items-center gap-1 text-[11px] text-[var(--accent-primary)] hover:underline cursor-pointer disabled:opacity-50"
+                      >
+                        <RefreshCw
+                          className={`w-3 h-3 ${extModelsLoading ? "animate-spin" : ""}`}
+                        />
+                        <span>
+                          {lang === "zh"
+                            ? extModelsList.length > 0
+                              ? `刷新模型 (${extModelsList.length})`
+                              : "拉取可用模型"
+                            : extModelsList.length > 0
+                            ? `Refresh (${extModelsList.length})`
+                            : "Fetch models"}
+                        </span>
+                      </button>
+                    </div>
+                    {extModelsList.length > 0 ? (
+                      <select
+                        value={extModelName}
+                        onChange={(e) => setExtModelName(e.target.value)}
+                        className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)]"
+                      >
+                        {!extModelsList.includes(extModelName) && extModelName && (
+                          <option value={extModelName}>{extModelName}</option>
+                        )}
+                        {extModelsList.map((m) => (
+                          <option key={m} value={m}>
+                            {m}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        type="text"
+                        value={extModelName}
+                        onChange={(e) => setExtModelName(e.target.value)}
+                        placeholder={t.extModelPlaceholder}
+                        className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
+                      />
+                    )}
+                    {extModelsError && (
+                      <p className="text-[11px] text-rose-600 dark:text-rose-400">
+                        {extModelsError}
+                      </p>
+                    )}
                   </div>
                 </div>
               )}

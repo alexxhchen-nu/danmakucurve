@@ -185,3 +185,24 @@ def test_analyze_openai_compat_backend_and_key_redaction(monkeypatch):
     assert secret_key not in json.dumps(data, ensure_ascii=False)
 
 
+def test_list_external_models(monkeypatch):
+    class _DummyModelsResp:
+        status_code = 200
+        text = ""
+
+        def json(self):
+            return {"data": [{"id": "deepseek-chat"}, {"id": "deepseek-reasoner"}]}
+
+    monkeypatch.setattr("requests.get", lambda url, headers=None, timeout=None: _DummyModelsResp())
+    resp = client.post(
+        "/api/external/models",
+        data={
+            "api_base_url": "https://api.deepseek.com/v1",
+            "api_key": "sk-dummy",
+        },
+    )
+    assert resp.status_code == 200
+    assert resp.json()["models"] == ["deepseek-chat", "deepseek-reasoner"]
+
+
+
