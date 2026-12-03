@@ -4,6 +4,19 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-02T19:22:00-06:00` — Release `v1.2.0` (Decoupled Studio Web UI, Cloudflare Pages & External LLM API)
+
+- **Commit / Tag**: `45ad2d8`, `99b9877` / `v1.2.0`
+- **Artifacts**:
+  - Online Studio: https://danmakucurve-studio.pages.dev (Cloudflare Pages auto-deploy)
+  - PyPI: https://pypi.org/project/danmakucurve/1.2.0/ (Workflow run `47010881385`, passed in 1m0s, HTTP 200 verified)
+  - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.2.0
+  - Release Notes: `docs/releases/v1.2.0.md`
+- **Key Changes**: Three-way version bump to `1.2.0`, rebuilt `DanmakuCurve.ipynb`, added FastAPI test deps to `.github/workflows/publish-pypi.yml`, ignored `*.tsbuildinfo`, published PyPI package + GitHub Release.
+- **Verification**: `136 passed in 25.60s`, `12/12` OpenSpec specs valid, GitHub Actions CI green on Python 3.10 / 3.11 / 3.12, PyPI `1.2.0` JSON endpoint HTTP 200.
+
+---
+
 ## `2026-12-02T19:12:00-06:00` — Live Connection State, External /models Refresh, Titled PNG Export & Unified Donut/Bar Overview
 
 - **Commits**: `9c118ec`, `65793ff`, `4c40bc0`, `9f5e6a3`, `d53da64`

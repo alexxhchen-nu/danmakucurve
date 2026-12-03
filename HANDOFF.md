@@ -1,11 +1,12 @@
 # HANDOFF.md — Live Session Handoff
 
-- **Last Updated**: `2026-12-02T19:12:00-06:00`
-- **Branch / Sync**: `main` synced with `origin/main` (Unified Studio Web UI live on Cloudflare Pages: https://danmakucurve-studio.pages.dev)
-- **Latest Live Release**: `v1.1.2` (tag `v1.1.2` @ `2a2d704`)
-  - PyPI: https://pypi.org/project/danmakucurve/1.1.2/
-  - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.1.2
-  - User Tutorial: `docs/tutorial.md` (bilingual, verified with `oil-tone` lint)
+- **Last Updated**: `2026-12-02T19:22:00-06:00`
+- **Branch / Sync**: `main` synced with `origin/main` (tag `v1.2.0` @ `99b9877`)
+- **Latest Live Release**: `v1.2.0` (tag `v1.2.0` @ `99b9877`)
+  - Online Studio: https://danmakucurve-studio.pages.dev
+  - PyPI: https://pypi.org/project/danmakucurve/1.2.0/
+  - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.2.0
+  - User Tutorial: `docs/tutorial.md` & `docs/web-deploy.md`
 - **Verification Baseline**:
   - Offline tests: **136 / 136 passed** (`.venv\Scripts\python.exe -m pytest tests -v`)
   - Frontend build: `web/` (`tsc -b && vite build`) passing cleanly; `oil-motion-effect` desktop audit `✗ = 0`; `impeccable detect` 0 errors
