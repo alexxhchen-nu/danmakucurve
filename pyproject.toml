@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "danmakucurve"
-version = "1.4.0"
+version = "1.4.1"
 description = "Time-aligned emotion curves, soft-probability labeling, cross-platform adapters, proportion calibration, and CSS validation tooling."
 readme = "README.md"
 license = { file = "LICENSE" }
