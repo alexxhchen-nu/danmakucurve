@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter, deque
 import importlib.util
+import inspect
 import ipaddress
 import json
 import os
@@ -469,13 +470,25 @@ def create_app() -> FastAPI:
 
     cors_env = os.environ.get("DANMAKUCURVE_CORS_ORIGINS", "*").strip()
     allow_origins = [o.strip() for o in cors_env.split(",") if o.strip()] or ["*"]
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=allow_origins,
-        allow_credentials=False,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
+    cors_kwargs = {
+        "allow_origins": allow_origins,
+        "allow_credentials": False,
+        "allow_methods": ["*"],
+        "allow_headers": ["*"],
+    }
+    if "allow_private_network" in inspect.signature(CORSMiddleware.__init__).parameters:
+        cors_kwargs["allow_private_network"] = True
+    app.add_middleware(CORSMiddleware, **cors_kwargs)
+
+    @app.middleware("http")
+    async def allow_private_network_access(request: Request, call_next):
+        response = await call_next(request)
+        if (
+            request.headers.get("access-control-request-private-network", "").lower() == "true"
+            and "access-control-allow-private-network" not in response.headers
+        ):
+            response.headers["Access-Control-Allow-Private-Network"] = "true"
+        return response
 
     @app.get("/api/health")
     def health():

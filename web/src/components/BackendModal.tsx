@@ -255,6 +255,24 @@ const UNIVERSAL_PRESETS: QuickPreset[] = [
 const COLAB_NOTEBOOK_URL =
   "https://colab.research.google.com/github/alexxhchen-nu/danmakucurve/blob/main/DanmakuCurve.ipynb";
 const MODAL_DEPLOY_CMD = "MODAL_GPU=T4 modal deploy modal_app.py";
+const LOCAL_API_CMD = 'uvx --from "danmakucurve[api,discover]" danmakucurve-api';
+
+function formatServerError(err: unknown, target: string, isZh: boolean): string {
+  const raw = err instanceof Error ? err.message : String(err);
+  const isNetworkErr =
+    /failed to fetch|load failed|networkerror|aborterror|timed out/i.test(raw);
+  if (!isNetworkErr) return raw;
+  const isLocal =
+    target.includes("127.0.0.1") || target.includes("localhost") || !target;
+  if (isLocal) {
+    return isZh
+      ? "未检测到正在运行的本机后端（已探测 8000 / 8765 端口）。请先在终端运行下方启动命令；若已启动，请在浏览器地址栏允许访问本地网络。"
+      : "No running local backend detected on ports 8000 / 8765. Start it with the command below, or allow local network access in your browser.";
+  }
+  return isZh
+    ? "无法连接到该后端地址（服务未启动、地址错误或跨域被拦截），请确认链接可访问。"
+    : "Could not reach this backend URL (server offline, invalid address, or blocked by CORS).";
+}
 
 export function BackendModal({
   open,
@@ -298,6 +316,7 @@ export function BackendModal({
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copied, setCopied] = useState<boolean>(false);
+  const [copiedLocal, setCopiedLocal] = useState<boolean>(false);
 
   const [rendered, setRendered] = useState(open);
   const [phase, setPhase] = useState<"opening" | "open" | "closing">(open ? "open" : "closing");
@@ -605,10 +624,51 @@ export function BackendModal({
         modelName
       );
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      setErrorMsg(formatServerError(err, target, isZh));
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleAutoDetectLocalServer = async () => {
+    const candidates = [
+      "http://127.0.0.1:8000",
+      "http://127.0.0.1:8765",
+      "http://127.0.0.1:8766",
+    ];
+    setBusy(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    setSessionServiceAuthKey(serviceKey);
+    let lastErr: unknown = null;
+    for (const candidate of candidates) {
+      try {
+        const { data, latencyMs } = await fetchHealth(candidate);
+        setServiceUrl(candidate);
+        setStatusMsg(
+          isZh
+            ? `已连上本机后端 ${candidate}（${latencyMs} ms）`
+            : `Connected ${candidate} (${latencyMs} ms)`
+        );
+        onApplyService(
+          candidate,
+          data,
+          backend === "openai"
+            ? "openai"
+            : data.backends.includes("semantic")
+            ? "semantic"
+            : "rule",
+          modelName
+        );
+        setBusy(false);
+        return;
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+    setServiceUrl("http://127.0.0.1:8000");
+    setErrorMsg(formatServerError(lastErr, "http://127.0.0.1:8000", isZh));
+    setBusy(false);
   };
 
   const navItems: Array<{
@@ -1106,7 +1166,7 @@ export function BackendModal({
                     type="text"
                     value={serviceUrl}
                     onChange={(e) => setServiceUrl(e.target.value)}
-                    placeholder="https://xxx.modal.run  /  http://127.0.0.1:8765"
+                    placeholder="http://127.0.0.1:8000  /  https://xxx.modal.run"
                     className="w-full px-3 py-2 text-xs font-mono-num rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
                   />
                 </div>
@@ -1138,11 +1198,12 @@ export function BackendModal({
                   <div className="flex flex-wrap items-center gap-2 text-[11px]">
                     <button
                       type="button"
-                      onClick={() => void handleConnectBiliServerOnly("http://127.0.0.1:8765")}
-                      className="pressable inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] hover:border-[var(--accent-primary)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] cursor-pointer"
+                      disabled={busy}
+                      onClick={() => void handleAutoDetectLocalServer()}
+                      className="pressable inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] hover:border-[var(--accent-primary)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] cursor-pointer disabled:opacity-50"
                     >
                       <Laptop className="w-3.5 h-3.5" />
-                      <span>{isZh ? "一键连本机 8765" : "Local :8765"}</span>
+                      <span>{isZh ? "探测本机后端 (8000/8765)" : "Detect Local Server"}</span>
                     </button>
                     <a
                       href={COLAB_NOTEBOOK_URL}
@@ -1181,6 +1242,31 @@ export function BackendModal({
                           ? "复制 Modal 显卡部署命令"
                           : "Copy Modal GPU cmd"}
                       </span>
+                    </button>
+                  </div>
+                  <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/70 px-2.5 py-2 flex items-center justify-between gap-2">
+                    <code className="text-[11px] font-mono-num text-[var(--text-secondary)] truncate select-all">
+                      {LOCAL_API_CMD}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(LOCAL_API_CMD);
+                          setCopiedLocal(true);
+                          window.setTimeout(() => setCopiedLocal(false), 1800);
+                        } catch {
+                          // ignore
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[11px] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] shrink-0 cursor-pointer"
+                    >
+                      {copiedLocal ? (
+                        <Check className="w-3 h-3 text-emerald-600" />
+                      ) : (
+                        <Copy className="w-3 h-3" />
+                      )}
+                      <span>{copiedLocal ? (isZh ? "已复制" : "Copied") : isZh ? "复制启动命令" : "Copy cmd"}</span>
                     </button>
                   </div>
                 </div>

@@ -19,6 +19,19 @@ def test_health_endpoint():
     assert "rule" in data["backends"]
 
 
+def test_private_network_access_preflight():
+    resp = client.options(
+        "/api/health",
+        headers={
+            "Origin": "https://danmakucurve-studio.pages.dev",
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Private-Network": "true",
+        },
+    )
+    assert resp.status_code == 200
+    assert resp.headers.get("access-control-allow-private-network") == "true"
+
+
 def test_presets_endpoint():
     resp = client.get("/api/presets")
     assert resp.status_code == 200
