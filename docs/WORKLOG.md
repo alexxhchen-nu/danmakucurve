@@ -4,6 +4,26 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-08T17:24:00-06:00` — Release `v1.4.1` Live on PyPI (OIDC) & GitHub Releases + PNA CORS Learning
+
+- **Release Commit & Tag**: `bd4c9cd` / annotated tag `v1.4.1` (includes `29f8217` and `bd0a37d`)
+- **Live Links**:
+  - PyPI: https://pypi.org/project/danmakucurve/1.4.1/ (`HTTP 200`, GitHub Actions run `48186083897`)
+  - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.4.1
+  - Online Studio: https://danmakucurve-studio.pages.dev
+- **Files / Scope**: `pyproject.toml`, `CITATION.cff`, `manifest.py`, `DanmakuCurve.ipynb`, `docs/releases/v1.4.1.md`, `web/package.json`, `web/package-lock.json`, `.compound-engineering/artifacts/solutions/integration-issues/starlette-cors-private-network-access-400.md`, `AGENTS.md`, `HANDOFF.md`, `docs/WORKLOG.md`.
+- **Key Changes & Decisions**:
+  1. Shipped `BackendModal.tsx` redesign (`29f8217`: left category rail, provider dropdown, top-right primary Save, collapsible custom HTTP headers) and Private Network Access CORS + local port auto-probe (`bd0a37d`: signature-checked `allow_private_network=True` on Starlette `CORSMiddleware`, HTTP middleware header fallback, `test_private_network_access_preflight`, `8000` -> `8765` -> `8766` auto-probe, and 1-click `uvx` launch command card).
+  2. Captured the verified Starlette PNA `400` preflight lesson via `ce-compound` (`mode:non-interactive depth:lightweight`) at `.compound-engineering/artifacts/solutions/integration-issues/starlette-cors-private-network-access-400.md` and validated frontmatter + doc claims cleanly.
+- **Verification**:
+  - Local offline suite: **153 / 153 passed** (`.venv\Scripts\python.exe -m pytest tests -q --tb=short --no-header`)
+  - OpenSpec strict validation: **12 / 12 passed** (`openspec validate --all --strict`)
+  - Frontend production build & audit: `web/` `tsc -b && vite build` (`vite v8.4.2`, `index.js` `135.89 kB` gzip + async `echarts.js` `195.16 kB` gzip) -> **0 errors**; `npm audit --omit=dev` -> **0 vulnerabilities**
+  - GitHub Actions CI (`48185877460`): Python 3.10, 3.11, 3.12 green
+  - PyPI Trusted Publisher OIDC (`48186083897`): published in 52s (`https://pypi.org/pypi/danmakucurve/1.4.1/json` -> `HTTP 200`)
+
+---
+
 ## `2026-12-08T13:45:00-06:00` — Release `v1.4.0` Live on PyPI (OIDC) & GitHub Releases + Frontend Stack Upgrade
 
 - **Release Commit & Tag**: `d0ff36a` / annotated tag `v1.4.0`

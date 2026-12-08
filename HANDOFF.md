@@ -1,20 +1,22 @@
 # HANDOFF.md — Live Session Handoff
 
-- **Last Updated**: `2026-12-08T13:45:00-06:00`
-- **Branch / Sync**: `main` (release `v1.4.0` @ `d0ff36a`, including Motion + View Transitions Brand Ident, Pure Affective Discovery, Frontend Stack v8/TS7/ECharts6 Upgrade & Compound Engineering setup)
-- **Latest Live Release**: `v1.4.0` (tag `v1.4.0` @ `d0ff36a`)
+- **Last Updated**: `2026-12-08T17:24:00-06:00`
+- **Branch / Sync**: `main` (release `v1.4.1` @ `bd4c9cd`, including `BackendModal.tsx` redesign `29f8217`, PNA CORS + local port auto-probe `bd0a37d`, and `ce-compound` learning doc)
+- **Latest Live Release**: `v1.4.1` (tag `v1.4.1` @ `bd4c9cd`)
   - Online Studio: https://danmakucurve-studio.pages.dev
-  - PyPI: https://pypi.org/project/danmakucurve/1.4.0/
-  - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.4.0
+  - PyPI: https://pypi.org/project/danmakucurve/1.4.1/
+  - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.4.1
   - User Tutorial & Specs: `docs/tutorial.md`, `docs/web-deploy.md`, `DESIGN.md`, `docs/specs/0001-dynamic-category-discovery.md`, `docs/dynamic-discovery-flow.html`
 - **Verification Baseline**:
-  - Offline tests: **152 / 152 passed** (`.venv\Scripts\python.exe -m pytest tests -q`)
+  - Offline tests: **153 / 153 passed** (`.venv\Scripts\python.exe -m pytest tests -q`)
   - Design Spec Lint: `npx @google/design.md lint DESIGN.md` **passed (exit 0)**
-  - Frontend build & audit: `web/` (`tsc -b && vite build` on Vite `8.4.2` / TS `7.0.2`) zero errors (`index.js` `134.42 kB` gzip + async `echarts.js` `195.16 kB` gzip); `npm audit --omit=dev` **0 vulnerabilities** (`echarts` `6.1.0`); Lighthouse **Accessibility 100 / Best Practices 100 / SEO 100 / Agentic Browsing 100** on both Desktop (`1440x900`) and Mobile (`390x844`, `0` undersized `<48x48` controls)
+  - Frontend build & audit: `web/` (`tsc -b && vite build` on Vite `8.4.2` / TS `7.0.2`) zero errors (`index.js` `135.89 kB` gzip + async `echarts.js` `195.16 kB` gzip); `npm audit --omit=dev` **0 vulnerabilities** (`echarts` `6.1.0`); Lighthouse **Accessibility 100 / Best Practices 100 / SEO 100 / Agentic Browsing 100** on both Desktop (`1440x900`) and Mobile (`390x844`, `0` undersized `<48x48` controls)
   - OpenSpec: **12 / 12 main specs passed** (`openspec validate --all --strict`)
-  - GitHub Actions CI: Python 3.10, 3.11, 3.12 passing; PyPI OIDC Trusted Publisher (`pypi` environment) verified live across `v1.1.0`, `v1.1.1`, `v1.1.2`, `v1.2.0`, `v1.3.0`, `v1.4.0`
+  - GitHub Actions CI: Python 3.10, 3.11, 3.12 passing; PyPI OIDC Trusted Publisher (`pypi` environment) verified live across `v1.1.0`, `v1.1.1`, `v1.1.2`, `v1.2.0`, `v1.3.0`, `v1.4.0`, `v1.4.1`
 
 ## 1. What Is Complete & Shipped
+
+- **v1.4.1 (`bd4c9cd`)**: Enabled Private Network Access CORS (`allow_private_network=True` via `inspect.signature` + outer HTTP fallback) and `test_private_network_access_preflight` (`bd0a37d`); shipped redesigned `BackendModal.tsx` with left category rail, provider dropdown, top-right Save, collapsible custom headers (`29f8217`), local port auto-probe (`8000` -> `8765` -> `8766`), bilingual diagnostics, and 1-click `uvx` launch box; recorded Starlette PNA CORS solution under `.compound-engineering/artifacts/solutions/integration-issues/`.
 
 - **v1.0.0 (`32535b6`)**: General research toolkit — platform-agnostic importers, external YAML taxonomies (`zh_danmaku_5`, `en_stream_emotions`, `classroom_feedback`), adaptive binning, peak summaries, `run_manifest.json`, SQLite WAL cache, resumable batch, Gradio web UI.
 - **Stage 2 (`672238e`)**: Context-aware prompting (`label_cache_v2`), vLLM prefix-cached backend, upgraded cross-genre `validate.py`, pure stdlib+numpy simplex/temperature calibration + Bootstrap/Wilson CI bands, interactive `docs/architecture.html`.
@@ -29,10 +31,11 @@
 
 ## 2. Next Up (Active Backlog)
 
-1. **Optional Default Live Modal Cloud Backend (`VITE_API_BASE`)**: Run `modal deploy modal_app.py` (or `MODAL_GPU=T4 modal deploy modal_app.py`) once and set `VITE_API_BASE` in Cloudflare Pages if you want public visitors to fetch live Bilibili URLs without connecting their own backend.
-2. **Quick `v1.4.0` smoke test**:
+1. **Analysis Results Workspace Redesign (`web/src/App.tsx` results stage)**: Run Mobbin-backed exploration (once Mobbin plugin is added/enabled) or `design-mindset` layout pass across the KPI cards, emotion timeline, peak cards, and comment inspector.
+2. **Optional Default Live Modal Cloud Backend (`VITE_API_BASE`)**: Run `modal deploy modal_app.py` (or `MODAL_GPU=T4 modal deploy modal_app.py`) once and set `VITE_API_BASE` in Cloudflare Pages if you want public visitors to fetch live Bilibili URLs without connecting their own backend.
+3. **Quick `v1.4.1` smoke test**:
    ```bash
-   uvx --from "danmakucurve[api,discover]==1.4.0" danmakucurve-api
+   uvx --from "danmakucurve[api,discover]==1.4.1" danmakucurve-api
    ```
 
 ## 3. Known Environment & Operational Quirks
