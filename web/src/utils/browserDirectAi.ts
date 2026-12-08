@@ -570,15 +570,15 @@ export async function discoverTopicsDirect(
 
   const nonDefaultCount = Math.max(2, maxCategories - 1);
   const sys = isZh
-    ? "你是视频弹幕主题分析助手。只输出纯 JSON 数组，不要解释。"
-    : "You analyze video comments and return ONLY a valid JSON array.";
+    ? "你是基于 GoEmotions 与大连理工情感本体库的细粒度情绪分析专家。每个非兜底类必须是纯粹的心理情绪反应（如欢乐爆笑、敬佩赞叹、震惊意外、感动致敬、喜爱治愈、怀旧感慨、顿悟认同、好奇疑惑、紧张担忧、不满吐槽），严禁以国家、人物、动物、事物等话题名词命名（严禁出现「热议XX」「XX讨论」），代表词也只能是情绪表达词。只输出纯 JSON 数组。"
+    : "You are an affective computing expert grounded in GoEmotions and Cowen & Keltner. Every non-default category MUST be a pure viewer emotion (never a subject/entity/topic noun), and examples must only be emotional expressions. Return ONLY a JSON array.";
   const usr = isZh
-    ? `请根据以下视频（${title || "未命名"}）的弹幕样本，归纳出 ${nonDefaultCount} 个最具代表性的讨论话题/情绪类别，外加 1 个兜底类别「其他」（共 ${maxCategories} 个）。
-每个元素格式：{"label":"简短类名(2-5字)","description":"一句话说明","examples":["代表词1","代表词2","代表词3","代表词4"],"is_default":false}，最后一个兜底类 is_default 为 true。
+    ? `请根据以下视频（${title || "未命名"}）的弹幕样本，自动识别出观众最突出的 ${nonDefaultCount} 种细分情绪类别，外加 1 个中性兜底类别「其他」（共 ${maxCategories} 个）。
+严禁使用话题或实体名词作为类别名或代表词。每个元素格式：{"label":"纯情绪名(2-4字)","description":"一句话情绪定义","examples":["情绪词1","情绪词2","情绪词3","情绪词4"],"is_default":false}，最后一个兜底类 is_default 为 true。
 弹幕样本：
 ${sampled.join("\n")}`
-    : `Group these comments from "${title || "Video"}" into ${nonDefaultCount} distinct topic/reaction categories plus 1 fallback category "Other" (${maxCategories} total).
-Return JSON array of {"label":"Short Name","description":"1-line summary","examples":["kw1","kw2","kw3","kw4"],"is_default":false}, with the last fallback item having "is_default":true.
+    : `Identify the ${nonDefaultCount} most prominent fine-grained viewer EMOTIONS in comments from "${title || "Video"}", plus 1 neutral fallback "Other" (${maxCategories} total).
+Never use subject nouns or topics as category names or keywords. Return JSON array of {"label":"Emotion Name","description":"1-line emotion definition","examples":["expr1","expr2","expr3","expr4"],"is_default":false}, with the last fallback item having "is_default":true.
 Sample comments:
 ${sampled.join("\n")}`;
 
@@ -591,8 +591,13 @@ ${sampled.join("\n")}`;
     const exArr = Array.isArray(obj.examples)
       ? obj.examples.map((x) => String(x).trim()).filter(Boolean)
       : [];
+    const cleanedLabel = String(
+      obj.label || (isDef ? (isZh ? "其他" : "Other") : isZh ? `情绪${idx + 1}` : `Emotion ${idx + 1}`)
+    )
+      .trim()
+      .replace(/^(?:热议|话题[:：·]?|讨论[:：·]?|Topic:\s*)/i, "");
     return {
-      label: String(obj.label || (isDef ? (isZh ? "其他" : "Other") : `话题${idx + 1}`)).trim(),
+      label: cleanedLabel || (isZh ? `情绪${idx + 1}` : `Emotion ${idx + 1}`),
       description: String(obj.description || "").trim(),
       examples: exArr.join(", "),
       color: isDef ? "#94a3b8" : PALETTE[idx % (PALETTE.length - 1)],

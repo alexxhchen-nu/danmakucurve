@@ -93,127 +93,164 @@ _EN_STOPWORDS = EN_STOPWORDS
 _ZH_ALLOWED_POS = frozenset({"n", "nr", "ns", "nt", "nz", "vn", "an", "s"})
 _SEMANTIC_TOKEN_POS = frozenset({"n", "nr", "ns", "nt", "nz", "vn", "v", "vd", "a", "ad", "an", "i", "l"})
 
+# Fine-grained Affective Ontology grounded in:
+# 1. GoEmotions (Demszky et al., Google Research, ACL 2020 — 27 fine-grained comment emotions)
+# 2. Cowen & Keltner (PNAS 2017 — 27 video-evoked emotions)
+# 3. DLUT Chinese Emotion Ontology (大连理工大学中文情感词汇本体库 — 7 classes / 21 subcategories)
+# Every entry is strictly an emotional/affective state — never a subject-matter noun or entity cluster.
 _ZH_FACETS = (
     {
-        "label": "爆笑破防",
-        "description": "被逗乐大笑、憋不住笑或神评暴击",
+        "label": "欢乐爆笑",
+        "description": "被逗乐大笑、玩梗开心或忍俊不禁（GoEmotions: Amusement/Joy · DLUT: PA快乐）",
         "triggers": (
             "笑死", "哈哈", "没绷住", "绷不住", "难绷", "气笑", "笑炸",
-            "笑疯", "2333", "hhh", "好笑", "乐死", "笑不行", "憋不住", "笑喘",
+            "笑疯", "2333", "hhh", "好笑", "乐死", "笑不行", "憋不住", "笑喘", "doge", "狗头", "滑稽",
         ),
     },
     {
-        "label": "惊叹手艺",
-        "description": "夸赞制作细节、硬核技术力或高光创意",
+        "label": "敬佩赞叹",
+        "description": "由衷佩服实力、惊叹高超手艺或夸赞神仙水准（GoEmotions: Admiration · DLUT: PH赞扬/PD尊敬）",
         "triggers": (
             "厉害", "牛逼", "太强", "天才", "细节", "精致", "手搓",
-            "天花板", "666", "全能", "神了", "创意", "通水电", "居然能", "真能", "人才",
+            "天花板", "666", "全能", "神了", "绝了", "顶级", "大师", "大厨", "厨神", "手艺", "刀工", "火候", "人才",
         ),
     },
     {
-        "label": "意外震惊",
-        "description": "出乎意料、比例反差错觉或不可思议",
+        "label": "震惊意外",
+        "description": "出乎意料、反差震撼或感到不可思议（GoEmotions: Surprise · DLUT: PC惊奇）",
         "triggers": (
             "卧槽", "我去", "居然", "竟然", "没想到", "离谱", "震惊",
-            "起猛了", "以为", "比例", "分不清", "恍惚", "这么大", "巨猫", "巨兽",
-        ),
-    },
-    {
-        "label": "玩梗调侃",
-        "description": "角色配音演绎、书名号造梗或谐音空耳",
-        "triggers": (
-            "doge", "狗头", "滑稽", "哈基米", "哈基", "曼波", "米诺",
-            "神人", "打野", "上供", "《", "诗人", "盗梦空间",
+            "起猛了", "不可思议", "恍惚", "这么大", "分不清", "以为",
         ),
     },
     {
         "label": "喜爱治愈",
-        "description": "夸赞可爱乖巧、治愈温暖或表示想拥有",
+        "description": "觉得可爱温馨、内心放松治愈或心生喜爱（GoEmotions: Love · DLUT: PB喜爱/PE安心）",
         "triggers": (
             "可爱", "喜欢", "好乖", "爱了", "治愈", "幸福", "太酷",
-            "想住", "羡慕", "好看", "宝宝", "乖乖", "秘密基地",
+            "羡慕", "好看", "宝宝", "乖乖", "好听", "豪庭", "贴贴", "萌化",
         ),
     },
     {
-        "label": "暖心致敬",
-        "description": "感动泪目、感谢善举或加油祝福",
+        "label": "感动致敬",
+        "description": "热泪盈眶、感恩善举或致以敬意与祝福（GoEmotions: Gratitude/Caring · DLUT: PD尊敬/PK祝愿）",
         "triggers": (
             "感动", "泪目", "破防", "哭了", "暖心", "好心人", "功德",
-            "谢谢", "感谢", "加油", "致敬", "善良", "豪人",
+            "谢谢", "感谢", "加油", "致敬", "善良", "豪人", "伟大",
         ),
     },
     {
-        "label": "好奇追问",
-        "description": "提出疑问、请教做法原理或追问细节",
+        "label": "兴奋高能",
+        "description": "热血沸腾、期待高潮名场面或情绪高涨（GoEmotions: Excitement · Cowen & Keltner: Excitement）",
         "triggers": (
-            "为什么", "怎么", "请问", "求问", "哪里", "是不是", "难道",
-            "配方", "教程", "区别", "几勺", "没看懂", "求导",
+            "高能", "燃起来", "起飞", "刺激", "过瘾", "炸裂", "名场面", "沸腾", "太爽",
         ),
     },
     {
-        "label": "顿悟共鸣",
-        "description": "听懂理解、恍然大悟、省流总结或深表赞同",
+        "label": "怀旧感慨",
+        "description": "触景生情、追忆青春往事或感慨时光（Cowen & Keltner: Nostalgia · DLUT: NI思念）",
+        "triggers": (
+            "爷青回", "梦开始的地方", "回忆", "童年", "考古", "怀念", "时代眼泪", "泪奔", "故事的开始",
+        ),
+    },
+    {
+        "label": "顿悟认同",
+        "description": "恍然大悟、听懂受教或深表赞同（GoEmotions: Realization/Approval · DLUT: PG相信）",
         "triggers": (
             "原来如此", "悟了", "懂了", "恍然大悟", "太清楚", "省流",
-            "道理我都懂", "太好用了", "学废了",
+            "太好用了", "学到了", "学废了", "确实", "没毛病", "一针见血", "真实",
         ),
     },
     {
-        "label": "吐槽嫌弃",
-        "description": "嫌弃不讲究、数落行为或表达不满",
+        "label": "好奇疑惑",
+        "description": "心生好奇、不解追问或请教原因做法（GoEmotions: Curiosity/Confusion · DLUT: NM怀疑）",
         "triggers": (
-            "扒拉", "划拉", "洗脚", "素质", "不讲究", "无语",
-            "气死", "浪费", "差评", "嫌弃", "傻",
+            "为什么", "怎么", "请问", "求问", "哪里", "是不是", "难道",
+            "没看懂", "啥意思", "区别", "配方", "教程", "几勺", "？？",
         ),
     },
     {
-        "label": "美食馋意",
-        "description": "看饿流口水、讨论食材味道与想吃",
+        "label": "渴望向往",
+        "description": "强烈渴望拥有、看馋向往或心动期待（GoEmotions: Desire · Cowen & Keltner: Craving）",
         "triggers": (
-            "看饿", "饿了", "好吃", "好喝", "想吃", "鸡腿", "鸡蛋",
-            "黄桃", "流口水", "下饭", "鹿蹄", "甜度", "火候", "刀工",
+            "看饿", "饿了", "好吃", "好喝", "想吃", "流口水", "咽口水",
+            "深夜放毒", "下饭", "太馋", "馋了", "想住", "想要", "想拥有",
         ),
     },
     {
-        "label": "旋律听感",
-        "description": "评价配乐唱腔、洗脑循环或原曲考据",
+        "label": "紧张担忧",
+        "description": "替人捏把汗、紧张害怕或担心安危（GoEmotions: Fear/Nervousness · DLUT: NC慌张/NG恐惧）",
         "triggers": (
-            "原曲", "原唱", "配乐", "混音", "转音", "唱法",
-            "好听", "豪庭", "听了十遍", "音乐", "阴乐", "弹舌",
+            "害怕", "吓死", "紧张", "慌了", "危险", "恐怖", "恐惧", "汗流浃背", "窒息", "救命",
+        ),
+    },
+    {
+        "label": "伤感惋惜",
+        "description": "心疼难过、遗憾叹息或失望低落（GoEmotions: Sadness/Disappointment · DLUT: NB悲伤/NJ失望）",
+        "triggers": (
+            "难过", "心疼", "可惜", "遗憾", "扎心", "叹气", "失望", "意难平", "悲哀",
+        ),
+    },
+    {
+        "label": "不满吐槽",
+        "description": "反感嫌弃、气愤批评或无语吐槽（GoEmotions: Disapproval/Annoyance/Anger · DLUT: NK贬责/NA愤怒）",
+        "triggers": (
+            "无语", "气死", "吐槽", "嫌弃", "拉胯", "不讲究", "浪费",
+            "差评", "糊弄", "素质", "扒拉", "划拉", "洗脚", "就这",
         ),
     },
 )
 
 _EN_FACETS = (
     {
-        "label": "Humor & Laughs",
-        "description": "Laughter, funny reactions, and comedy highlights",
+        "label": "Amusement",
+        "description": "Laughter, funny reactions, and playful humor (GoEmotions: amusement/joy)",
         "triggers": ("lmao", "lol", "haha", "hilarious", "dead", "rofl", "funny", "kekw"),
     },
     {
-        "label": "Hype & Awe",
-        "description": "Amazement at skill, clutch plays, or big surprises",
-        "triggers": ("insane", "pog", "goat", "clutch", "holy", "wtf", "crazy", "unreal", "amazing", "wow"),
+        "label": "Admiration & Awe",
+        "description": "Amazement at skill, craftsmanship, or standout talent (GoEmotions: admiration/pride)",
+        "triggers": ("insane", "pog", "goat", "clutch", "amazing", "masterpiece", "genius", "skill", "chef"),
     },
     {
-        "label": "Questions",
-        "description": "Viewer questions about setup, mechanics, or how-to",
-        "triggers": ("how did", "what is", "what mod", "why did", "where", "anyone know", "shader", "?"),
+        "label": "Surprise & Shock",
+        "description": "Startled reactions, plot twists, or disbelief (GoEmotions: surprise)",
+        "triggers": ("holy", "wtf", "crazy", "unreal", "wow", "no way", "unexpected"),
     },
     {
-        "label": "Wholesome",
-        "description": "Warmth, gratitude, appreciation, and cute moments",
-        "triggers": ("wholesome", "much love", "love", "thank", "cute", "sweet", "adorable", "blessed"),
+        "label": "Love & Wholesome",
+        "description": "Warmth, affection, adoration, and comfort (GoEmotions: love/caring)",
+        "triggers": ("wholesome", "much love", "love", "cute", "sweet", "adorable", "blessed"),
     },
     {
-        "label": "Confusion",
-        "description": "Confused reactions, plot twists, or unexpected resets",
-        "triggers": ("confused", "wait what", "huh", "makes no sense", "lost"),
+        "label": "Gratitude & Moved",
+        "description": "Thankfulness, deep empathy, or being emotionally moved (GoEmotions: gratitude)",
+        "triggers": ("thank", "thanks", "appreciate", "respect", "tears", "crying", "chills"),
     },
     {
-        "label": "Critique",
-        "description": "Frustration, complaints, or critical feedback",
-        "triggers": ("terrible", "broken", "unfair", "annoying", "worst", "rigged", "bruh"),
+        "label": "Curiosity & Confusion",
+        "description": "Puzzlement, curiosity, or asking how/why something works (GoEmotions: curiosity/confusion)",
+        "triggers": ("how did", "what is", "what mod", "why did", "where", "anyone know", "shader", "confused", "wait what", "huh", "recipe", "?"),
+    },
+    {
+        "label": "Realization",
+        "description": "Sudden understanding, insight, or strong agreement (GoEmotions: realization/approval)",
+        "triggers": ("makes sense", "finally get it", "true", "facts", "exactly", "spot on"),
+    },
+    {
+        "label": "Excitement & Hype",
+        "description": "High-energy anticipation and enthusiasm (GoEmotions: excitement)",
+        "triggers": ("lets go", "hype", "fire", "peak", "cant wait", "pumped"),
+    },
+    {
+        "label": "Desire & Craving",
+        "description": "Strong longing, appetite, or wanting something shown (GoEmotions: desire)",
+        "triggers": ("mouthwatering", "hungry", "need this", "want this", "craving"),
+    },
+    {
+        "label": "Disapproval & Critique",
+        "description": "Frustration, annoyance, or critical displeasure (GoEmotions: disapproval/annoyance)",
+        "triggers": ("terrible", "broken", "unfair", "annoying", "worst", "rigged", "bruh", "awful"),
     },
 )
 
@@ -740,9 +777,14 @@ def _discover_candidates_semantic(
     embedder,
     cache=None,
 ) -> list[dict]:
-    """使用句向量 + 上下文关键词非负矩阵分解 (Contextual Keyword NMF) 提炼零丢数语义主题。"""
+    """零样本句向量情感本体对齐（Zero-Shot Affective Prototype Selection）：
+    在 GoEmotions × Cowen & Keltner × 大连理工情感本体候选空间中，用句向量余弦亲和度选出本视频最显著的纯情绪维度。
+    """
     spec = SEMANTIC_MODEL_SPECS[sem_lang]
     model_id = getattr(embedder, "model_id", spec["model_id"])
+    ui_lang = "zh" if sem_lang == "zh" else "en"
+    facets = _ZH_FACETS if ui_lang == "zh" else _EN_FACETS
+    theta = float(spec["theta"])
 
     clean_docs = []
     seen_docs = set()
@@ -752,38 +794,10 @@ def _discover_candidates_semantic(
         seen_docs.add(t)
         clean_docs.append(t)
 
-    if len(clean_docs) < 4:
+    if not clean_docs:
         return []
 
-    doc_tokens = [_tokenize_for_semantic_nmf(doc, sem_lang) for doc in clean_docs]
-    df_counter: Counter = Counter()
-    for toks in doc_tokens:
-        for w in set(toks):
-            df_counter[w] += 1
-
-    min_df = 2 if len(clean_docs) >= 12 else 1
-    max_df_count = max(2, int(len(clean_docs) * 0.85))
-    vocab_items = [
-        (term, df)
-        for term, df in df_counter.items()
-        if min_df <= df <= max_df_count
-    ]
-    vocab_items.sort(key=lambda kv: (-kv[1], -len(kv[0]), kv[0]))
-    vocab = [term for term, _ in vocab_items[:240]]
-
-    target_k = min(max(1, max_categories - 1), len(vocab) // 2)
-    if target_k < 1 or len(vocab) < 2:
-        return []
-
-    vocab_idx = {w: j for j, w in enumerate(vocab)}
-    tf_mask = np.zeros((len(clean_docs), len(vocab)), dtype=np.float32)
-    for i, toks in enumerate(doc_tokens):
-        for w in toks:
-            j = vocab_idx.get(w)
-            if j is not None:
-                tf_mask[i, j] = 1.0
-
-    # 先把全量非重复弹幕统一以 query 角色编码写入缓存，保证阶段 2 直接 100% 命中！
+    # 1. 将全量非重复弹幕以 query 角色编码写入 SQLite 缓存，阶段 2 100% 命中零重算
     all_unique_texts = list(dict.fromkeys(texts))
     all_vecs = _encode_texts_cached(
         all_unique_texts,
@@ -796,70 +810,92 @@ def _discover_candidates_semantic(
     vec_by_text = {t: all_vecs[i] for i, t in enumerate(all_unique_texts)}
     doc_vecs = np.vstack([vec_by_text[d] for d in clean_docs])
 
-    vocab_vecs = _encode_texts_cached(
-        vocab,
+    # 2. 编码标准细粒度情绪本体原型（passage 角色），杜绝将视频里的实体名词误聚为非情绪标签
+    proto_texts = [
+        build_prototype_text(f["label"], f["description"], f["triggers"][:10], lang=ui_lang)
+        for f in facets
+    ]
+    proto_vecs = _encode_texts_cached(
+        proto_texts,
         embedder=embedder,
         model_id=model_id,
-        prefix=spec["query_prefix"],
-        role="query",
+        prefix=spec["passage_prefix"],
+        role="passage",
         cache=cache,
     )
 
-    # 上下文关键词相关性矩阵 S = max(0, cos(doc, word)) * (0.82 * TF + 0.18)
-    cos_dw = np.maximum(0.0, doc_vecs @ vocab_vecs.T)
-    rel_mat = cos_dw * (0.82 * tf_mask + 0.18)
-    if float(rel_mat.max()) <= 1e-6:
-        return []
+    sims = (doc_vecs @ proto_vecs.T).astype(np.float64)
+    lower_clean = [d.lower() for d in clean_docs]
 
-    w_doc, h_topic = _nmf_factorize(rel_mat, n_components=target_k)
-    topic_strengths = w_doc.sum(axis=0)
-    topic_order = np.argsort(-topic_strengths)
+    facet_candidates = []
+    for f_idx, facet in enumerate(facets):
+        f_sims = sims[:, f_idx]
+        matched_docs: set[int] = set()
+        for d_i in range(len(clean_docs)):
+            # 句向量语义超越模型校准阈值 theta 且位居该句最相近情绪，或命中明确情感触发词
+            is_top_sem = float(f_sims[d_i]) >= theta and int(np.argmax(sims[d_i])) == f_idx
+            has_lex = any(trig.lower() in lower_clean[d_i] for trig in facet["triggers"])
+            if is_top_sem or has_lex:
+                matched_docs.add(d_i)
 
-    candidates = []
-    used_core_terms: set[str] = set()
-    for t_idx in topic_order:
-        weights = h_topic[int(t_idx)]
-        if float(weights.max()) <= 1e-6:
+        if not matched_docs:
             continue
-        ranked_word_indices = np.argsort(-weights)
-        examples = []
-        core_pair = []
-        for w_i in ranked_word_indices:
-            if float(weights[int(w_i)]) <= 0:
-                break
-            term = vocab[int(w_i)]
-            if term not in examples:
-                examples.append(term)
-            if len(core_pair) < 2 and term not in used_core_terms:
-                if not any(term in prev or prev in term for prev in core_pair):
-                    core_pair.append(term)
-            if len(examples) >= 6 and len(core_pair) >= 2:
-                break
-        if len(examples) < 2:
-            continue
-        if not core_pair:
-            core_pair = examples[:2]
-        used_core_terms.update(core_pair[:1])
 
-        if sem_lang == "zh":
-            label_str = "·".join(core_pair[:2]) if len(core_pair) >= 2 else core_pair[0]
-            desc_str = f"围绕「{'、'.join(examples[:3])}」聚合的受众语义讨论"
-        else:
-            label_str = (
-                f"{core_pair[0].capitalize()} & {core_pair[1].capitalize()}"
-                if len(core_pair) >= 2
-                else core_pair[0].capitalize()
-            )
-            desc_str = f"Viewer comments centered on {', '.join(examples[:3])}"
+        # 优先收集本视频真实出现过的情感表达词，不足时用该情绪本体代表词补齐（绝不混入实体名词）
+        trigger_hits = []
+        for trig in facet["triggers"]:
+            t_low = trig.lower()
+            cnt = sum(1 for d_i in matched_docs if t_low in lower_clean[d_i])
+            if cnt > 0:
+                trigger_hits.append((trig, cnt))
+        trigger_hits.sort(key=lambda kv: (-kv[1], kv[0]))
+        examples = [t for t, _ in trigger_hits[:6]]
+        for fallback_t in facet["triggers"]:
+            if len(examples) >= 5:
+                break
+            if fallback_t not in examples:
+                examples.append(fallback_t)
 
-        candidates.append(
+        sem_mass = float(np.maximum(0.0, f_sims[list(matched_docs)] - theta * 0.85).sum())
+        facet_candidates.append(
             {
-                "label": label_str,
-                "description": desc_str,
+                "label": facet["label"],
+                "description": facet["description"],
                 "examples": examples[:6],
+                "docs": matched_docs,
+                "sem_mass": sem_mass,
             }
         )
-    return candidates[:target_k]
+
+    target_k = max(1, max_categories - 1)
+    covered: set[int] = set()
+    selected: list[dict] = []
+    remaining = list(facet_candidates)
+
+    while remaining and len(selected) < target_k:
+        best_idx = -1
+        best_score = -1.0
+        for idx, cand in enumerate(remaining):
+            new_hits = len(cand["docs"] - covered)
+            score = new_hits * 1.0 + len(cand["docs"]) * 0.25 + cand["sem_mass"] * 0.35
+            if score > best_score:
+                best_score = score
+                best_idx = idx
+        if best_idx < 0 or best_score <= 0:
+            break
+        picked = remaining.pop(best_idx)
+        if len(picked["docs"] - covered) == 0 and len(selected) >= 2:
+            continue
+        covered |= picked["docs"]
+        selected.append(
+            {
+                "label": picked["label"],
+                "description": picked["description"],
+                "examples": picked["examples"],
+            }
+        )
+
+    return selected[:target_k]
 
 
 def build_prototype_text(label: str, description: str, examples: list[str] | tuple[str, ...], lang: str = "zh") -> str:
@@ -1039,8 +1075,8 @@ def _ensure_unique_first_char(labels: list[str], lang: str) -> list[str]:
     used = set()
     used_first = set()
     result = []
-    zh_prefixes = ("焦点·", "热议·", "观察·", "互动·", "观点·", "延伸·")
-    en_prefixes = ("Focus ", "Topic ", "Chat ", "Viewer ", "Stream ")
+    zh_prefixes = ("深层·", "共鸣·", "高能·", "强烈·", "集体·", "瞬间·")
+    en_prefixes = ("Deep ", "Strong ", "Shared ", "Sudden ", "Pure ")
     p_idx = 0
     for raw in labels:
         cand = raw.strip()
@@ -1093,18 +1129,10 @@ def _discover_candidates_offline(
         trigger_hits.sort(key=lambda kv: (-len(kv[1]), kv[0]))
         chosen_examples = [t for t, _ in trigger_hits[:6]]
         if len(chosen_examples) < 3:
-            sub_texts = [texts[i] for i in sorted(matched_docs)]
-            co_terms = _extract_salient_terms(sub_texts, lang, set(chosen_examples), top_n=3)
-            for term, _ in co_terms:
-                if term not in chosen_examples:
-                    chosen_examples.append(term)
-                if len(chosen_examples) >= 5:
-                    break
-        if len(chosen_examples) < 2:
             for fallback_t in facet["triggers"]:
                 if fallback_t not in chosen_examples:
                     chosen_examples.append(fallback_t)
-                if len(chosen_examples) >= 2:
+                if len(chosen_examples) >= 4:
                     break
 
         all_matched_triggers.update(chosen_examples)
@@ -1114,33 +1142,8 @@ def _discover_candidates_offline(
                 "description": facet["description"],
                 "examples": chosen_examples[:7],
                 "docs": matched_docs,
-                "is_topic": False,
             }
         )
-
-    salient_terms = _extract_salient_terms(texts, lang, all_matched_triggers, top_n=8)
-    if salient_terms:
-        top_terms = [w for w, _ in salient_terms[:5]]
-        topic_docs: set[int] = set()
-        for _, dset in salient_terms[:5]:
-            topic_docs |= dset
-        if len(top_terms) >= 2 and len(topic_docs) >= 2:
-            if lang == "zh":
-                t1, t2 = top_terms[0], top_terms[1]
-                topic_label = f"热议{t1}" if len(t1) <= 3 and len(t2) <= 3 else "焦点话题"
-                topic_desc = f"围绕「{'、'.join(top_terms[:3])}」等本视频高频对象展开的讨论"
-            else:
-                topic_label = f"Topic: {top_terms[0].capitalize()}"
-                topic_desc = f"Recurring discussion around {', '.join(top_terms[:3])}"
-            facet_candidates.append(
-                {
-                    "label": topic_label,
-                    "description": topic_desc,
-                    "examples": top_terms[:6],
-                    "docs": topic_docs,
-                    "is_topic": True,
-                }
-            )
 
     target_k = max(1, max_categories - 1)
     covered: set[int] = set()
@@ -1153,8 +1156,7 @@ def _discover_candidates_offline(
         for idx, cand in enumerate(remaining):
             new_hits = len(cand["docs"] - covered)
             total_hits = len(cand["docs"])
-            topic_bonus = 1.15 if cand["is_topic"] and new_hits >= 2 else 1.0
-            score = (new_hits * 1.0 + total_hits * 0.25) * topic_bonus
+            score = new_hits * 1.0 + total_hits * 0.25
             if score > best_score:
                 best_score = score
                 best_idx = idx
@@ -1174,7 +1176,6 @@ def _discover_candidates_offline(
                     "description": f["description"],
                     "examples": list(f["triggers"][:4]),
                     "docs": set(),
-                    "is_topic": False,
                 }
             )
     return selected
@@ -1212,11 +1213,14 @@ def _discover_candidates_openai(
     lang_hint = "Simplified Chinese (2-5 chars per label)" if lang == "zh" else "concise English (1-3 words per label)"
 
     sys_prompt = (
-        "You are an expert computational social science researcher designing a video comment taxonomy.\n"
-        f"Propose {target_non_default} distinct, mutually exclusive emotion or topic categories tailored to this video's comments, "
-        f"plus 1 neutral fallback category named '{default_hint}' (with is_default=true).\n"
+        "You are an affective computing researcher grounded in GoEmotions (ACL 2020), Cowen & Keltner (PNAS 2017), and the DLUT Chinese Emotion Ontology.\n"
+        f"Propose {target_non_default} distinct, mutually exclusive FINE-GRAINED EMOTION categories actually evoked in viewers by this video's comments, "
+        f"plus 1 neutral/non-emotional fallback category named '{default_hint}' (with is_default=true).\n"
+        "STRICT AFFECTIVE-ONLY RULE: Every non-default category MUST be a psychological emotion or affective attitude "
+        "(e.g., Amusement/Joy, Admiration/Awe, Surprise/Shock, Love/Wholesome, Gratitude/Moved, Excitement, Nostalgia, Realization, Curiosity/Confusion, Desire/Craving, Tension/Fear, Sadness, Disapproval/Annoyance). "
+        "NEVER create subject-matter, entity, country, person, or noun-topic labels (e.g., NEVER '热议美国', '猫咪日常', 'Topic: Politics'), "
+        "and NEVER put bare proper nouns or neutral subject words into 'examples' — 'examples' must only contain 4 to 8 literal emotional expressions/phrases from the comments.\n"
         f"Write labels and descriptions in {lang_hint}.\n"
-        "For each non-default category, include 4 to 8 short literal keywords/substrings in 'examples' that actually appear in the comments.\n"
         "Return ONLY a JSON array of objects with keys: label, description, examples (array of strings), is_default (boolean)."
     )
     user_payload = {

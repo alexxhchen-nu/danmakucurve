@@ -4,9 +4,25 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-03T22:14:00-06:00` — Motion + View Transitions Brand Ident & GoEmotions × DLUT Pure Emotion Discovery + 3-Option UI
+
+- **Parent Commit**: `c2153b2` (local uncommitted draft, ready for user review before push)
+- **Files / Scope**: `discover.py`, `DanmakuCurve.ipynb`, `tests/test_discover.py`, `DESIGN.md`, `web/package.json`, `web/public/demo/discover_*.json`, `web/src/lib/motion.ts`, `web/src/components/BrandIdentIntro.tsx`, `web/src/components/StartHomeStage.tsx`, `web/src/utils/browserDirectAi.ts`, `web/src/i18n.ts`, `web/src/index.css`, `web/src/App.tsx`, `HANDOFF.md`, `docs/WORKLOG.md`.
+- **Key Changes & Decisions**:
+  1. **Framework-Backed Opening Brand Ident (`motion/react` + `oil-motion-effect` + View Transitions API)**: Upgraded `BrandIdentIntro.tsx` to use official `motion` (`MotionConfig reducedMotion="user"`, `AnimatePresence`, `motion.*` SVG path drawing) + `oil-motion-effect` `spring.mjs` tokens (`web/src/lib/motion.ts`: `springs.glide` / `springs.pop`) + Browser View Transitions API (`document.startViewTransition` with `view-transition-name: dc-brand-emblem` shared-element handoff to the top-left header emblem).
+  2. **Pure Affective Ontology Self-Detection (GoEmotions × Cowen & Keltner × DLUT Chinese Emotion Ontology)**: Eliminated all non-emotion noun/entity clusters (`热议XX`, `Topic: XX`, food/music subject nouns) across `discover.py` (`rule`, `semantic`, and `openai` engines) and `browserDirectAi.ts`. Replaced unconstrained noun-NMF with Zero-Shot Affective Prototype Selection over a 13-class Chinese / 10-class English fine-grained emotion bank grounded in GoEmotions (ACL 2020), Cowen & Keltner (PNAS 2017), and DLUT 21-class Chinese Emotion Ontology, regenerated `web/public/demo/discover_*.json`, and rebuilt `DanmakuCurve.ipynb`.
+  3. **Strictly 3 Emotion Classification Modes**: Simplified every selector and segmented bar across `StartHomeStage.tsx` and `App.tsx` to ONLY 3 clear options: `默认情绪` (`zh_danmaku_5`), `自动识别` (`__auto__`), and `手动` (`__custom__`).
+- **Verification**:
+  - `npx @google/design.md lint DESIGN.md` -> **passed (exit 0)**
+  - `.venv\Scripts\python.exe -m pytest tests -q` -> **152 passed**
+  - `web/` `npm run build` (`tsc -b && vite build`) -> **passed (0 warnings)**
+  - `chrome-devtools-headless` Desktop (`1440x900`) & Mobile (`390x844`) + Lighthouse -> **Accessibility 100, Best Practices 100, SEO 100, Agentic Browsing 100 (0 failed audits)**.
+
+---
+
 ## `2026-12-03T17:30:00-06:00` — Start-Only Launchpad Redesign (Intercom × Midjourney) + `DESIGN.md` & Full A11y Audit
 
-- **Parent Commit**: `e806c8c` (local uncommitted draft, ready for user review before push)
+- **Parent Commit**: `e806c8c` -> pushed as `c2153b2`
 - **Files / Scope**: `DESIGN.md`, `web/index.html`, `web/src/index.css`, `web/src/App.tsx`, `web/src/components/StartHomeStage.tsx`, `HANDOFF.md`, `docs/WORKLOG.md`.
 - **Key Changes & Decisions**:
   - Redesigned **only the initial start home stage** (`isStartHome = !result && !loading && !discoveryReviewOpen && !error`) inspired by Mobbin references **Intercom** (`0ca610f9-9ac3-417d-9ac8-94cc008480b6`) and **Midjourney** (`f4a3aff7-2e92-4bf4-a298-b021712182c1`): replaced the duplicate sample list + static purple banner with a calm centered prompt (`从哪条视频开始？` / `Where shall we start?`), a unified URL/BV + drag-and-drop file omnibox (`上传文件`, `[通用五情绪 | 自动话题]`, inline `选项` parameters tray, circular `↑` submit), and a 3-card live SVG waveform gallery (`MiniCurvePreview` rendered from real `/demo/*.json` + `/demo/discover_*.json`).

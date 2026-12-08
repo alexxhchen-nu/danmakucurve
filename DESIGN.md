@@ -62,12 +62,15 @@ All animations animate `transform` and `opacity` only, honoring `prefers-reduced
 - `--spring-pop`: `351ms` active chip appearance and theme icon rotation.
 - `--ease-out`: `cubic-bezier(0.23, 1, 0.32, 1)` (`160ms–220ms`) for button press (`scale(0.97)`), hover borders, and stage transitions.
 - `--ease-exit`: `cubic-bezier(0.55, 0, 1, 0.45)` (`150ms`) for crisp modal dismissal.
+- **Opening Brand Ident (`BrandIdentIntro`)**: Single-shot `1320ms` theatrical screening-room stinger powered by official `motion/react` (`MotionConfig reducedMotion="user"`, `AnimatePresence`) + `oil-motion-effect` `spring.mjs` physics springs (`springs.glide` / `springs.pop`) + Browser View Transitions API (`document.startViewTransition` with `view-transition-name: dc-brand-emblem` shared-element handoff). Counter-rotating calibration rings lock into `00:00` while flying danmaku streaks converge into the three-series emotion pulse crest.
 
 ## 6. Component Specifications & Accessibility
 
+0. **Opening Brand Ident (`BrandIdentIntro`)**:
+   - Full-viewport obsidian screening curtain (`#0E0B16`) rendered once per session on cold entry (`sessionStorage`), instantly skippable via click, `Escape`, `Enter`, or `Space` (`>= 48x48` mobile skip control), and replayable on demand by clicking the top-left brand emblem while on Start Home.
 1. **Start-Only Omnibox (`StartHomeStage`)**:
    - Centered container (`max-width: 760px`) accepting Bilibili URLs / BV IDs on Enter or click, plus drag-and-drop or file picker for `.xml`, `.csv`, `.json`, and `.jsonl`.
-   - Bottom inline control bar houses `+ 上传文件`, `[通用五情绪 | 自动探测话题]`, inline options popover, universal model/compute trigger, and circular submit button.
+   - Bottom inline control bar houses `+ 上传文件`, strictly 3 emotion classification modes (`[默认情绪 | 自动识别 | 手动]` backed by GoEmotions × Cowen & Keltner × DLUT Chinese Emotion Ontology), inline options tray, and circular submit button.
 2. **Waveform Preview Gallery**:
    - Responsive 3-column grid (`max-width: 980px`) displaying real pre-computed emotion sparklines, peak timestamp badges, comment counts, and authentic danmaku quotes.
 3. **Responsive & Accessibility Guardrails**:

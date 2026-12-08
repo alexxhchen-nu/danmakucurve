@@ -1,4 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
+import { AnimatePresence, MotionConfig } from "motion/react";
 import {
   Activity,
   AlertCircle,
@@ -65,6 +66,8 @@ import { BackendModal, type ConfigTab } from "./components/BackendModal";
 import { EmotionDonutCard } from "./components/EmotionDonutCard";
 import { DiscoveryReviewCard } from "./components/DiscoveryReviewCard";
 import { StartHomeStage } from "./components/StartHomeStage";
+import { BrandIdentIntro } from "./components/BrandIdentIntro";
+import { runWithViewTransition } from "./lib/motion";
 import { useAnimatedNumber } from "./hooks/useAnimatedNumber";
 import { DEFAULT_PRESETS } from "./defaultPresets";
 
@@ -165,6 +168,16 @@ export default function App() {
   const [presets, setPresets] = useState<PresetsResponse>(DEFAULT_PRESETS);
   const [backendModalOpen, setBackendModalOpen] = useState(false);
   const [backendModalTab, setBackendModalTab] = useState<ConfigTab>("universal");
+  const [identRunKey, setIdentRunKey] = useState<number>(0);
+  const [showBrandIdent, setShowBrandIdent] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
+    try {
+      return sessionStorage.getItem("dc_brand_ident_seen_v1") !== "1";
+    } catch {
+      return true;
+    }
+  });
 
   // Input form state
   const [sourceType, setSourceType] = useState<SourceType>("sample");
@@ -825,14 +838,30 @@ export default function App() {
     void executeAnalyze({ sourceType: "sample", sampleId: id, taxonomyId: nextTax });
   };
 
-  const handleReturnStartHome = () => {
-    setResult(null);
-    setDiscoveryReviewOpen(false);
-    setError(null);
-    setSelectedBin(null);
-  };
-
   const isStartHome = !result && !loading && !discoveryReviewOpen && !error;
+
+  const handleIdentComplete = useCallback(() => {
+    try {
+      sessionStorage.setItem("dc_brand_ident_seen_v1", "1");
+    } catch {
+      // Ignore sessionStorage failures in restricted contexts
+    }
+    setShowBrandIdent(false);
+  }, []);
+
+  const handleReturnStartHome = () => {
+    if (isStartHome) {
+      setIdentRunKey((k) => k + 1);
+      setShowBrandIdent(true);
+      return;
+    }
+    runWithViewTransition(() => {
+      setResult(null);
+      setDiscoveryReviewOpen(false);
+      setError(null);
+      setSelectedBin(null);
+    });
+  };
 
   const engineSummaryLabel = isUniversalAiActive
     ? `${providerShortName(extApiBaseUrl)} · ${extModelName}`
@@ -863,7 +892,17 @@ export default function App() {
   );
 
   return (
+    <MotionConfig reducedMotion="user">
     <div className="min-h-screen flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      <AnimatePresence>
+        {showBrandIdent && (
+          <BrandIdentIntro
+            key={identRunKey}
+            lang={lang}
+            onComplete={handleIdentComplete}
+          />
+        )}
+      </AnimatePresence>
       {/* Top Studio Header */}
       <header className="sticky top-0 z-30 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/90 backdrop-blur-md">
         {(loading || discoverLoading) && (
@@ -1253,12 +1292,12 @@ export default function App() {
                 )}
               </div>
 
-              {/* Always-visible 1-Click Classification Mode Switcher right on the sidebar */}
+              {/* Strictly 3 Emotion Modes right on the sidebar: Default / Auto-Detect / Manual */}
               <div className="pt-2 border-t border-[var(--border-hairline)] space-y-1.5">
                 <div className="text-xs font-semibold text-[var(--text-primary)]">
                   {t.taxonomyHeading}
                 </div>
-                <div className="grid grid-cols-2 gap-1 rounded-lg bg-[var(--bg-subtle)] p-1 text-xs">
+                <div className="grid grid-cols-3 gap-1 rounded-lg bg-[var(--bg-subtle)] p-1 text-xs">
                   <button
                     type="button"
                     disabled={loading || discoverLoading}
@@ -1269,13 +1308,13 @@ export default function App() {
                         void executeAnalyze({ taxonomyId: "zh_danmaku_5" });
                       }
                     }}
-                    className={`pressable py-1.5 px-2 rounded-md cursor-pointer ${
+                    className={`pressable py-1.5 px-1.5 rounded-md cursor-pointer ${
                       taxonomyId !== "__auto__" && taxonomyId !== "__custom__"
                         ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium shadow-xs"
                         : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     }`}
                   >
-                    {lang === "zh" ? "通用五情绪" : "5 Emotions"}
+                    {lang === "zh" ? "默认情绪" : "Default"}
                   </button>
                   <button
                     type="button"
@@ -1287,14 +1326,30 @@ export default function App() {
                         void executeAnalyze({ taxonomyId: "__auto__" });
                       }
                     }}
-                    className={`pressable inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-md cursor-pointer ${
-                      taxonomyId === "__auto__" || taxonomyId === "__custom__"
+                    className={`pressable inline-flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-md cursor-pointer ${
+                      taxonomyId === "__auto__"
                         ? "bg-[var(--accent-primary)] text-white font-medium shadow-xs"
                         : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     }`}
                   >
-                    <Wand2 className="w-3.5 h-3.5" />
-                    <span>{lang === "zh" ? "自动探测话题" : "Auto Topics"}</span>
+                    <Wand2 className="w-3 h-3 shrink-0" />
+                    <span>{lang === "zh" ? "自动识别" : "Auto"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={loading || discoverLoading}
+                    onClick={() => {
+                      setTaxonomyId("__custom__");
+                      setSettingsOpen(true);
+                    }}
+                    className={`pressable inline-flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-md cursor-pointer ${
+                      taxonomyId === "__custom__"
+                        ? "bg-[var(--bg-surface)] text-[var(--accent-primary)] font-medium shadow-xs"
+                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    <Pencil className="w-3 h-3 shrink-0" />
+                    <span>{lang === "zh" ? "手动" : "Manual"}</span>
                   </button>
                 </div>
               </div>
@@ -1371,7 +1426,7 @@ export default function App() {
                     <div className="space-y-2">
                       <div className="flex items-center justify-between gap-2">
                         <label className="text-[11px] font-medium text-[var(--text-secondary)]">
-                          {lang === "zh" ? "细分模板选择" : "Template"}
+                          {lang === "zh" ? "情绪分类模式" : "Emotion Mode"}
                         </label>
                         <div className="flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
                           <span>{t.discoverMaxCountLabel}</span>
@@ -1390,36 +1445,40 @@ export default function App() {
                       </div>
 
                       <select
-                        value={taxonomyId}
+                        value={
+                          taxonomyId === "__auto__" || taxonomyId === "__custom__"
+                            ? taxonomyId
+                            : "zh_danmaku_5"
+                        }
                         onChange={(e) => {
                           const nextTax = e.target.value;
                           setTaxonomyId(nextTax);
-                          if (result) {
+                          if (result && nextTax !== "__custom__") {
                             void executeAnalyze({ taxonomyId: nextTax });
                           }
                         }}
                         className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
                       >
+                        <option value="zh_danmaku_5">
+                          {lang === "zh"
+                            ? "默认五情绪（开心 / 惊讶 / 感动 / 愤怒 / 无感）"
+                            : "Default (5 Basic Emotions)"}
+                        </option>
                         <option value="__auto__">
                           {lang === "zh"
-                            ? "自动探测视频专属话题（动态分类）"
-                            : "Auto-Detect Video Topics (Dynamic)"}
+                            ? "自动识别细分情绪（GoEmotions × 大连理工本体）"
+                            : "Auto-Detect Fine Emotions"}
                         </option>
-                        {(presets?.taxonomies || []).map((tax) => (
-                          <option key={tax.id} value={tax.id}>
-                            {TAXONOMY_DISPLAY[tax.id]?.[lang] || tax.name}
-                          </option>
-                        ))}
                         <option value="__custom__">
-                          {lang === "zh" ? "手动自定义分类词表" : "Manual Custom Categories"}
+                          {lang === "zh" ? "手动自定义情绪词表" : "Manual Custom Emotions"}
                         </option>
                       </select>
 
                       {taxonomyId === "__auto__" && (
                         <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
                           {lang === "zh"
-                            ? "将根据当前视频弹幕自动归纳话题分类并出图；出图后可点「编辑分类」微调名称与代表词。"
-                            : "Automatically extracts topics from this video's comments. Click Edit Topics after running to tweak names."}
+                            ? "将基于标准心理学情感本体库自动识别本视频观众的细分情绪；出图后可随时微调名称与代表词。"
+                            : "Automatically identifies fine-grained viewer emotions from this video's comments."}
                         </p>
                       )}
 
@@ -1750,7 +1809,7 @@ export default function App() {
                 className="animate-stage-enter space-y-3"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  {/* Instant 1-Click Switcher: 5 General Emotions vs Video Topics */}
+                  {/* Strictly 3 Emotion Modes above chart: Default / Auto-Detect / Manual */}
                   <div className="flex flex-wrap items-center gap-2">
                     <div className="inline-flex rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-0.5 text-xs">
                       <button
@@ -1763,19 +1822,20 @@ export default function App() {
                             : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                         }`}
                       >
-                        {lang === "zh" ? "通用情绪" : "5 Emotions"}
+                        {lang === "zh" ? "默认情绪" : "Default"}
                       </button>
                       <button
                         type="button"
                         disabled={loading || discoverLoading}
                         onClick={() => {
-                          if (taxonomyId !== "__auto__" && taxonomyId !== "__custom__") {
+                          setDiscoveryReviewOpen(false);
+                          if (taxonomyId !== "__auto__") {
                             setTaxonomyId("__auto__");
                             void executeAnalyze({ taxonomyId: "__auto__" });
                           }
                         }}
                         className={`pressable inline-flex items-center gap-1 px-3 py-1 rounded-md cursor-pointer ${
-                          taxonomyId === "__auto__" || taxonomyId === "__custom__"
+                          taxonomyId === "__auto__"
                             ? "bg-[var(--accent-primary)] text-white font-medium shadow-xs"
                             : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                         }`}
@@ -1785,7 +1845,28 @@ export default function App() {
                         ) : (
                           <Wand2 className="w-3 h-3" />
                         )}
-                        <span>{lang === "zh" ? "视频话题" : "Video Topics"}</span>
+                        <span>{lang === "zh" ? "自动识别" : "Auto-Detect"}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={loading || discoverLoading}
+                        onClick={() => {
+                          setTaxonomyId("__custom__");
+                          if (discoveryResult) {
+                            setDiscoveryReviewOpen(true);
+                          } else {
+                            setSidebarCollapsed(false);
+                            setSettingsOpen(true);
+                          }
+                        }}
+                        className={`pressable inline-flex items-center gap-1 px-3 py-1 rounded-md cursor-pointer ${
+                          taxonomyId === "__custom__"
+                            ? "bg-[var(--bg-surface)] text-[var(--accent-primary)] font-medium shadow-xs"
+                            : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        <Pencil className="w-3 h-3" />
+                        <span>{lang === "zh" ? "手动" : "Manual"}</span>
                       </button>
                     </div>
 
@@ -1973,5 +2054,6 @@ export default function App() {
         }}
       />
     </div>
+    </MotionConfig>
   );
 }

@@ -3,7 +3,9 @@ import {
   ArrowUp,
   Flame,
   Paperclip,
+  Pencil,
   PlugZap,
+  Plus,
   SlidersHorizontal,
   Sparkles,
   Trash2,
@@ -178,7 +180,7 @@ function MiniCurvePreview({
           })}
       </svg>
 
-      {/* Top-left Peak or Discovered Topics Overlay Pill */}
+      {/* Top-left Peak or Auto-Detected Fine Emotions Overlay Pill */}
       {topicChips && topicChips.length > 0 ? (
         <div className="absolute top-2.5 left-2.5 right-2.5 flex flex-wrap gap-1">
           {topicChips.map((c) => (
@@ -190,7 +192,7 @@ function MiniCurvePreview({
                 className="w-1.5 h-1.5 rounded-full shrink-0"
                 style={{ backgroundColor: c.color }}
               />
-              <span>{c.label}</span>
+              <span>{localizeLabel(c.label, lang)}</span>
             </span>
           ))}
         </div>
@@ -256,8 +258,8 @@ export function StartHomeStage({
         presets.samples.map(async (s: SamplePreset) => {
           try {
             const [emoRes, topRes] = await Promise.all([
-              fetch(`/demo/${s.id}.json`),
-              fetch(`/demo/discover_${s.id}.json`),
+              fetch(`/demo/${s.id}.json?v=emo2`),
+              fetch(`/demo/discover_${s.id}.json?v=emo2`),
             ]);
             if (!emoRes.ok) return null;
             const emotion = (await emoRes.json()) as AnalyzeResponse;
@@ -384,7 +386,7 @@ export function StartHomeStage({
                 <span>{isZh ? "上传文件" : "Upload"}</span>
               </button>
 
-              {/* 5 Emotions vs Auto Topics Inline Switch */}
+              {/* Strictly 3 Emotion Modes: Default / Auto-Detect / Manual */}
               <div
                 role="group"
                 aria-label={t.taxonomyHeading}
@@ -396,13 +398,13 @@ export function StartHomeStage({
                     onChangeTaxonomyId("zh_danmaku_5");
                     setGalleryMode("emotion");
                   }}
-                  className={`pressable min-h-[48px] sm:min-h-[34px] px-3 py-1 rounded-md cursor-pointer ${
+                  className={`pressable min-h-[48px] sm:min-h-[34px] px-2.5 sm:px-3 py-1 rounded-md cursor-pointer ${
                     !isAutoTopic && taxonomyId !== "__custom__"
                       ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium shadow-xs"
                       : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   }`}
                 >
-                  {isZh ? "通用五情绪" : "5 Emotions"}
+                  {isZh ? "默认情绪" : "Default"}
                 </button>
                 <button
                   type="button"
@@ -410,14 +412,29 @@ export function StartHomeStage({
                     onChangeTaxonomyId("__auto__");
                     setGalleryMode("topic");
                   }}
-                  className={`pressable min-h-[48px] sm:min-h-[34px] inline-flex items-center gap-1 px-3 py-1 rounded-md cursor-pointer ${
+                  className={`pressable min-h-[48px] sm:min-h-[34px] inline-flex items-center gap-1 px-2.5 sm:px-3 py-1 rounded-md cursor-pointer ${
                     isAutoTopic
                       ? "bg-[var(--accent-primary)] text-white font-medium shadow-xs"
                       : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   <Wand2 className="w-3.5 h-3.5 shrink-0" />
-                  <span>{isZh ? "自动话题" : "Auto Topics"}</span>
+                  <span>{isZh ? "自动识别" : "Auto-Detect"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onChangeTaxonomyId("__custom__");
+                    setOptionsOpen(true);
+                  }}
+                  className={`pressable min-h-[48px] sm:min-h-[34px] inline-flex items-center gap-1 px-2.5 sm:px-3 py-1 rounded-md cursor-pointer ${
+                    taxonomyId === "__custom__"
+                      ? "bg-[var(--bg-surface)] text-[var(--accent-primary)] font-medium shadow-xs"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  <Pencil className="w-3 h-3 shrink-0" />
+                  <span>{isZh ? "手动" : "Manual"}</span>
                 </button>
               </div>
             </div>
@@ -461,28 +478,26 @@ export function StartHomeStage({
                   htmlFor="start-template-select"
                   className="block text-[var(--text-secondary)] font-medium"
                 >
-                  {isZh ? "分类模板" : "Category Template"}
+                  {isZh ? "情绪分类模式" : "Emotion Mode"}
                 </label>
                 <select
                   id="start-template-select"
-                  value={taxonomyId}
+                  value={
+                    taxonomyId === "__auto__" || taxonomyId === "__custom__"
+                      ? taxonomyId
+                      : "zh_danmaku_5"
+                  }
                   onChange={(e) => onChangeTaxonomyId(e.target.value)}
                   className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)]"
                 >
-                  <option value="__auto__">
-                    {isZh ? "自动探测视频专属话题" : "Auto-Detect Video Topics"}
-                  </option>
                   <option value="zh_danmaku_5">
-                    {isZh ? "中文视频弹幕（五情绪）" : "Chinese Video (5 Emotions)"}
+                    {isZh ? "默认五情绪（开心 / 惊讶 / 感动 / 愤怒 / 无感）" : "Default (5 Basic Emotions)"}
                   </option>
-                  <option value="en_stream_emotions">
-                    {isZh ? "英文直播与聊天" : "English Livestream Chat"}
-                  </option>
-                  <option value="classroom_feedback">
-                    {isZh ? "课堂与讲座互动" : "Classroom Feedback"}
+                  <option value="__auto__">
+                    {isZh ? "自动识别细分情绪（GoEmotions × 大连理工本体）" : "Auto-Detect Fine Emotions"}
                   </option>
                   <option value="__custom__">
-                    {isZh ? "手动自定义分类词表" : "Manual Custom Categories"}
+                    {isZh ? "手动自定义情绪词表" : "Manual Custom Emotions"}
                   </option>
                 </select>
               </div>
@@ -492,7 +507,7 @@ export function StartHomeStage({
                   htmlFor="start-max-cat"
                   className="block text-[var(--text-secondary)] font-medium"
                 >
-                  {isZh ? "自动探测类别数" : "Topic Count"}
+                  {isZh ? "自动识别情绪数" : "Auto Emotion Count"}
                 </label>
                 <select
                   id="start-max-cat"
@@ -619,6 +634,26 @@ export function StartHomeStage({
                       </button>
                     </div>
                   ))}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onChangeCustomRows([
+                        ...customRows.slice(0, Math.max(0, customRows.length - 1)),
+                        { label: "", description: "", examples: "", color: "#2563eb" },
+                        customRows[customRows.length - 1] || {
+                          label: isZh ? "无感" : "Neutral",
+                          description: "",
+                          examples: "",
+                          color: "#94a3b8",
+                          is_default: true,
+                        },
+                      ])
+                    }
+                    className="inline-flex items-center gap-1 text-xs font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>{t.addRow}</span>
+                  </button>
                 </div>
               )}
             </div>
@@ -647,7 +682,7 @@ export function StartHomeStage({
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
               }`}
             >
-              {isZh ? "五情绪波形" : "5 Emotions"}
+              {isZh ? "默认五情绪" : "Default"}
             </button>
             <button
               type="button"
@@ -658,7 +693,7 @@ export function StartHomeStage({
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
               }`}
             >
-              {isZh ? "自动话题预览" : "Auto Topics"}
+              {isZh ? "自动细分情绪" : "Auto Emotions"}
             </button>
           </div>
         </div>

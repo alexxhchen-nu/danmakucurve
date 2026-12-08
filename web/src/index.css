@@ -273,6 +273,13 @@ select {
   animation: loading-slide 1.25s var(--ease-in-out) infinite;
 }
 
+/* View Transitions API shared-element handoff for Brand Ident emblem */
+::view-transition-old(dc-brand-emblem),
+::view-transition-new(dc-brand-emblem) {
+  animation-duration: 320ms;
+  animation-timing-function: var(--ease-out);
+}
+
 /* Subtle custom scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
@@ -304,7 +311,8 @@ select {
   .animate-stage-delay-1,
   .animate-stage-delay-2,
   .animate-chip-pop,
-  .loading-bar-fill {
+  .loading-bar-fill,
+  .animate-spin {
     animation: none !important;
     opacity: 1 !important;
     transform: none !important;

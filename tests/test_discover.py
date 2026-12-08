@@ -95,9 +95,9 @@ def test_discover_english_livestream_corpus():
     assert non_default_count >= 5
 
 
-def test_discover_synthesizes_corpus_salient_topic_cluster():
-    # Domain-heavy lecture comments with few generic emotion words
-    items = [
+def test_discover_enforces_pure_emotions_and_never_synthesizes_entity_topics():
+    # 1. Domain-heavy lecture comments: discovers pure cognitive emotions (好奇疑惑 / 顿悟认同), never noun entities
+    lecture_items = [
         (2.0, "这里的特征值分解为什么是对称的"),
         (5.0, "求问特征值和奇异值的区别是什么"),
         (9.0, "矩阵求导那一步没看懂"),
@@ -108,11 +108,30 @@ def test_discover_synthesizes_corpus_salient_topic_cluster():
         (25.0, "恍然大悟原来几何意义是旋转缩放"),
         (30.0, "打卡学习"),
     ]
-    res = discover.discover_taxonomy(items, title="线性代数第8讲", max_categories=4)
-    all_examples = " ".join(
-        ex for c in res["categories"] if not c["is_default"] for ex in c["examples"]
-    )
-    assert any(term in all_examples for term in ("特征值", "矩阵", "奇异值"))
+    res_lec = discover.discover_taxonomy(lecture_items, title="线性代数第8讲", max_categories=4)
+    lec_labels = [c["label"] for c in res_lec["categories"] if not c["is_default"]]
+    assert "好奇疑惑" in lec_labels
+    assert "顿悟认同" in lec_labels
+    assert all(not lab.startswith("热议") for lab in lec_labels)
+
+    # 2. International commentary / news danmaku: never invents "热议美国" or entity clusters
+    news_items = [
+        (2.0, "美国又不行了哈哈哈笑死(doge)"),
+        (11.0, "怎么全和美国有关啊？？"),
+        (14.0, "大家好，他是陪我们一起看世界的王骁"),
+        (14.5, "全是美国新闻"),
+        (50.0, "为什么不转化为普通人的生活改善？"),
+        (95.0, "我也是，谢谢骁哥，太暖心致敬了"),
+        (98.0, "感谢王骁，感动泪目"),
+    ]
+    res_news = discover.discover_taxonomy(news_items, title="国际观察周报", max_categories=5)
+    news_labels = [c["label"] for c in res_news["categories"] if not c["is_default"]]
+    assert all("美国" not in lab and not lab.startswith("热议") for lab in news_labels)
+    tax_news = parse_taxonomy_yaml(res_news["yaml"])
+    scored_news = dict((txt, lab) for _, txt, lab in label_all(news_items, taxonomy=tax_news))
+    # Purely factual/entity statements without emotion words must stay in fallback "其他"
+    assert scored_news["全是美国新闻"] == tax_news.default_label
+    assert scored_news["大家好，他是陪我们一起看世界的王骁"] == tax_news.default_label
 
 
 def test_discover_openai_backend_parses_llm_and_never_leaks_key(monkeypatch):
