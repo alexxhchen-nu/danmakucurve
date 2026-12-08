@@ -4,6 +4,26 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-08T13:45:00-06:00` — Release `v1.4.0` Live on PyPI (OIDC) & GitHub Releases + Frontend Stack Upgrade
+
+- **Release Commit & Tag**: `d0ff36a` / annotated tag `v1.4.0`
+- **Live Links**:
+  - PyPI: https://pypi.org/project/danmakucurve/1.4.0/ (`HTTP 200`, GitHub Actions run `48145088478`)
+  - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.4.0
+  - Online Studio: https://danmakucurve-studio.pages.dev
+- **Files / Scope**: `pyproject.toml`, `CITATION.cff`, `manifest.py`, `DanmakuCurve.ipynb`, `docs/releases/v1.4.0.md`, `web/package.json`, `web/package-lock.json`, `AGENTS.md`, `HANDOFF.md`, `docs/WORKLOG.md`.
+- **Key Changes & Decisions**:
+  1. Upgraded all 6 major `web/` dependencies (`echarts` `5.6.0 → 6.1.0` fixing `GHSA-fgmj-fm8m-jvvx`, `lucide-react` `0.475.0 → 1.89.0`, `motion` `14.14.0 → 15.0.2`, `vite` `6.4.6 → 8.4.2`, `@vitejs/plugin-react` `4.7.0 → 6.3.1`, `typescript` `5.9.3 → 7.0.2`, plus `tailwindcss` `4.3.5`), eliminating the only production npm audit vulnerability.
+  2. Synchronized `v1.4.0` across `pyproject.toml`, `CITATION.cff`, `manifest.py`, `web/package.json`, and rebuilt `DanmakuCurve.ipynb` with bilingual `docs/releases/v1.4.0.md`, rolling up universal any-endpoint adapter (`e806c8c`), start-home launchpad (`c2153b2`), Motion brand ident + pure affective discovery (`461051b`), and Compound Engineering setup (`a450d9f`).
+- **Verification**:
+  - Local offline suite: **152 / 152 passed** (`.venv\Scripts\python.exe -m pytest tests -q`)
+  - OpenSpec strict validation: **12 / 12 passed** (`openspec validate --all --strict`)
+  - Frontend production build & audit: `web/` `tsc -b && vite build` (`vite v8.4.2` in 1.47s) -> **0 errors**; `npm audit --omit=dev` -> **0 vulnerabilities**
+  - GitHub Actions CI (`48144843080`): Python 3.10, 3.11, 3.12 green
+  - PyPI Trusted Publisher OIDC (`48145088478`): published in 1m8s (`https://pypi.org/pypi/danmakucurve/1.4.0/json` -> `HTTP 200`)
+
+---
+
 ## `2026-12-08T12:05:00-06:00` — Commit Motion Brand Ident + Pure Affective Discovery (`461051b`) & Compound Engineering Setup
 
 - **Feature Commit**: `461051b` (`feat(discover,web): add Motion brand ident, pure affective emotion discovery, and 3-option UI`)

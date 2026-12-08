@@ -1,18 +1,18 @@
 # HANDOFF.md — Live Session Handoff
 
-- **Last Updated**: `2026-12-08T12:05:00-06:00`
-- **Branch / Sync**: `main` (includes Motion + View Transitions Brand Ident + Pure Affective Ontology Discovery + 3-Option Emotion Mode UI @ `461051b` and Compound Engineering setup, active release tag `v1.3.0` @ `4898fe9`)
-- **Latest Live Release**: `v1.3.0` (tag `v1.3.0` @ `4898fe9`)
+- **Last Updated**: `2026-12-08T13:45:00-06:00`
+- **Branch / Sync**: `main` (release `v1.4.0` @ `d0ff36a`, including Motion + View Transitions Brand Ident, Pure Affective Discovery, Frontend Stack v8/TS7/ECharts6 Upgrade & Compound Engineering setup)
+- **Latest Live Release**: `v1.4.0` (tag `v1.4.0` @ `d0ff36a`)
   - Online Studio: https://danmakucurve-studio.pages.dev
-  - PyPI: https://pypi.org/project/danmakucurve/1.3.0/
-  - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.3.0
+  - PyPI: https://pypi.org/project/danmakucurve/1.4.0/
+  - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.4.0
   - User Tutorial & Specs: `docs/tutorial.md`, `docs/web-deploy.md`, `DESIGN.md`, `docs/specs/0001-dynamic-category-discovery.md`, `docs/dynamic-discovery-flow.html`
 - **Verification Baseline**:
   - Offline tests: **152 / 152 passed** (`.venv\Scripts\python.exe -m pytest tests -q`)
   - Design Spec Lint: `npx @google/design.md lint DESIGN.md` **passed (exit 0)**
-  - Frontend build & A11y: `web/` (`tsc -b && vite build`) zero warnings (`index.js` `116.6 kB` gzip + async `echarts.js` `182.21 kB` gzip); Lighthouse **Accessibility 100 / Best Practices 100 / SEO 100 / Agentic Browsing 100** on both Desktop (`1440x900`) and Mobile (`390x844`, `0` undersized `<48x48` controls)
+  - Frontend build & audit: `web/` (`tsc -b && vite build` on Vite `8.4.2` / TS `7.0.2`) zero errors (`index.js` `134.42 kB` gzip + async `echarts.js` `195.16 kB` gzip); `npm audit --omit=dev` **0 vulnerabilities** (`echarts` `6.1.0`); Lighthouse **Accessibility 100 / Best Practices 100 / SEO 100 / Agentic Browsing 100** on both Desktop (`1440x900`) and Mobile (`390x844`, `0` undersized `<48x48` controls)
   - OpenSpec: **12 / 12 main specs passed** (`openspec validate --all --strict`)
-  - GitHub Actions CI: Python 3.10, 3.11, 3.12 passing; PyPI OIDC Trusted Publisher (`pypi` environment) verified live across `v1.1.0`, `v1.1.1`, `v1.1.2`, `v1.2.0`, `v1.3.0`
+  - GitHub Actions CI: Python 3.10, 3.11, 3.12 passing; PyPI OIDC Trusted Publisher (`pypi` environment) verified live across `v1.1.0`, `v1.1.1`, `v1.1.2`, `v1.2.0`, `v1.3.0`, `v1.4.0`
 
 ## 1. What Is Complete & Shipped
 
@@ -30,9 +30,9 @@
 ## 2. Next Up (Active Backlog)
 
 1. **Optional Default Live Modal Cloud Backend (`VITE_API_BASE`)**: Run `modal deploy modal_app.py` (or `MODAL_GPU=T4 modal deploy modal_app.py`) once and set `VITE_API_BASE` in Cloudflare Pages if you want public visitors to fetch live Bilibili URLs without connecting their own backend.
-2. **Quick `v1.3.0` smoke test**:
+2. **Quick `v1.4.0` smoke test**:
    ```bash
-   uvx --from "danmakucurve[api,discover]==1.3.0" danmakucurve-api
+   uvx --from "danmakucurve[api,discover]==1.4.0" danmakucurve-api
    ```
 
 ## 3. Known Environment & Operational Quirks
