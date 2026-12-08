@@ -15,6 +15,7 @@ This file defines the non-negotiable engineering invariants, verification comman
 | Analysis & Calibration | `curve.py`, `calibrate.py`, `validate.py` | Adaptive/relative binning, Top-3 peak summaries, simplex/temperature calibration with CIs, IAA & cross-genre evaluation |
 | Pipeline, Cache & UI | `run.py`, `batch.py`, `cache.py`, `manifest.py`, `app.py`, `make_notebook.py`, `DanmakuCurve.ipynb` | Single/batch CLI, Python API `run.analyze_corpus`, SQLite WAL cache, `run_manifest.json`, bilingual Gradio Web UI, Colab notebook |
 | Specs, Docs & Continuity | `openspec/specs/`, `docs/tutorial.md`, `docs/scaling-roadmap.md`, `docs/WORKLOG.md`, `HANDOFF.md` | 12 OpenSpec capability specs, bilingual user tutorial, roadmap/backlog, timestamped worklog & session handoff |
+| Knowledge Store | `.compound-engineering/artifacts/solutions/` | Documented solutions to past problems (bugs, best practices, workflow patterns), organized by category with YAML frontmatter (`module`, `tags`, `problem_type`); useful when implementing or debugging in a documented area |
 
 ## 2. Hard Invariants (Do Not Break)
 
@@ -58,3 +59,10 @@ uv build --wheel --out-dir /tmp/dc_wheel_check
 At the end of every milestone, release, or multi-file change:
 1. **Update `HANDOFF.md`**: refresh the `Last Updated` ISO-8601 timestamp, `HEAD` commit SHA, live release status, test count, and the `Next Up` checklist.
 2. **Prepend to `docs/WORKLOG.md`**: add a new reverse-chronological entry with ISO-8601 timestamp, exact commit SHA(s), tag/release links, verification evidence (exact command + pass count), and key decisions.
+
+## 6. Compound Engineering Conventions
+
+- **Coding Standards (`CODING_STANDARDS.md`)**: Repository defect-class rules drawn from fix history and audits. Read before writing or reviewing code, and update when a change establishes or retires a rule.
+- **Code Review Policy (`REVIEW.md`)**: Repository review policy linking `@CODING_STANDARDS.md`. Read before reviewing code, and update when a change establishes or retires a review rule.
+- After a solved, verified problem, automatically invoke the `ce-compound` skill with `mode:non-interactive` at the completion checkpoint when the work corrected a wrong belief about how something behaves: an approach that failed, a review finding that exposed a real defect, or an assumption, document, or first diagnosis that turned out wrong. A naming, style, or preference change does not count. Work that went as first planned does not need it. Do not judge whether the lesson deserves a document: `ce-compound` decides whether it qualifies and what holds it (a test, a lint rule, a coding standard, or a learning), and writes nothing when nothing qualifies. Capture at the checkpoint so what it writes can ship in the PR that produced it, and only where the repository treats captured learnings as tracked, committed knowledge.
+- Write every report, summary, or handoff to the user through the `ce-noslop` skill. This applies when you are the top-level agent writing to the user, not when you are a subagent reporting to its caller. Do not apply it to code, config, verbatim quotes, or text the user asked to post as written.

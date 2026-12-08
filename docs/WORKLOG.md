@@ -4,9 +4,24 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-08T12:05:00-06:00` — Commit Motion Brand Ident + Pure Affective Discovery (`461051b`) & Compound Engineering Setup
+
+- **Feature Commit**: `461051b` (`feat(discover,web): add Motion brand ident, pure affective emotion discovery, and 3-option UI`)
+- **Files / Scope**: `.compound-engineering/config.yaml`, `.compound-engineering/config.example.yaml`, `.gitignore`, `AGENTS.md`, `CODING_STANDARDS.md`, `REVIEW.md`, `HANDOFF.md`, `docs/WORKLOG.md`.
+- **Key Changes & Decisions**:
+  1. Verified and committed the pre-existing uncommitted feature draft (`461051b`, 18 files): Motion + View Transitions opening brand ident, GoEmotions × Cowen & Keltner × DLUT pure emotion discovery, 3-option emotion selector UI, regenerated demo snapshots, and synced `DanmakuCurve.ipynb`.
+  2. Configured Compound Engineering (`/ce-setup`): created `.compound-engineering/config.yaml` (`docs_root: .compound-engineering/artifacts`) and `config.example.yaml`, gitignored `.context/compound-engineering/`, drafted root `CODING_STANDARDS.md` (14 rules from `10` fix commits, `AGENTS.md`, and `docs/WORKLOG.md`) and `REVIEW.md` (`@CODING_STANDARDS.md`), and updated `AGENTS.md` with the `.compound-engineering/artifacts/solutions/` knowledge-store entry, review-doc pointers, automatic `ce-compound` directive, and `ce-noslop` chat-register directive.
+- **Verification**:
+  - `.venv\Scripts\python.exe -m pytest tests -q` -> **152 passed**
+  - `web/` `mise x -- npm ci && mise x -- npm run build` (`tsc -b && vite build`) -> **passed** (`dist/assets/echarts-*.js` `182.21 kB` gzip, `dist/assets/index-*.js` `172.62 kB` gzip)
+  - `openspec validate --all --strict` -> **12 / 12 passed**
+  - `check-health` -> **Project config healthy (`0` project issues)**
+
+---
+
 ## `2026-12-03T22:14:00-06:00` — Motion + View Transitions Brand Ident & GoEmotions × DLUT Pure Emotion Discovery + 3-Option UI
 
-- **Parent Commit**: `c2153b2` (local uncommitted draft, ready for user review before push)
+- **Parent Commit**: `c2153b2` (committed as `461051b`)
 - **Files / Scope**: `discover.py`, `DanmakuCurve.ipynb`, `tests/test_discover.py`, `DESIGN.md`, `web/package.json`, `web/public/demo/discover_*.json`, `web/src/lib/motion.ts`, `web/src/components/BrandIdentIntro.tsx`, `web/src/components/StartHomeStage.tsx`, `web/src/utils/browserDirectAi.ts`, `web/src/i18n.ts`, `web/src/index.css`, `web/src/App.tsx`, `HANDOFF.md`, `docs/WORKLOG.md`.
 - **Key Changes & Decisions**:
   1. **Framework-Backed Opening Brand Ident (`motion/react` + `oil-motion-effect` + View Transitions API)**: Upgraded `BrandIdentIntro.tsx` to use official `motion` (`MotionConfig reducedMotion="user"`, `AnimatePresence`, `motion.*` SVG path drawing) + `oil-motion-effect` `spring.mjs` tokens (`web/src/lib/motion.ts`: `springs.glide` / `springs.pop`) + Browser View Transitions API (`document.startViewTransition` with `view-transition-name: dc-brand-emblem` shared-element handoff to the top-left header emblem).

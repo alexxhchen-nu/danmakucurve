@@ -29,3 +29,6 @@ web/node_modules/
 web/dist/
 *.tsbuildinfo
 
+# Compound Engineering
+.context/compound-engineering/
+
