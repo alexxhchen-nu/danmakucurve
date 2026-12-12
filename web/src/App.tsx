@@ -5,15 +5,14 @@ import {
   AlertCircle,
   Cat,
   ChevronDown,
-  Clock,
   Database,
+  Download,
   FileJson,
   FileSpreadsheet,
   Flame,
   Globe,
   Link2,
   Loader2,
-  MessageSquare,
   Moon,
   Music2,
   PanelLeftClose,
@@ -214,8 +213,12 @@ export default function App() {
   const [showNeutral, setShowNeutral] = useState<boolean>(false);
   const [selectedBin, setSelectedBin] = useState<number | null>(null);
   const [focusedTaxLabel, setFocusedTaxLabel] = useState<string | null>(null);
+  const [inspectorTab, setInspectorTab] = useState<"comments" | "breakdown">("comments");
+  const [exportMenuOpen, setExportMenuOpen] = useState<boolean>(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const exportMenuRef = useRef<HTMLDivElement | null>(null);
+  const chartExportRef = useRef<(() => void) | null>(null);
   const t = getCopy(lang);
 
   useEffect(() => {
@@ -242,6 +245,10 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && exportMenuOpen) {
+        setExportMenuOpen(false);
+        return;
+      }
       if (e.key !== "[" || e.metaKey || e.ctrlKey || e.altKey) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
@@ -250,7 +257,18 @@ export default function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [exportMenuOpen]);
+
+  useEffect(() => {
+    if (!exportMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+        setExportMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    return () => document.removeEventListener("mousedown", onPointerDown);
+  }, [exportMenuOpen]);
 
   const loadBackendInfo = useCallback(async (base: string) => {
     setConnectionState("checking");
@@ -884,6 +902,15 @@ export default function App() {
         .filter((d) => !d.is_default)
         .sort((a, b) => b.count - a.count)[0] || result.distribution[0]
     : null;
+
+  const emotionalTotal = result
+    ? (() => {
+        const nonDefault = result.distribution
+          .filter((d) => !d.is_default && d.count > 0)
+          .reduce((sum, d) => sum + d.count, 0);
+        return nonDefault > 0 ? nonDefault : result.meta.total;
+      })()
+    : 0;
 
   const animatedTotal = useAnimatedNumber(result?.meta.total ?? 0, 380);
   const animatedDominantPct = useAnimatedNumber(
@@ -1727,16 +1754,6 @@ export default function App() {
               </p>
             </div>
           </aside>
-
-          {/* Compact Emotion Breakdown Card */}
-          {result && !sidebarCollapsed && (
-            <EmotionDonutCard
-              result={result}
-              lang={lang}
-              presets={presets}
-              customRows={customRows}
-            />
-          )}
         </div>
 
         {/* Main Analytical Stage */}
@@ -1800,211 +1817,255 @@ export default function App() {
             </section>
           )}
 
-          {/* Results Analytical Workspace */}
+          {/* Results Editing Desk: Left Main Curve + Peaks, Right Docked Tabbed Inspector */}
           {result && (
-            <>
-              {/* KPI Strip + Post-Chart Auto-Discovery Action + Export Actions */}
-              <section
-                key={`${result.meta.source_ref}-${result.meta.elapsed_sec}`}
-                className="animate-stage-enter space-y-3"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  {/* Strictly 3 Emotion Modes above chart: Default / Auto-Detect / Manual */}
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className="inline-flex rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-0.5 text-xs">
-                      <button
-                        type="button"
-                        disabled={loading || discoverLoading}
-                        onClick={handleResetDefaultTaxonomy}
-                        className={`pressable px-3 py-1 rounded-md cursor-pointer ${
-                          taxonomyId !== "__auto__" && taxonomyId !== "__custom__"
-                            ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium shadow-xs"
-                            : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                        }`}
-                      >
-                        {lang === "zh" ? "默认情绪" : "Default"}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={loading || discoverLoading}
-                        onClick={() => {
-                          setDiscoveryReviewOpen(false);
-                          if (taxonomyId !== "__auto__") {
-                            setTaxonomyId("__auto__");
-                            void executeAnalyze({ taxonomyId: "__auto__" });
-                          }
-                        }}
-                        className={`pressable inline-flex items-center gap-1 px-3 py-1 rounded-md cursor-pointer ${
-                          taxonomyId === "__auto__"
-                            ? "bg-[var(--accent-primary)] text-white font-medium shadow-xs"
-                            : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                        }`}
-                      >
-                        {discoverLoading ? (
-                          <Loader2 className="w-3 h-3 animate-spin" />
-                        ) : (
-                          <Wand2 className="w-3 h-3" />
-                        )}
-                        <span>{lang === "zh" ? "自动识别" : "Auto-Detect"}</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={loading || discoverLoading}
-                        onClick={() => {
-                          setTaxonomyId("__custom__");
-                          if (discoveryResult) {
-                            setDiscoveryReviewOpen(true);
-                          } else {
-                            setSidebarCollapsed(false);
-                            setSettingsOpen(true);
-                          }
-                        }}
-                        className={`pressable inline-flex items-center gap-1 px-3 py-1 rounded-md cursor-pointer ${
-                          taxonomyId === "__custom__"
-                            ? "bg-[var(--bg-surface)] text-[var(--accent-primary)] font-medium shadow-xs"
-                            : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                        }`}
-                      >
-                        <Pencil className="w-3 h-3" />
-                        <span>{lang === "zh" ? "手动" : "Manual"}</span>
-                      </button>
+            <div
+              key={`${result.meta.source_ref}-${result.meta.elapsed_sec}`}
+              className="animate-stage-enter grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-4 items-start"
+            >
+              {/* Left Primary Analytical Column */}
+              <div className="min-w-0 space-y-4">
+                {/* Compact Desk Header: Title + Inline Metrics + Unified Export Dropdown */}
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0 space-y-1">
+                    <h1 className="font-display text-xl text-[var(--text-primary)] leading-tight truncate">
+                      {result.meta.title || t.chartTitle}
+                    </h1>
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[var(--text-secondary)] tabular-nums">
+                      <span>
+                        <strong className="font-semibold text-[var(--text-primary)]">
+                          {Math.round(animatedTotal).toLocaleString()}
+                        </strong>{" "}
+                        {lang === "zh" ? "条弹幕" : "comments"}
+                      </span>
+                      <span className="text-[var(--border-strong)]">·</span>
+                      <span>
+                        {t.kpiDuration}{" "}
+                        <strong className="font-semibold text-[var(--text-primary)]">
+                          {result.meta.duration_str}
+                        </strong>
+                      </span>
+                      {dominantNonNeutral && (
+                        <>
+                          <span className="text-[var(--border-strong)]">·</span>
+                          <span>
+                            {t.kpiDominant}{" "}
+                            <strong
+                              className="font-semibold"
+                              style={{ color: dominantNonNeutral.color }}
+                            >
+                              {localizeLabel(dominantNonNeutral.label, lang)}{" "}
+                              {animatedDominantPct.toFixed(1)}%
+                            </strong>
+                          </span>
+                        </>
+                      )}
+                      {result.peaks[0] && (
+                        <>
+                          <span className="text-[var(--border-strong)]">·</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const bin = result.peaks[0].bin_index;
+                              const next = selectedBin === bin ? null : bin;
+                              setSelectedBin(next);
+                              if (next !== null) setInspectorTab("comments");
+                            }}
+                            className={`pressable inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-xs cursor-pointer ${
+                              selectedBin === result.peaks[0].bin_index
+                                ? "border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-primary)] font-medium"
+                                : "border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)] text-[var(--text-primary)]"
+                            }`}
+                          >
+                            <Flame className="w-3 h-3 text-[var(--accent-primary)]" />
+                            <span>
+                              {t.kpiPeak} {result.peaks[0].time_label}
+                            </span>
+                            <span className="text-[var(--text-muted)]">
+                              ({result.peaks[0].total_count})
+                            </span>
+                          </button>
+                        </>
+                      )}
                     </div>
+                  </div>
 
+                  <div className="flex items-center gap-2 shrink-0">
                     {(taxonomyId === "__auto__" || taxonomyId === "__custom__") &&
                       discoveryResult &&
                       !discoveryReviewOpen && (
                         <button
                           type="button"
                           onClick={() => setDiscoveryReviewOpen(true)}
-                          className="pressable inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                          className="pressable min-h-[44px] sm:min-h-[34px] inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
                         >
-                          <Pencil className="w-3 h-3" />
+                          <Pencil className="w-3.5 h-3.5" />
                           <span>{t.discoverEditAgain}</span>
                         </button>
                       )}
-                  </div>
 
-                  <button
-                    type="button"
-                    onClick={() => downloadCsv(result)}
-                    className="pressable inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-[var(--text-primary)] cursor-pointer"
-                  >
-                    <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                    {t.exportCsv}
-                  </button>
-                </div>
+                    <div ref={exportMenuRef} className="relative">
+                      <button
+                        type="button"
+                        aria-haspopup="menu"
+                        aria-expanded={exportMenuOpen}
+                        onClick={() => setExportMenuOpen((prev) => !prev)}
+                        className="pressable min-h-[44px] sm:min-h-[34px] inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-[var(--text-primary)] cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                        <span>{t.exportMenu}</span>
+                        <ChevronDown
+                          className={`w-3.5 h-3.5 text-[var(--text-muted)] transition-transform duration-150 ${
+                            exportMenuOpen ? "rotate-180" : ""
+                          }`}
+                        />
+                      </button>
 
-                {/* 4 Human-Meaningful Summary Cards */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
-                    <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
-                      <span>{t.kpiTotal}</span>
-                      <MessageSquare className="w-3.5 h-3.5 opacity-70" strokeWidth={1.8} />
-                    </div>
-                    <div className="font-display text-2xl tabular-nums text-[var(--text-primary)] mt-1.5">
-                      {Math.round(animatedTotal).toLocaleString()}
-                    </div>
-                  </div>
-
-                  <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
-                    <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
-                      <span>{t.kpiDuration}</span>
-                      <Clock className="w-3.5 h-3.5 opacity-70" strokeWidth={1.8} />
-                    </div>
-                    <div className="font-display text-2xl tabular-nums text-[var(--text-primary)] mt-1.5">
-                      {result.meta.duration_str}
-                    </div>
-                  </div>
-
-                  <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
-                    <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
-                      <span>{t.kpiDominant}</span>
-                      <Sparkles className="w-3.5 h-3.5 opacity-70" strokeWidth={1.8} />
-                    </div>
-                    {dominantNonNeutral && (
-                      <div className="flex items-baseline gap-2 mt-1.5">
-                        <span
-                          className="font-display text-xl truncate"
-                          style={{ color: dominantNonNeutral.color }}
+                      {exportMenuOpen && (
+                        <div
+                          role="menu"
+                          className="animate-stage-enter absolute right-0 mt-1.5 w-52 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-lg py-1 z-20"
                         >
-                          {localizeLabel(dominantNonNeutral.label, lang)}
-                        </span>
-                        <span className="text-xs tabular-nums text-[var(--text-muted)] shrink-0">
-                          {animatedDominantPct.toFixed(1)}%
-                        </span>
-                      </div>
-                    )}
-                  </div>
-
-                  <button
-                    type="button"
-                    disabled={!result.peaks[0]}
-                    onClick={() => {
-                      if (result.peaks[0]) {
-                        setSelectedBin((prev) =>
-                          prev === result.peaks[0].bin_index ? null : result.peaks[0].bin_index
-                        );
-                      }
-                    }}
-                    className="card-lift text-left rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:border-[var(--accent-primary)] p-4 cursor-pointer disabled:cursor-default"
-                  >
-                    <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
-                      <span>{t.kpiPeak}</span>
-                      <Flame className="w-3.5 h-3.5 text-[var(--accent-primary)] opacity-80" strokeWidth={1.8} />
-                    </div>
-                    <div className="flex items-baseline gap-2 mt-1.5">
-                      <span className="font-display text-2xl tabular-nums text-[var(--text-primary)]">
-                        {result.peaks[0]?.time_label || "--:--"}
-                      </span>
-                      {result.peaks[0] && (
-                        <span className="text-xs tabular-nums text-[var(--text-muted)]">
-                          {result.peaks[0].total_count} {lang === "zh" ? "条" : ""}
-                        </span>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setExportMenuOpen(false);
+                              chartExportRef.current?.();
+                            }}
+                            className="w-full min-h-[40px] sm:min-h-[34px] px-3 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] flex items-center gap-2 cursor-pointer"
+                          >
+                            <Download className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
+                            <span>{t.exportPng} (PNG)</span>
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setExportMenuOpen(false);
+                              downloadCsv(result);
+                            }}
+                            className="w-full min-h-[40px] sm:min-h-[34px] px-3 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] flex items-center gap-2 cursor-pointer"
+                          >
+                            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                            <span>{t.exportCsv} (CSV)</span>
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setExportMenuOpen(false);
+                              downloadManifest(result);
+                            }}
+                            className="w-full min-h-[40px] sm:min-h-[34px] px-3 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] flex items-center gap-2 cursor-pointer"
+                          >
+                            <FileJson className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
+                            <span>{t.exportManifest}</span>
+                          </button>
+                        </div>
                       )}
                     </div>
+                  </div>
+                </div>
+
+                {/* Interactive ECharts Timeline (Async Lazy Chunk) */}
+                <Suspense
+                  fallback={
+                    <section className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 h-[420px] flex items-center justify-center">
+                      <Loader2 className="w-6 h-6 animate-spin text-[var(--accent-primary)]" />
+                    </section>
+                  }
+                >
+                  <EmotionChart
+                    compactHeader
+                    exportTriggerRef={chartExportRef}
+                    result={result}
+                    lang={lang}
+                    dark={dark}
+                    proportion={proportion}
+                    showNeutral={showNeutral}
+                    selectedBin={selectedBin}
+                    onSelectBin={(idx) => {
+                      setSelectedBin(idx);
+                      if (idx !== null) setInspectorTab("comments");
+                    }}
+                    onToggleProportion={setProportion}
+                    onToggleShowNeutral={setShowNeutral}
+                  />
+                </Suspense>
+
+                {/* Peak Moment Guided Interpretation Cards */}
+                {result.peaks.length > 0 && (
+                  <PeakCards
+                    compact
+                    result={result}
+                    lang={lang}
+                    selectedBin={selectedBin}
+                    onSelectBin={(idx) => {
+                      const next = idx === selectedBin ? null : idx;
+                      setSelectedBin(next);
+                      if (next !== null) setInspectorTab("comments");
+                    }}
+                  />
+                )}
+              </div>
+
+              {/* Right Docked Sticky Two-Tab Inspector Rail */}
+              <aside className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden xl:sticky xl:top-[76px] xl:max-h-[calc(100vh-96px)] flex flex-col">
+                <div
+                  role="tablist"
+                  aria-label={t.inspectorTitle}
+                  className="grid grid-cols-2 border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] shrink-0"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={inspectorTab === "comments"}
+                    onClick={() => setInspectorTab("comments")}
+                    className={`pressable min-h-[44px] sm:min-h-[40px] px-3 py-2 text-xs truncate cursor-pointer ${
+                      inspectorTab === "comments"
+                        ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold shadow-[inset_0_-2px_0_var(--accent-primary)]"
+                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {t.tabComments} ({result.meta.total.toLocaleString()})
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={inspectorTab === "breakdown"}
+                    onClick={() => setInspectorTab("breakdown")}
+                    className={`pressable min-h-[44px] sm:min-h-[40px] px-3 py-2 text-xs truncate cursor-pointer ${
+                      inspectorTab === "breakdown"
+                        ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold shadow-[inset_0_-2px_0_var(--accent-primary)]"
+                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {t.tabBreakdown} · {emotionalTotal.toLocaleString()}
                   </button>
                 </div>
-              </section>
 
-              {/* Interactive ECharts Timeline (Async Lazy Chunk) */}
-              <Suspense
-                fallback={
-                  <section className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 h-[440px] flex items-center justify-center">
-                    <Loader2 className="w-6 h-6 animate-spin text-[var(--accent-primary)]" />
-                  </section>
-                }
-              >
-                <EmotionChart
-                  result={result}
-                  lang={lang}
-                  dark={dark}
-                  proportion={proportion}
-                  showNeutral={showNeutral}
-                  selectedBin={selectedBin}
-                  onSelectBin={setSelectedBin}
-                  onToggleProportion={setProportion}
-                  onToggleShowNeutral={setShowNeutral}
-                />
-              </Suspense>
-
-              {/* Peak Moment Guided Interpretation Cards */}
-              {result.peaks.length > 0 && (
-                <PeakCards
-                  result={result}
-                  lang={lang}
-                  selectedBin={selectedBin}
-                  onSelectBin={(idx) => setSelectedBin(idx === selectedBin ? null : idx)}
-                />
-              )}
-
-              {/* Interactive Danmaku Comment Explorer */}
-              <CommentInspector
-                result={result}
-                lang={lang}
-                selectedBin={selectedBin}
-                onClearBin={() => setSelectedBin(null)}
-              />
-            </>
+                <div className="min-h-0 flex-1 overflow-y-auto">
+                  {inspectorTab === "comments" ? (
+                    <CommentInspector
+                      docked
+                      result={result}
+                      lang={lang}
+                      selectedBin={selectedBin}
+                      onClearBin={() => setSelectedBin(null)}
+                    />
+                  ) : (
+                    <EmotionDonutCard
+                      embedded
+                      result={result}
+                      lang={lang}
+                      presets={presets}
+                      customRows={customRows}
+                    />
+                  )}
+                </div>
+              </aside>
+            </div>
           )}
         </main>
       </div>

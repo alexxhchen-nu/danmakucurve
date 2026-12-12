@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, type MutableRefObject } from "react";
 import * as echarts from "echarts/core";
 import { BarChart, LineChart, type BarSeriesOption, type LineSeriesOption } from "echarts/charts";
 import {
@@ -54,6 +54,8 @@ interface EmotionChartProps {
   onSelectBin: (binIndex: number | null) => void;
   onToggleProportion: (val: boolean) => void;
   onToggleShowNeutral: (val: boolean) => void;
+  compactHeader?: boolean;
+  exportTriggerRef?: MutableRefObject<(() => void) | null>;
 }
 
 function escapeHtml(text: string): string {
@@ -74,6 +76,8 @@ export function EmotionChart({
   onSelectBin,
   onToggleProportion,
   onToggleShowNeutral,
+  compactHeader = false,
+  exportTriggerRef,
 }: EmotionChartProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<echarts.EChartsType | null>(null);
@@ -318,6 +322,7 @@ export function EmotionChart({
         axisLabel: {
           color: mutedColor,
           fontSize: 11,
+          hideOverlap: true,
         },
       },
       yAxis: [
@@ -379,7 +384,7 @@ export function EmotionChart({
     });
   };
 
-  const handleExportPng = () => {
+  const handleExportPng = useCallback(() => {
     if (!chartRef.current) return;
     const bg = dark ? "#191526" : "#ffffff";
     const titleInk = dark ? "#f5f3ff" : "#181426";
@@ -444,17 +449,37 @@ export function EmotionChart({
       );
     };
     img.src = chartUrl;
-  };
+  }, [dark, lang, result, t.chartTitle]);
+
+  useEffect(() => {
+    if (!exportTriggerRef) return;
+    exportTriggerRef.current = handleExportPng;
+    return () => {
+      exportTriggerRef.current = null;
+    };
+  }, [exportTriggerRef, handleExportPng]);
 
   return (
-    <section className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 sm:p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
-        <div>
-          <h2 className="font-display text-lg text-[var(--text-primary)]">
-            {result.meta.title || t.chartTitle}
-          </h2>
-          <p className="text-xs text-[var(--text-muted)] mt-0.5">{t.chartHint}</p>
-        </div>
+    <section
+      className={`rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] ${
+        compactHeader ? "p-3.5 sm:p-4" : "p-4 sm:p-5"
+      }`}
+    >
+      <div
+        className={`flex flex-wrap justify-between gap-2.5 ${
+          compactHeader ? "items-center mb-2" : "items-start mb-3 gap-3"
+        }`}
+      >
+        {compactHeader ? (
+          <p className="text-xs text-[var(--text-muted)]">{t.chartHint}</p>
+        ) : (
+          <div>
+            <h2 className="font-display text-lg text-[var(--text-primary)]">
+              {result.meta.title || t.chartTitle}
+            </h2>
+            <p className="text-xs text-[var(--text-muted)] mt-0.5">{t.chartHint}</p>
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-2">
           {/* Count vs Proportion segmented switch */}
@@ -503,18 +528,25 @@ export function EmotionChart({
             <span className="hidden sm:inline">{t.resetZoom}</span>
           </button>
 
-          <button
-            type="button"
-            onClick={handleExportPng}
-            className="pressable inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>{t.exportPng}</span>
-          </button>
+          {!compactHeader && (
+            <button
+              type="button"
+              onClick={handleExportPng}
+              className="pressable inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>{t.exportPng}</span>
+            </button>
+          )}
         </div>
       </div>
 
-      <div ref={containerRef} className="w-full h-[380px] sm:h-[430px]" />
+      <div
+        ref={containerRef}
+        className={`w-full ${
+          compactHeader ? "h-[330px] sm:h-[385px]" : "h-[380px] sm:h-[430px]"
+        }`}
+      />
     </section>
   );
 }

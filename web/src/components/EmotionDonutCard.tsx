@@ -8,6 +8,7 @@ interface EmotionDonutCardProps {
   lang: Lang;
   presets: PresetsResponse;
   customRows: CustomTaxonomyRow[];
+  embedded?: boolean;
 }
 
 export function EmotionDonutCard({
@@ -15,6 +16,7 @@ export function EmotionDonutCard({
   lang,
   presets,
   customRows,
+  embedded = false,
 }: EmotionDonutCardProps) {
   const [chartView, setChartView] = useState<"donut" | "bar">("donut");
   const [excludeNeutral, setExcludeNeutral] = useState<boolean>(true);
@@ -64,7 +66,13 @@ export function EmotionDonutCard({
     : null;
 
   return (
-    <section className="animate-stage-delay-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 space-y-3.5">
+    <section
+      className={
+        embedded
+          ? "p-4 space-y-3.5"
+          : "animate-stage-delay-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 space-y-3.5"
+      }
+    >
       {/* Header: Title + Chart View Switch (Donut / Bar) + Mood-only Toggle */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)] min-w-0">

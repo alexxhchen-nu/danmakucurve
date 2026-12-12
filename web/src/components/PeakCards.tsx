@@ -7,9 +7,16 @@ interface PeakCardsProps {
   lang: Lang;
   selectedBin: number | null;
   onSelectBin: (binIndex: number) => void;
+  compact?: boolean;
 }
 
-export function PeakCards({ result, lang, selectedBin, onSelectBin }: PeakCardsProps) {
+export function PeakCards({
+  result,
+  lang,
+  selectedBin,
+  onSelectBin,
+  compact = false,
+}: PeakCardsProps) {
   const t = getCopy(lang);
   const colors = result.meta.taxonomy.colors;
 
@@ -35,7 +42,7 @@ export function PeakCards({ result, lang, selectedBin, onSelectBin }: PeakCardsP
         <span className="text-xs text-[var(--text-muted)]">{t.peaksSubtitle}</span>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+      <div className={`grid grid-cols-1 ${compact ? "sm:grid-cols-3 gap-2.5" : "md:grid-cols-3 gap-3"}`}>
         {result.peaks.map((peak, idx) => {
           const isSelected = selectedBin === peak.bin_index;
           const badgeColor = colors[peak.dominant_label] || "#7c3aed";
@@ -47,7 +54,9 @@ export function PeakCards({ result, lang, selectedBin, onSelectBin }: PeakCardsP
               key={`${peak.bin_index}-${idx}`}
               type="button"
               onClick={() => onSelectBin(peak.bin_index)}
-              className={`card-lift text-left rounded-xl border p-4 cursor-pointer ${
+              className={`card-lift text-left rounded-xl border cursor-pointer ${
+                compact ? "p-3.5" : "p-4"
+              } ${
                 isSelected
                   ? "border-[var(--accent-primary)] bg-[var(--accent-soft)] ring-1 ring-[var(--accent-primary)]"
                   : "border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)]"
