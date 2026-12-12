@@ -54,14 +54,14 @@ SEMANTIC_MODEL_SPECS = {
         "tau": 0.06,
     },
     "multilingual": {
-        "model_id": "intfloat/multilingual-e5-small",
-        "onnx_id": "Xenova/multilingual-e5-small",
+        "model_id": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+        "onnx_id": "Xenova/paraphrase-multilingual-MiniLM-L12-v2",
         "dim": 384,
         "pooling": "mean",
-        "query_prefix": "query: ",
-        "passage_prefix": "passage: ",
-        "theta": 0.79,
-        "tau": 0.03,
+        "query_prefix": "",
+        "passage_prefix": "",
+        "theta": 0.42,
+        "tau": 0.06,
     },
 }
 

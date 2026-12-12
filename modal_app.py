@@ -77,7 +77,7 @@ _img = (
         f'python -c "import os; from fastembed import TextEmbedding; '
         f'os.makedirs(\'{CACHE_DIR}\', exist_ok=True); '
         f'list(TextEmbedding(\'BAAI/bge-small-zh-v1.5\', cache_dir=\'{CACHE_DIR}\').embed([\'你好\'])); '
-        f'list(TextEmbedding(\'intfloat/multilingual-e5-small\', cache_dir=\'{CACHE_DIR}\').embed([\'query: hi\']))"'
+        f'list(TextEmbedding(\'sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2\', cache_dir=\'{CACHE_DIR}\').embed([\'hi\']))"'
     )
 )
 
@@ -134,7 +134,7 @@ class DanmakuApiService:
         import discover
 
         jieba.initialize()
-        discover._load_fastembed_embedder("BAAI/bge-small-zh-v1.5")
+        discover._load_fastembed_embedder("zh")
         self._asgi_app = api.app
 
     @modal.asgi_app(requires_proxy_auth=MODAL_REQUIRE_PROXY_AUTH)

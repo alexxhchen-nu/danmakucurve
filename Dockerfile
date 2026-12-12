@@ -17,7 +17,7 @@ COPY taxonomies ./taxonomies
 COPY data ./data
 
 RUN pip install --no-cache-dir ".[api,discover]" && \
-    python -c "import jieba; from fastembed import TextEmbedding; jieba.initialize(); list(TextEmbedding('BAAI/bge-small-zh-v1.5', cache_dir='/opt/fastembed_cache').embed(['你好'])); list(TextEmbedding('intfloat/multilingual-e5-small', cache_dir='/opt/fastembed_cache').embed(['query: hi']))" && \
+    python -c "import jieba; from fastembed import TextEmbedding; jieba.initialize(); list(TextEmbedding('BAAI/bge-small-zh-v1.5', cache_dir='/opt/fastembed_cache').embed(['你好'])); list(TextEmbedding('sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2', cache_dir='/opt/fastembed_cache').embed(['hi']))" && \
     chmod -R a+rX /opt/fastembed_cache
 
 EXPOSE 7860

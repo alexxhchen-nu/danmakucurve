@@ -1,14 +1,15 @@
 # HANDOFF.md — Live Session Handoff
 
-- **Last Updated**: `2026-12-12T07:45:00-06:00`
-- **Branch / Sync**: `main` (release `v1.4.1` @ `bd4c9cd`, plus Editing Desk redesign `efdb668` and symmetric `[` / `]` collapsible left/right rails)
+- **Last Updated**: `2026-12-12T09:40:00-06:00`
+- **Branch / Sync**: `main` (release `v1.4.1` @ `bd4c9cd`, Editing Desk redesign `efdb668` / `f04fc46`, plus live Modal CPU memory-snapshot backend connected in `web/src/apiClient.ts`)
 - **Latest Live Release**: `v1.4.1` (tag `v1.4.1` @ `bd4c9cd`)
   - Online Studio: https://danmakucurve-studio.pages.dev
+  - Default Live Cloud Backend (Modal): https://alexxhchen-nu--danmakucurve-api-danmakuapiservice-serve.us-east.modal.run
   - PyPI: https://pypi.org/project/danmakucurve/1.4.1/
   - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.4.1
   - User Tutorial & Specs: `docs/tutorial.md`, `docs/web-deploy.md`, `DESIGN.md`, `docs/specs/0001-dynamic-category-discovery.md`, `docs/dynamic-discovery-flow.html`
 - **Verification Baseline**:
-  - Offline tests: **153 / 153 passed** (`.venv\Scripts\python.exe -m pytest tests -q`)
+  - Offline tests: **154 / 154 passed** (`.venv\Scripts\python.exe -m pytest tests -q`)
   - Design Spec Lint: `npx @google/design.md lint DESIGN.md` **passed (exit 0)**
   - Frontend build & audit: `web/` (`tsc -b && vite build` on Vite `8.4.2` / TS `7.0.2`) zero errors (`index.js` `135.89 kB` gzip + async `echarts.js` `195.16 kB` gzip); `npm audit --omit=dev` **0 vulnerabilities** (`echarts` `6.1.0`); Lighthouse **Accessibility 100 / Best Practices 100 / SEO 100 / Agentic Browsing 100** on both Desktop (`1440x900`) and Mobile (`390x844`, `0` undersized `<48x48` controls)
   - OpenSpec: **12 / 12 main specs passed** (`openspec validate --all --strict`)
@@ -16,7 +17,8 @@
 
 ## 1. What Is Complete & Shipped
 
-- **Analysis Results Editing Desk (`efdb668` + collapsible rails)**: Redesigned `web/` results workspace (Mobbin Explore -> Variation C, referencing Mixpanel, Steep, and Vimeo) with a compact Desk Header (inline metrics + clickable peak button + unified `Export` menu for PNG/CSV/JSON), relocated `EmotionDonutCard` + docked `CommentInspector` into a sticky right-hand two-tab rail (`弹幕原文` | `情绪构成`), symmetric `[` / `]` collapsible 56px desktop icon rails + mobile compact collapse bars, auto-expansion on peak click, refreshed `docs/studio_preview.png`, and bilingual Open-Source & Research Acknowledgments in `README.md`.
+- **Live Modal Cloud Backend & FastEmbed Fix**: Fixed `modal_app.py` memory-snapshot embedder key (`"BAAI/bge-small-zh-v1.5"` -> `"zh"`) with AST regression test in `tests/test_discover.py`; updated multilingual FastEmbed spec from dropped `intfloat/multilingual-e5-small` to `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` across `discover.py`, `modal_app.py`, `Dockerfile`, `README.md`, and `DanmakuCurve.ipynb`; deployed `danmakucurve-api` to Modal (`https://alexxhchen-nu--danmakucurve-api-danmakuapiservice-serve.us-east.modal.run`), verified `/api/health`, `/api/presets`, CORS, `semantic` `/api/discover`, and live Bilibili `BV1614y197xJ` (`1200` comments), and wired it as `DEFAULT_PUBLIC_API_BASE` in `web/src/apiClient.ts`.
+- **Analysis Results Editing Desk (`efdb668` + `f04fc46`)**: Redesigned `web/` results workspace (Mobbin Explore -> Variation C, referencing Mixpanel, Steep, and Vimeo) with a compact Desk Header (inline metrics + clickable peak button + unified `Export` menu for PNG/CSV/JSON), relocated `EmotionDonutCard` + docked `CommentInspector` into a sticky right-hand two-tab rail (`弹幕原文` | `情绪构成`), symmetric `[` / `]` collapsible 56px desktop icon rails + mobile compact collapse bars, auto-expansion on peak click, refreshed `docs/studio_preview.png`, and bilingual Open-Source & Research Acknowledgments in `README.md`.
 - **v1.4.1 (`bd4c9cd`)**: Enabled Private Network Access CORS (`allow_private_network=True` via `inspect.signature` + outer HTTP fallback) and `test_private_network_access_preflight` (`bd0a37d`); shipped redesigned `BackendModal.tsx` with left category rail, provider dropdown, top-right Save, collapsible custom headers (`29f8217`), local port auto-probe (`8000` -> `8765` -> `8766`), bilingual diagnostics, and 1-click `uvx` launch box; recorded Starlette PNA CORS solution under `.compound-engineering/artifacts/solutions/integration-issues/`.
 
 - **v1.0.0 (`32535b6`)**: General research toolkit — platform-agnostic importers, external YAML taxonomies (`zh_danmaku_5`, `en_stream_emotions`, `classroom_feedback`), adaptive binning, peak summaries, `run_manifest.json`, SQLite WAL cache, resumable batch, Gradio web UI.
@@ -27,16 +29,12 @@
 - **Decoupled Modern Web UI (`api.py` + `web/`)**: Live at https://danmakucurve-studio.pages.dev (auto-deploying from `main` via Cloudflare Pages). Includes CORS-enabled FastAPI backend (`api.py`, `danmakucurve-api`, 9 API tests in `tests/test_api.py`), OpenAI-compatible external LLM API + live `/api/external/models` refresh, zero-config pre-computed static sample demos (`web/public/demo/*.json`), Cal Sans + Inter/Noto Sans SC signature DanmakuCurve violet (`#7C3AED`) light & obsidian-violet dark themes, `oil-motion-effect` spring physics (`✗ = 0`), collapsible 330px ↔ 56px icon-rail sidebar, unified interchangeable Emotion Donut / Single-Line Stacked Bar sidebar card with categorization methodology disclosure, loading status bar, titled 2x PNG export, UTF-8 BOM CSV / Manifest export, and refreshed `README.md` with restored iconic purple ASCII banner + `docs/studio_preview.png` (`f7fbb89`).
 
 - **Two-Stage Semantic Dynamic Category Auto-Discovery & Colab GPU Tunnel (`docs/specs/0001-dynamic-category-discovery.md`)**:
-  - **Python & Colab Core (`discover.py` + `cache.py` + `run.py` + `api.py`)**: Stage 1 supports open-source `fastembed` ONNX embeddings (`BAAI/bge-small-zh-v1.5` for Chinese, `intfloat/multilingual-e5-small` for English/Japanese/multilingual, auto-enabling `CUDAExecutionProvider` on Google Colab GPU) + `jieba` + deterministic contextual keyword NMF (`scikit-learn` / pure-NumPy NNDSVD fallback), gracefully degrading to `<50ms` rule discovery when `fastembed` is absent (`engine="auto"`). Stage 2 (`score_corpus_semantic`, `backend="semantic"`) reuses cached vectors in SQLite `embedding_cache` (`float16` prefix-isolated SHA-256 keys, 450-row chunking) to compute order-preserving calibrated cosine prototype soft probabilities (`sum == 1.0`, `argmax == label`), plus CSV formula-injection escaping.
+  - **Python & Colab Core (`discover.py` + `cache.py` + `run.py` + `api.py`)**: Stage 1 supports open-source `fastembed` ONNX embeddings (`BAAI/bge-small-zh-v1.5` for Chinese, `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` for English/Japanese/multilingual, auto-enabling `CUDAExecutionProvider` on Google Colab GPU) + `jieba` + deterministic contextual keyword NMF (`scikit-learn` / pure-NumPy NNDSVD fallback), gracefully degrading to `<50ms` rule discovery when `fastembed` is absent (`engine="auto"`). Stage 2 (`score_corpus_semantic`, `backend="semantic"`) reuses cached vectors in SQLite `embedding_cache` (`float16` prefix-isolated SHA-256 keys, 450-row chunking) to compute order-preserving calibrated cosine prototype soft probabilities (`sum == 1.0`, `argmax == label`), plus CSV formula-injection escaping.
   - **Pure Thin-Client Studio UI + Modal Serverless & Colab GPU (`web/` + `modal_app.py` + `Dockerfile` + `DanmakuCurve.ipynb`)**: Removed browser-side `@huggingface/transformers` bloat so `web/` stays a pure, fast visualization shell (`450 kB` gzip). Unified the UI into a single clean mode (removing the artificial Simple/Researcher toggle), keeping the initial sidebar clean with a collapsed plain-language `更多分析设置` drawer (`/oil-tone`), post-chart 1-click `按本视频弹幕自动细分`, and a 3-way pipeline comparison inside `EmotionDonutCard`. Added `modal_app.py` (`@modal.asgi_app()` + `enable_memory_snapshot=True` pre-warming `jieba` and `fastembed` ONNX) and a standard `Dockerfile` alongside Colab Cell ⑤ GPU tunnel.
 
 ## 2. Next Up (Active Backlog)
 
-1. **Optional Default Live Modal Cloud Backend (`VITE_API_BASE`)**: Run `modal deploy modal_app.py` (or `MODAL_GPU=T4 modal deploy modal_app.py`) once and set `VITE_API_BASE` in Cloudflare Pages if you want public visitors to fetch live Bilibili URLs without connecting their own backend.
-2. **Quick `v1.4.1` smoke test**:
-   ```bash
-   uvx --from "danmakucurve[api,discover]==1.4.1" danmakucurve-api
-   ```
+1. **All v1.4.x Studio + Modal + PyPI Smoke Milestones Complete**: Live Studio (`https://danmakucurve-studio.pages.dev`) now connects by default to Modal (`https://alexxhchen-nu--danmakucurve-api-danmakuapiservice-serve.us-east.modal.run`). Optional next step: attach a Modal GPU (`MODAL_GPU=T4 modal deploy modal_app.py`) if server-side Qwen2.5 inference is desired without user API keys.
 
 ## 3. Known Environment & Operational Quirks
 

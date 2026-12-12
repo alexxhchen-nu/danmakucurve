@@ -4,6 +4,21 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-12T09:40:00-06:00` — Live Modal Cloud Deployment + FastEmbed Multilingual Model Fix + Studio Default Connection
+
+- **Live Modal Endpoint**: `https://alexxhchen-nu--danmakucurve-api-danmakuapiservice-serve.us-east.modal.run` (`alexxhchen-nu`, CPU memory snapshot)
+- **Files / Scope**: `discover.py`, `modal_app.py`, `Dockerfile`, `DanmakuCurve.ipynb`, `tests/test_discover.py`, `web/src/apiClient.ts`, `README.md`, `HANDOFF.md`, `docs/WORKLOG.md`.
+- **Key Changes & Decisions**:
+  1. Caught and fixed two pre-deploy issues in `modal_app.py` and `discover.py`: `warm_memory_snapshot` passed full HF ID `"BAAI/bge-small-zh-v1.5"` instead of whitelisted key `"zh"`, and `fastembed 0.9.1` dropped `intfloat/multilingual-e5-small`. Switched multilingual spec to `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`, added `test_modal_app_snapshot_uses_whitelisted_embedder_key`, and rebuilt `DanmakuCurve.ipynb`.
+  2. Verified `uvx --from "danmakucurve[api,discover]==1.4.1" danmakucurve-api` locally in a clean no-proxy environment (`/api/health`, PNA `OPTIONS` preflight `200`, live Bilibili `BV1614y197xJ` `1200` comments, FastEmbed `semantic` `/api/discover`).
+  3. Deployed `modal_app.py` to Modal (`21.1s`), verified all 5 live endpoints (`200` on `/api/health`, `/api/presets`, CORS for `danmakucurve-studio.pages.dev`, `semantic` `/api/discover`, and live Bilibili `BV1614y197xJ` `1200` comments), and wired `DEFAULT_PUBLIC_API_BASE` in `web/src/apiClient.ts`.
+- **Verification**:
+  - Offline suite: **154 / 154 passed** (`.venv\Scripts\python.exe -m pytest tests -q --tb=short --no-header`)
+  - Frontend build: `web/` `tsc -b && vite build` -> **0 errors**
+  - OpenSpec strict validation: **12 / 12 passed** (`openspec validate --all --strict`)
+
+---
+
 ## `2026-12-12T07:45:00-06:00` — Analysis Results Editing Desk Redesign + Symmetric Collapsible Rails + README Credits
 
 - **Commits**: `efdb668` (Variation C Editing Desk) + follow-up commit (symmetric `[` / `]` collapsible rails, `docs/studio_preview.png`, `README.md` credits, continuity logs)

@@ -1,6 +1,8 @@
 import type { AnalyzeResponse, DiscoverResponse, HealthResponse, PresetsResponse } from "./types";
 
 const STORAGE_KEY = "danmakucurve_api_base";
+const DEFAULT_PUBLIC_API_BASE =
+  "https://alexxhchen-nu--danmakucurve-api-danmakuapiservice-serve.us-east.modal.run";
 
 // In-memory only (never persisted to disk/localStorage) for Modal Proxy Auth (wk-... + ws-...)
 let _sessionServiceAuthKey = "";
@@ -47,7 +49,7 @@ export function getStoredApiBase(): string {
   } catch {
     // ignore storage errors
   }
-  return (import.meta.env.VITE_API_BASE as string | undefined) || "";
+  return (import.meta.env.VITE_API_BASE as string | undefined) || DEFAULT_PUBLIC_API_BASE;
 }
 
 export function setStoredApiBase(url: string): void {
@@ -72,7 +74,9 @@ export async function autoConnectBackend(
   latencyMs: number;
   presets: PresetsResponse;
 } | null> {
-  const envBase = ((import.meta.env.VITE_API_BASE as string | undefined) || "").trim();
+  const envBase = (
+    (import.meta.env.VITE_API_BASE as string | undefined) || DEFAULT_PUBLIC_API_BASE
+  ).trim();
   const candidates = Array.from(
     new Set(
       [

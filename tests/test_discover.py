@@ -402,7 +402,7 @@ def test_ac2_ac6_kana_routing_and_missing_fastembed_graceful_fallback(monkeypatc
     # Japanese Niconico comments with hiragana/katakana must route to multilingual E5, not zh BGE
     jp_texts = ["すごい職人技ですね！", "かわいい猫ちゃん", "なるほど勉強になります"]
     assert discover.detect_semantic_lang(jp_texts, lang="auto") == "multilingual"
-    assert discover.SEMANTIC_MODEL_SPECS["multilingual"]["model_id"] == "intfloat/multilingual-e5-small"
+    assert discover.SEMANTIC_MODEL_SPECS["multilingual"]["model_id"] == "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 
     # Simulate missing fastembed: engine="auto" falls back cleanly to "rule", while engine="semantic" raises RuntimeError
     monkeypatch.setattr(discover, "_load_fastembed_embedder", lambda *a, **kw: (_ for _ in ()).throw(ImportError("No module named 'fastembed'")))
@@ -448,5 +448,24 @@ def test_python_and_frontend_lexicon_and_colab_cells_sync():
         ("STUDIO_TUNNEL", make_notebook.STUDIO_TUNNEL),
     ):
         compile(src, f"<colab_{cell_name}>", "exec")
+
+
+def test_modal_app_snapshot_uses_whitelisted_embedder_key():
+    import ast
+
+    modal_path = os.path.join(ROOT, "modal_app.py")
+    tree = ast.parse(open(modal_path, encoding="utf-8").read(), filename=modal_path)
+    calls = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "_load_fastembed_embedder"
+    ]
+    assert calls, "Expected modal_app.py to pre-warm fastembed embedder in memory snapshot"
+    for call in calls:
+        assert call.args and isinstance(call.args[0], ast.Constant)
+        assert call.args[0].value in discover.SEMANTIC_MODEL_SPECS
+
 
 
