@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import {
   ArrowRight,
   Cpu,
@@ -7,13 +8,16 @@ import {
   RotateCcw,
   Sparkles,
   Trash2,
+  X,
 } from "lucide-react";
 import type { CustomTaxonomyRow, DiscoverResponse, Lang } from "../types";
 import { getCopy } from "../i18n";
 import { downloadTaxonomyYaml } from "../utils/export";
 
 interface DiscoveryReviewCardProps {
-  discovery: DiscoverResponse;
+  open: boolean;
+  onClose: () => void;
+  discovery?: DiscoverResponse | null;
   rows: CustomTaxonomyRow[];
   lang: Lang;
   loading: boolean;
@@ -33,6 +37,8 @@ const PALETTE_CYCLE = [
 ];
 
 export function DiscoveryReviewCard({
+  open,
+  onClose,
   discovery,
   rows,
   lang,
@@ -43,12 +49,41 @@ export function DiscoveryReviewCard({
 }: DiscoveryReviewCardProps) {
   const t = getCopy(lang);
   const isZh = lang === "zh";
+  const [rendered, setRendered] = useState(open);
+  const [phase, setPhase] = useState<"opening" | "open" | "closing">(open ? "open" : "closing");
+
+  useEffect(() => {
+    if (open) {
+      setRendered(true);
+      setPhase("opening");
+      const id = requestAnimationFrame(() => {
+        requestAnimationFrame(() => setPhase("open"));
+      });
+      return () => cancelAnimationFrame(id);
+    } else if (rendered) {
+      setPhase("closing");
+      const timer = window.setTimeout(() => setRendered(false), 170);
+      return () => window.clearTimeout(timer);
+    }
+  }, [open, rendered]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose]);
+
+  if (!rendered) return null;
+
   const validCount = rows.filter((r) => r.label.trim().length > 0).length;
-  const shortModel = discovery.embedding_model
+  const shortModel = discovery?.embedding_model
     ? discovery.embedding_model.split("/").pop()
     : "";
-  const engineBadge =
-    discovery.engine === "semantic"
+  const engineBadge = discovery
+    ? discovery.engine === "semantic"
       ? isZh
         ? `句向量语义归纳 · ${shortModel || "BGE/E5"}`
         : `Semantic Vectors · ${shortModel || "BGE/E5"}`
@@ -58,7 +93,8 @@ export function DiscoveryReviewCard({
         : "LLM Discovery"
       : isZh
       ? "词表高频提炼"
-      : "Keyword Extraction";
+      : "Keyword Extraction"
+    : null;
 
   const handleAddRow = () => {
     const insertIdx = Math.max(0, rows.length - 1);
@@ -76,56 +112,86 @@ export function DiscoveryReviewCard({
   };
 
   return (
-    <section className="animate-stage-enter rounded-2xl border border-[var(--accent-primary)]/40 bg-[var(--bg-surface)] p-5 sm:p-6 space-y-4 shadow-xs">
-      {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="space-y-1.5 max-w-2xl">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent-primary)]">
-              <Sparkles className="w-3 h-3" />
-              <span>{t.discoverStageBadge}</span>
+    <div
+      data-state={phase}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-3 sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="discovery-modal-title"
+    >
+      <div
+        data-state={phase}
+        className="modal-panel w-full max-w-4xl max-h-[88vh] rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-xl overflow-hidden flex flex-col"
+      >
+        {/* Sticky Modal Header */}
+        <div className="shrink-0 px-5 py-4 border-b border-[var(--border-hairline)] flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1.5 max-w-2xl min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent-primary)]">
+                <Sparkles className="w-3 h-3" />
+                <span>{t.discoverStageBadge}</span>
+              </div>
+              {engineBadge && (
+                <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]">
+                  <Cpu className="w-3 h-3 text-[var(--accent-primary)]" />
+                  <span>{engineBadge}</span>
+                </span>
+              )}
             </div>
-            <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]">
-              <Cpu className="w-3 h-3 text-[var(--accent-primary)]" />
-              <span>{engineBadge}</span>
-            </span>
+            <h2
+              id="discovery-modal-title"
+              className="font-display text-lg sm:text-xl text-[var(--text-primary)] leading-snug"
+            >
+              {discovery ? t.discoverTitle : t.manualTaxonomyTitle}
+            </h2>
+            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+              {discovery
+                ? t.discoverSubtitle(discovery.sample_size, discovery.total_comments)
+                : t.manualTaxonomySubtitle}
+            </p>
           </div>
-          <h2 className="font-display text-lg sm:text-xl text-[var(--text-primary)] leading-snug">
-            {t.discoverTitle}
-          </h2>
-          <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-            {t.discoverSubtitle(discovery.sample_size, discovery.total_comments)}
-          </p>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() =>
+                downloadTaxonomyYaml(
+                  rows,
+                  discovery?.source?.title || discovery?.name || "custom_taxonomy"
+                )
+              }
+              className="pressable inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] hover:border-[var(--border-strong)] text-[var(--text-primary)] cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+              <span>{t.discoverExportYaml}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onResetDefault}
+              className="pressable inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>{t.discoverResetBtn}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={t.closeModal}
+              title={t.closeModal}
+              className="pressable inline-flex items-center justify-center w-8 h-8 rounded-lg border border-[var(--border-hairline)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() =>
-              downloadTaxonomyYaml(
-                rows,
-                discovery.source?.title || discovery.name || "discovered"
-              )
-            }
-            className="pressable inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] hover:border-[var(--border-strong)] text-[var(--text-primary)] cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-            <span>{t.discoverExportYaml}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onResetDefault}
-            className="pressable inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>{t.discoverResetBtn}</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Editable Candidate Category Rows */}
-      <div className="space-y-2.5">
+        {/* Scrollable Editable Candidate Category Rows */}
+        <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-2.5">
         {rows.map((row, idx) => {
           const isFallback = Boolean(row.is_default) || idx === rows.length - 1;
           const pct =
@@ -239,29 +305,39 @@ export function DiscoveryReviewCard({
             </div>
           );
         })}
-      </div>
+        </div>
 
-      {/* Footer Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--border-hairline)]">
-        <button
-          type="button"
-          onClick={handleAddRow}
-          className="pressable inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg border border-dashed border-[var(--border-strong)] hover:border-[var(--accent-primary)] text-[var(--accent-primary)] cursor-pointer"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>{t.addRow}</span>
-        </button>
+        {/* Sticky Modal Footer Actions */}
+        <div className="shrink-0 px-5 py-3.5 border-t border-[var(--border-hairline)] bg-[var(--bg-subtle)]/50 flex flex-wrap items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={handleAddRow}
+            className="pressable inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg border border-dashed border-[var(--border-strong)] hover:border-[var(--accent-primary)] text-[var(--accent-primary)] cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>{t.addRow}</span>
+          </button>
 
-        <button
-          type="button"
-          disabled={loading || validCount < 2}
-          onClick={onConfirm}
-          className="pressable inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-50 text-white text-sm font-medium cursor-pointer disabled:cursor-not-allowed"
-        >
-          <span>{t.discoverConfirmBtn}</span>
-          <ArrowRight className="w-4 h-4" />
-        </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="pressable px-4 py-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              {t.cancelBtn}
+            </button>
+            <button
+              type="button"
+              disabled={loading || validCount < 2}
+              onClick={onConfirm}
+              className="pressable inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-50 text-white text-sm font-medium cursor-pointer disabled:cursor-not-allowed"
+            >
+              <span>{t.discoverConfirmBtn}</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
       </div>
-    </section>
+    </div>
   );
 }

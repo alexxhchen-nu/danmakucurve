@@ -3,8 +3,10 @@ import { AnimatePresence, MotionConfig } from "motion/react";
 import {
   Activity,
   AlertCircle,
+  AlertTriangle,
   Cat,
   ChevronDown,
+  ChevronRight,
   Database,
   Download,
   FileJson,
@@ -24,12 +26,10 @@ import {
   PieChart,
   Play,
   PlugZap,
-  Plus,
   Server,
   SlidersHorizontal,
   Sparkles,
   Sun,
-  Trash2,
   Trees,
   Upload,
   Wand2,
@@ -224,7 +224,7 @@ export default function App() {
   const [showNeutral, setShowNeutral] = useState<boolean>(false);
   const [selectedBin, setSelectedBin] = useState<number | null>(null);
   const [focusedTaxLabel, setFocusedTaxLabel] = useState<string | null>(null);
-  const [inspectorTab, setInspectorTab] = useState<"comments" | "breakdown">("comments");
+  const [inspectorTab, setInspectorTab] = useState<"comments" | "peaks" | "breakdown">("comments");
   const [exportMenuOpen, setExportMenuOpen] = useState<boolean>(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -880,7 +880,7 @@ export default function App() {
     void executeAnalyze({ sourceType: "sample", sampleId: id, taxonomyId: nextTax });
   };
 
-  const isStartHome = !result && !loading && !discoveryReviewOpen && !error;
+  const isStartHome = !result && !loading && !error;
 
   const handleIdentComplete = useCallback(() => {
     try {
@@ -1094,11 +1094,11 @@ export default function App() {
       ) : (
       <div
         data-collapsed={sidebarCollapsed ? "true" : "false"}
-        className="studio-grid flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-5 grid grid-cols-1 gap-6 items-start"
+        className="studio-grid flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-4 xl:py-3.5 grid grid-cols-1 gap-5 items-start"
       >
         {/* Left Controls Column */}
         <div
-          className={`space-y-4 lg:sticky lg:top-[76px] lg:max-h-[calc(100vh-96px)] overflow-x-hidden ${
+          className={`space-y-4 lg:sticky lg:top-[70px] lg:max-h-[calc(100vh-88px)] overflow-x-hidden ${
             sidebarCollapsed
               ? "lg:overflow-y-hidden"
               : "lg:overflow-y-auto lg:overscroll-contain"
@@ -1421,7 +1421,7 @@ export default function App() {
                     disabled={loading || discoverLoading}
                     onClick={() => {
                       setTaxonomyId("__custom__");
-                      setSettingsOpen(true);
+                      setDiscoveryReviewOpen(true);
                     }}
                     className={`pressable inline-flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-md cursor-pointer ${
                       taxonomyId === "__custom__"
@@ -1654,68 +1654,28 @@ export default function App() {
                         })()}
 
                       {taxonomyId === "__custom__" && (
-                        <div className="space-y-1.5 pt-1">
-                          {customRows.map((row, i) => (
-                            <div
-                              key={i}
-                              className="grid grid-cols-[1fr_1fr_28px_24px] gap-1 items-center"
-                            >
-                              <input
-                                type="text"
-                                value={row.label}
-                                onChange={(e) => {
-                                  const next = [...customRows];
-                                  next[i] = { ...next[i], label: e.target.value };
-                                  setCustomRows(next);
-                                }}
-                                placeholder={t.colLabel}
-                                className="px-2 py-1 text-[11px] rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)]"
-                              />
-                              <input
-                                type="text"
-                                value={row.examples}
-                                onChange={(e) => {
-                                  const next = [...customRows];
-                                  next[i] = { ...next[i], examples: e.target.value };
-                                  setCustomRows(next);
-                                }}
-                                placeholder={t.colExamples}
-                                className="px-2 py-1 text-[11px] rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)]"
-                              />
-                              <input
-                                type="color"
-                                value={row.color || "#7c3aed"}
-                                onChange={(e) => {
-                                  const next = [...customRows];
-                                  next[i] = { ...next[i], color: e.target.value };
-                                  setCustomRows(next);
-                                }}
-                                className="w-7 h-6 rounded border-0 bg-transparent cursor-pointer"
-                              />
-                              <button
-                                type="button"
-                                disabled={customRows.length <= 2}
-                                onClick={() =>
-                                  setCustomRows((rows) => rows.filter((_, idx) => idx !== i))
-                                }
-                                className="p-1 text-[var(--text-muted)] hover:text-rose-500 disabled:opacity-30 cursor-pointer"
+                        <div className="rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-hairline)] px-3 py-2 space-y-2">
+                          <div className="flex flex-wrap gap-1.5">
+                            {customRows.map((row, i) => (
+                              <span
+                                key={i}
+                                className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)]"
                               >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          ))}
+                                <span
+                                  className="w-1.5 h-1.5 rounded-full shrink-0"
+                                  style={{ backgroundColor: row.color || "#7c3aed" }}
+                                />
+                                <span>{row.label || t.colLabel}</span>
+                              </span>
+                            ))}
+                          </div>
                           <button
                             type="button"
-                            onClick={() =>
-                              setCustomRows((rows) => [
-                                ...rows,
-                                { label: "", description: "", examples: "", color: "#2563eb" },
-                              ])
-                            }
-                            className="inline-flex items-center gap-1 text-[11px] text-[var(--accent-primary)] hover:underline cursor-pointer"
+                            onClick={() => setDiscoveryReviewOpen(true)}
+                            className="pressable w-full inline-flex items-center justify-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:border-[var(--accent-primary)] text-[var(--accent-primary)] cursor-pointer"
                           >
-                            <Plus className="w-3 h-3" />
-                            {t.addRow}
+                            <Pencil className="w-3.5 h-3.5" />
+                            <span>{t.editCustomRowsBtn}</span>
                           </button>
                         </div>
                       )}
@@ -1811,7 +1771,7 @@ export default function App() {
         </div>
 
         {/* Main Analytical Stage */}
-        <main className="space-y-5 min-w-0">
+        <main className={`flex flex-col gap-3 min-w-0 ${result ? "xl:h-[calc(100vh-88px)]" : ""}`}>
           {/* Inline Loading Status Bar */}
           {(loading || discoverLoading) && (
             <div className="animate-stage-enter rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3 space-y-2">
@@ -1850,19 +1810,6 @@ export default function App() {
             </div>
           )}
 
-          {/* Optional Category Editor Card (only shown when user clicks "编辑分类") */}
-          {discoveryResult && discoveryReviewOpen && (
-            <DiscoveryReviewCard
-              discovery={discoveryResult}
-              rows={customRows}
-              lang={lang}
-              loading={loading}
-              onChangeRows={setCustomRows}
-              onConfirm={handleConfirmDiscovered}
-              onResetDefault={handleResetDefaultTaxonomy}
-            />
-          )}
-
           {/* Loading Skeleton */}
           {loading && !result && (
             <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-12 flex flex-col items-center justify-center gap-3">
@@ -1871,17 +1818,17 @@ export default function App() {
             </section>
           )}
 
-          {/* Results Editing Desk: Left Main Curve + Peaks, Right Docked Collapsible Tabbed Inspector */}
+          {/* Results Editing Desk: Fixed-Height Middle Curve + Compact Peak Strip, Right 3-Tab Inspector */}
           {result && (
             <div
               key={`${result.meta.source_ref}-${result.meta.elapsed_sec}`}
               data-inspector-collapsed={inspectorCollapsed ? "true" : "false"}
-              className="desk-grid animate-stage-enter grid grid-cols-1 gap-4 items-start"
+              className="desk-grid animate-stage-enter grid grid-cols-1 gap-4 items-start xl:flex-1 xl:min-h-0 xl:items-stretch"
             >
               {/* Left Primary Analytical Column */}
-              <div className="min-w-0 space-y-4">
+              <div className="min-w-0 flex flex-col gap-2.5 xl:h-full xl:min-h-0">
                 {/* Compact Desk Header: Title + Inline Metrics + Unified Export Dropdown */}
-                <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="shrink-0 flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 space-y-1">
                     <h1 className="font-display text-xl text-[var(--text-primary)] leading-tight truncate">
                       {result.meta.title || t.chartTitle}
@@ -1915,52 +1862,22 @@ export default function App() {
                           </span>
                         </>
                       )}
-                      {result.peaks[0] && (
-                        <>
-                          <span className="text-[var(--border-strong)]">·</span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const bin = result.peaks[0].bin_index;
-                              const next = selectedBin === bin ? null : bin;
-                              setSelectedBin(next);
-                              if (next !== null) {
-                                setInspectorTab("comments");
-                                setInspectorCollapsed(false);
-                              }
-                            }}
-                            className={`pressable inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-xs cursor-pointer ${
-                              selectedBin === result.peaks[0].bin_index
-                                ? "border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-primary)] font-medium"
-                                : "border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)] text-[var(--text-primary)]"
-                            }`}
-                          >
-                            <Flame className="w-3 h-3 text-[var(--accent-primary)]" />
-                            <span>
-                              {t.kpiPeak} {result.peaks[0].time_label}
-                            </span>
-                            <span className="text-[var(--text-muted)]">
-                              ({result.peaks[0].total_count})
-                            </span>
-                          </button>
-                        </>
-                      )}
                     </div>
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
-                    {(taxonomyId === "__auto__" || taxonomyId === "__custom__") &&
-                      discoveryResult &&
-                      !discoveryReviewOpen && (
-                        <button
-                          type="button"
-                          onClick={() => setDiscoveryReviewOpen(true)}
-                          className="pressable min-h-[44px] sm:min-h-[34px] inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                          <span>{t.discoverEditAgain}</span>
-                        </button>
-                      )}
+                    {(taxonomyId === "__auto__" ||
+                      taxonomyId === "__custom__" ||
+                      Boolean(discoveryResult)) && (
+                      <button
+                        type="button"
+                        onClick={() => setDiscoveryReviewOpen(true)}
+                        className="pressable min-h-[44px] sm:min-h-[34px] inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        <span>{t.discoverEditAgain}</span>
+                      </button>
+                    )}
 
                     <div ref={exportMenuRef} className="relative">
                       <button
@@ -2026,16 +1943,98 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Interactive ECharts Timeline (Async Lazy Chunk) */}
+                {/* Compact Sparsity Warning Strip when needed */}
+                {result.sparsity.is_sparse && result.sparsity.warnings.length > 0 && (
+                  <div className="shrink-0 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 flex items-center gap-2 text-xs text-amber-900 dark:text-amber-200">
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                    <span className="font-semibold shrink-0">{t.sparsityTitle}:</span>
+                    <span className="truncate">{result.sparsity.warnings.join(" ")}</span>
+                  </div>
+                )}
+
+                {/* 1-Line Top 3 Highlights Quick-Jump Strip */}
+                {result.peaks.length > 0 && (
+                  <div className="shrink-0 flex items-center justify-between gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5">
+                    <div
+                      data-testid="peak-strip-scroll"
+                      className="flex items-center gap-1.5 min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                    >
+                      <span
+                        title={t.peaksQuickLabel}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--text-secondary)] shrink-0"
+                      >
+                        <Flame className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                        <span className="hidden 2xl:inline">{t.peaksQuickLabel}</span>
+                      </span>
+                      {result.peaks.slice(0, 3).map((peak, idx) => {
+                        const isSelected = selectedBin === peak.bin_index;
+                        const dotColor =
+                          result.meta.taxonomy.colors[peak.dominant_label] || "#7c3aed";
+                        const startTime = peak.time_label.split(/[–-]/)[0].trim();
+                        const localized = localizeLabel(peak.dominant_label, lang);
+                        return (
+                          <button
+                            key={`${peak.bin_index}-${idx}`}
+                            type="button"
+                            title={`${peak.time_label} · ${localized} (${peak.total_count})`}
+                            onClick={() => {
+                              const next = selectedBin === peak.bin_index ? null : peak.bin_index;
+                              setSelectedBin(next);
+                              if (next !== null) {
+                                setInspectorTab("comments");
+                                setInspectorCollapsed(false);
+                              }
+                            }}
+                            className={`pressable shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] tabular-nums cursor-pointer ${
+                              isSelected
+                                ? "border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-primary)] font-medium"
+                                : "border-[var(--border-hairline)] bg-[var(--bg-subtle)]/65 hover:border-[var(--border-strong)] text-[var(--text-primary)]"
+                            }`}
+                          >
+                            <span
+                              className="w-1.5 h-1.5 rounded-full shrink-0"
+                              style={{ backgroundColor: dotColor }}
+                            />
+                            <span className="font-mono-num font-semibold">#{idx + 1}</span>
+                            <span className="font-mono-num">{startTime}</span>
+                            <span className="hidden sm:inline text-[var(--text-secondary)]">
+                              {localized}
+                            </span>
+                            <span className="text-[var(--text-muted)]">({peak.total_count})</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInspectorTab("peaks");
+                        setInspectorCollapsed(false);
+                      }}
+                      className={`pressable shrink-0 inline-flex items-center gap-1 text-xs px-2 py-1 rounded-lg cursor-pointer whitespace-nowrap ${
+                        !inspectorCollapsed && inspectorTab === "peaks"
+                          ? "bg-[var(--accent-soft)] text-[var(--accent-primary)] font-medium"
+                          : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                      }`}
+                    >
+                      <span>{t.peaksOpenTab}</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+
+                {/* Interactive ECharts Timeline (Async Lazy Chunk, Viewport-Locked on xl+) */}
                 <Suspense
                   fallback={
-                    <section className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 h-[420px] flex items-center justify-center">
+                    <section className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 h-[420px] xl:flex-1 xl:min-h-0 flex items-center justify-center">
                       <Loader2 className="w-6 h-6 animate-spin text-[var(--accent-primary)]" />
                     </section>
                   }
                 >
                   <EmotionChart
                     compactHeader
+                    fillHeight
                     exportTriggerRef={chartExportRef}
                     result={result}
                     lang={lang}
@@ -2054,32 +2053,14 @@ export default function App() {
                     onToggleShowNeutral={setShowNeutral}
                   />
                 </Suspense>
-
-                {/* Peak Moment Guided Interpretation Cards */}
-                {result.peaks.length > 0 && (
-                  <PeakCards
-                    compact
-                    result={result}
-                    lang={lang}
-                    selectedBin={selectedBin}
-                    onSelectBin={(idx) => {
-                      const next = idx === selectedBin ? null : idx;
-                      setSelectedBin(next);
-                      if (next !== null) {
-                        setInspectorTab("comments");
-                        setInspectorCollapsed(false);
-                      }
-                    }}
-                  />
-                )}
               </div>
 
-              {/* Right Docked Sticky Two-Tab Inspector Rail (Collapsible to 56px on xl+) */}
+              {/* Right Docked Sticky Three-Tab Inspector Rail (Collapsible to 56px on xl+) */}
               <aside
-                className={`rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden xl:sticky xl:top-[76px] flex flex-col ${
+                className={`rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden xl:sticky xl:top-[70px] flex flex-col ${
                   inspectorCollapsed
-                    ? "xl:overflow-y-hidden"
-                    : "xl:max-h-[calc(100vh-96px)]"
+                    ? "xl:overflow-y-hidden xl:h-auto xl:self-start"
+                    : "xl:h-full xl:min-h-0"
                 }`}
               >
                 {inspectorCollapsed ? (
@@ -2121,6 +2102,23 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => {
+                          setInspectorTab("peaks");
+                          setInspectorCollapsed(false);
+                        }}
+                        title={`${t.tabPeaks} · ${result.peaks.length}`}
+                        aria-label={t.tabPeaks}
+                        className={`pressable w-9 h-9 rounded-lg flex items-center justify-center cursor-pointer ${
+                          inspectorTab === "peaks"
+                            ? "bg-[var(--accent-soft)] text-[var(--accent-primary)]"
+                            : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                        }`}
+                      >
+                        <Flame className="w-4 h-4" strokeWidth={1.8} />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
                           setInspectorTab("breakdown");
                           setInspectorCollapsed(false);
                         }}
@@ -2141,7 +2139,7 @@ export default function App() {
                       <span className="inline-flex items-center gap-2 text-xs font-medium text-[var(--text-primary)] truncate">
                         <MessageSquare className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" strokeWidth={1.8} />
                         <span className="truncate">
-                          {t.tabComments} ({result.meta.total.toLocaleString()}) · {t.tabBreakdown}
+                          {t.tabComments} ({result.meta.total.toLocaleString()}) · {t.tabPeaks} · {t.tabBreakdown}
                         </span>
                       </span>
                       <button
@@ -2162,33 +2160,47 @@ export default function App() {
                       <div
                         role="tablist"
                         aria-label={t.inspectorTitle}
-                        className="flex-1 grid grid-cols-2 min-w-0"
+                        className="flex-1 grid grid-cols-3 min-w-0"
                       >
                         <button
                           type="button"
                           role="tab"
                           aria-selected={inspectorTab === "comments"}
                           onClick={() => setInspectorTab("comments")}
-                          className={`pressable min-h-[44px] sm:min-h-[40px] px-3 py-2 text-xs truncate cursor-pointer ${
+                          className={`pressable min-h-[44px] sm:min-h-[40px] px-2 py-2 text-xs truncate cursor-pointer ${
                             inspectorTab === "comments"
                               ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold shadow-[inset_0_-2px_0_var(--accent-primary)]"
                               : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                           }`}
                         >
-                          {t.tabComments} ({result.meta.total.toLocaleString()})
+                          {t.tabComments} {result.meta.total.toLocaleString()}
+                        </button>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={inspectorTab === "peaks"}
+                          onClick={() => setInspectorTab("peaks")}
+                          className={`pressable min-h-[44px] sm:min-h-[40px] px-2 py-2 text-xs truncate cursor-pointer ${
+                            inspectorTab === "peaks"
+                              ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold shadow-[inset_0_-2px_0_var(--accent-primary)]"
+                              : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                          }`}
+                        >
+                          {t.tabPeaks}
+                          {result.peaks.length > 0 ? ` ${result.peaks.length}` : ""}
                         </button>
                         <button
                           type="button"
                           role="tab"
                           aria-selected={inspectorTab === "breakdown"}
                           onClick={() => setInspectorTab("breakdown")}
-                          className={`pressable min-h-[44px] sm:min-h-[40px] px-3 py-2 text-xs truncate cursor-pointer ${
+                          className={`pressable min-h-[44px] sm:min-h-[40px] px-2 py-2 text-xs truncate cursor-pointer ${
                             inspectorTab === "breakdown"
                               ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold shadow-[inset_0_-2px_0_var(--accent-primary)]"
                               : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                           }`}
                         >
-                          {t.tabBreakdown} · {emotionalTotal.toLocaleString()}
+                          {t.tabBreakdown}
                         </button>
                       </div>
                       <button
@@ -2202,8 +2214,8 @@ export default function App() {
                       </button>
                     </div>
 
-                    <div className="min-h-0 flex-1 overflow-y-auto">
-                      {inspectorTab === "comments" ? (
+                    {inspectorTab === "comments" ? (
+                      <div className="min-h-0 flex-1 flex flex-col overflow-hidden">
                         <CommentInspector
                           docked
                           result={result}
@@ -2211,7 +2223,27 @@ export default function App() {
                           selectedBin={selectedBin}
                           onClearBin={() => setSelectedBin(null)}
                         />
-                      ) : (
+                      </div>
+                    ) : inspectorTab === "peaks" ? (
+                      <div className="min-h-0 flex-1 overflow-y-auto">
+                        <PeakCards
+                          embedded
+                          hideSparsity
+                          result={result}
+                          lang={lang}
+                          selectedBin={selectedBin}
+                          onSelectBin={(idx) => {
+                            const next = idx === selectedBin ? null : idx;
+                            setSelectedBin(next);
+                            if (next !== null) {
+                              setInspectorTab("comments");
+                              setInspectorCollapsed(false);
+                            }
+                          }}
+                        />
+                      </div>
+                    ) : (
+                      <div className="min-h-0 flex-1 overflow-y-auto">
                         <EmotionDonutCard
                           embedded
                           result={result}
@@ -2219,8 +2251,8 @@ export default function App() {
                           presets={presets}
                           customRows={customRows}
                         />
-                      )}
-                    </div>
+                      </div>
+                    )}
                   </>
                 )}
               </aside>
@@ -2229,6 +2261,19 @@ export default function App() {
         </main>
       </div>
       )}
+
+      {/* Category Configuration Popup Modal (Auto-Discovered & Manual Custom) */}
+      <DiscoveryReviewCard
+        open={discoveryReviewOpen}
+        onClose={() => setDiscoveryReviewOpen(false)}
+        discovery={discoveryResult}
+        rows={customRows}
+        lang={lang}
+        loading={loading}
+        onChangeRows={setCustomRows}
+        onConfirm={handleConfirmDiscovered}
+        onResetDefault={handleResetDefaultTaxonomy}
+      />
 
       {/* Universal Model / GPU / Server Config Modal */}
       <BackendModal

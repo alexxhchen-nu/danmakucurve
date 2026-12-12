@@ -66,9 +66,9 @@ export function CommentInspector({
       .join(" · ");
 
     return (
-      <div className="p-3.5 flex flex-col gap-3 min-h-0 flex-1">
+      <div className="p-3.5 flex flex-col gap-2.5 min-h-0 flex-1 overflow-hidden">
         {/* Compact 1-line summary bar + active bin filter chip */}
-        <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[11px]">
+        <div className="shrink-0 flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[11px]">
           <div className="flex items-center gap-1.5 min-w-0">
             {binLabelText ? (
               <span
@@ -119,7 +119,7 @@ export function CommentInspector({
         </div>
 
         {/* Full-width search */}
-        <div className="relative w-full">
+        <div className="shrink-0 relative w-full">
           <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
@@ -135,7 +135,7 @@ export function CommentInspector({
         </div>
 
         {/* Emotion filter pills */}
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="shrink-0 flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => {
@@ -182,11 +182,11 @@ export function CommentInspector({
 
         {/* Vertical docked comment list */}
         {pageItems.length === 0 ? (
-          <div className="py-10 text-center text-xs text-[var(--text-muted)] border border-[var(--border-hairline)] rounded-lg">
+          <div className="flex-1 min-h-0 flex items-center justify-center py-8 text-center text-xs text-[var(--text-muted)] border border-[var(--border-hairline)] rounded-lg">
             {t.noMatchingComments}
           </div>
         ) : (
-          <div className="overflow-y-auto xl:max-h-[430px] divide-y divide-[var(--border-hairline)] rounded-lg border border-[var(--border-hairline)]">
+          <div className="flex-1 min-h-0 overflow-y-auto max-h-[420px] xl:max-h-none divide-y divide-[var(--border-hairline)] rounded-lg border border-[var(--border-hairline)]">
             {pageItems.map((c) => {
               const color = colors[c.label] || "#94a3b8";
               return (
@@ -222,7 +222,7 @@ export function CommentInspector({
         )}
 
         {/* Pagination footer */}
-        <div className="flex items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
+        <div className="shrink-0 flex items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
           <span className="tabular-nums whitespace-nowrap truncate">
             {lang === "zh"
               ? `共 ${filtered.length.toLocaleString()} 条`

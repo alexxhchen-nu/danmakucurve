@@ -55,6 +55,7 @@ interface EmotionChartProps {
   onToggleProportion: (val: boolean) => void;
   onToggleShowNeutral: (val: boolean) => void;
   compactHeader?: boolean;
+  fillHeight?: boolean;
   exportTriggerRef?: MutableRefObject<(() => void) | null>;
 }
 
@@ -77,6 +78,7 @@ export function EmotionChart({
   onToggleProportion,
   onToggleShowNeutral,
   compactHeader = false,
+  fillHeight = false,
   exportTriggerRef,
 }: EmotionChartProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -463,10 +465,10 @@ export function EmotionChart({
     <section
       className={`rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] ${
         compactHeader ? "p-3.5 sm:p-4" : "p-4 sm:p-5"
-      }`}
+      } ${fillHeight ? "xl:flex-1 xl:min-h-0 flex flex-col" : ""}`}
     >
       <div
-        className={`flex flex-wrap justify-between gap-2.5 ${
+        className={`shrink-0 flex flex-wrap justify-between gap-2.5 ${
           compactHeader ? "items-center mb-2" : "items-start mb-3 gap-3"
         }`}
       >
@@ -544,7 +546,11 @@ export function EmotionChart({
       <div
         ref={containerRef}
         className={`w-full ${
-          compactHeader ? "h-[330px] sm:h-[385px]" : "h-[380px] sm:h-[430px]"
+          fillHeight
+            ? "h-[340px] sm:h-[390px] xl:h-auto xl:flex-1 xl:min-h-0"
+            : compactHeader
+            ? "h-[330px] sm:h-[385px]"
+            : "h-[380px] sm:h-[430px]"
         }`}
       />
     </section>

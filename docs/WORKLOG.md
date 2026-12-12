@@ -4,6 +4,21 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-12T10:15:00-06:00` — Category Config Modal Popup & Zero-Scroll 3-Tab Editing Desk
+
+- **Files / Scope**: `web/src/App.tsx`, `web/src/components/DiscoveryReviewCard.tsx`, `web/src/components/PeakCards.tsx`, `web/src/components/EmotionChart.tsx`, `web/src/components/CommentInspector.tsx`, `web/src/i18n.ts`, `docs/studio_preview.png`, `HANDOFF.md`, `docs/WORKLOG.md`.
+- **Key Changes & Decisions**:
+  1. Converted `DiscoveryReviewCard` into a centered animated modal popup (`open`, `onClose`, Escape + backdrop close, sticky header/footer, scrollable category list) reused by both auto-discovered and manual `__custom__` flows so editing categories keeps the timeline stationary behind the backdrop.
+  2. Relocated full `PeakCards` into a 3rd tab (`高光` / `Peaks`) inside the sticky right inspector rail (with a matching `Flame` quick-open icon in the collapsed `56px` right icon rail), keeping compact sparsity warnings visible in the main column.
+  3. Added a 1-line Peak Quick-Jump Strip (`#1` / `#2` / `#3` compact start-timestamp pills + `详情 >`) above `EmotionChart` and locked desktop (`xl+`) workspace height (`xl:h-[calc(100vh-88px)]`) with flex-growing `EmotionChart` and `CommentInspector` comment lists.
+- **Verification**:
+  - Frontend build: `web/` `.\node_modules\.bin\tsc.cmd -b && .\node_modules\.bin\vite.cmd build` (`vite v8.4.2`, `index.js` `138.74 kB` gzip + async `echarts.js` `195.16 kB` gzip) -> **0 errors**.
+  - Offline suite: **154 / 154 passed** (`.venv\Scripts\python.exe -m pytest tests -q --tb=short --no-header`).
+  - OpenSpec strict validation: **12 / 12 passed** (`openspec validate --all --strict`).
+  - Headless Chrome CDP (`1366x768`, `1440x900` Light/Dark, `390x844` Mobile): **0 vertical/horizontal overflow** on desktop (`768/768` and `900/900`), peak strip unclipped (`431/431`), chart `top: 232px` stationary on modal open and tab switch, peak card click filters comments (`已选时段: 01:10`), left/right collapse expands canvas to `1210px`, mobile `0` horizontal overflow (`390/390`).
+
+---
+
 ## `2026-12-12T09:40:00-06:00` — Live Modal Cloud Deployment + FastEmbed Multilingual Model Fix + Studio Default Connection
 
 - **Live Modal Endpoint**: `https://alexxhchen-nu--danmakucurve-api-danmakuapiservice-serve.us-east.modal.run` (`alexxhchen-nu`, CPU memory snapshot)
