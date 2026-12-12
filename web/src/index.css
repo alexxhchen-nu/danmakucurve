@@ -246,6 +246,20 @@ select {
   }
 }
 
+/* Collapsible right-hand inspector desk grid on xl+ desktop */
+@media (min-width: 1280px) {
+  .desk-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 360px;
+    transition: grid-template-columns var(--spring-glide-duration) var(--spring-glide);
+  }
+
+  .desk-grid[data-inspector-collapsed="true"] {
+    grid-template-columns: minmax(0, 1fr) 56px;
+    transition: grid-template-columns 220ms var(--ease-out);
+  }
+}
+
 /* Indeterminate coral top loading progress bar */
 @keyframes loading-slide {
   0% {
@@ -302,7 +316,8 @@ select {
   .modal-panel,
   .theme-icon-wrap,
   .share-segment,
-  .studio-grid {
+  .studio-grid,
+  .desk-grid {
     transition-duration: 0.01ms !important;
     transform: none !important;
   }

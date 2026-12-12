@@ -1,7 +1,7 @@
 # HANDOFF.md — Live Session Handoff
 
-- **Last Updated**: `2026-12-08T17:24:00-06:00`
-- **Branch / Sync**: `main` (release `v1.4.1` @ `bd4c9cd`, including `BackendModal.tsx` redesign `29f8217`, PNA CORS + local port auto-probe `bd0a37d`, and `ce-compound` learning doc)
+- **Last Updated**: `2026-12-12T07:45:00-06:00`
+- **Branch / Sync**: `main` (release `v1.4.1` @ `bd4c9cd`, plus Editing Desk redesign `efdb668` and symmetric `[` / `]` collapsible left/right rails)
 - **Latest Live Release**: `v1.4.1` (tag `v1.4.1` @ `bd4c9cd`)
   - Online Studio: https://danmakucurve-studio.pages.dev
   - PyPI: https://pypi.org/project/danmakucurve/1.4.1/
@@ -16,6 +16,7 @@
 
 ## 1. What Is Complete & Shipped
 
+- **Analysis Results Editing Desk (`efdb668` + collapsible rails)**: Redesigned `web/` results workspace (Mobbin Explore -> Variation C, referencing Mixpanel, Steep, and Vimeo) with a compact Desk Header (inline metrics + clickable peak button + unified `Export` menu for PNG/CSV/JSON), relocated `EmotionDonutCard` + docked `CommentInspector` into a sticky right-hand two-tab rail (`弹幕原文` | `情绪构成`), symmetric `[` / `]` collapsible 56px desktop icon rails + mobile compact collapse bars, auto-expansion on peak click, refreshed `docs/studio_preview.png`, and bilingual Open-Source & Research Acknowledgments in `README.md`.
 - **v1.4.1 (`bd4c9cd`)**: Enabled Private Network Access CORS (`allow_private_network=True` via `inspect.signature` + outer HTTP fallback) and `test_private_network_access_preflight` (`bd0a37d`); shipped redesigned `BackendModal.tsx` with left category rail, provider dropdown, top-right Save, collapsible custom headers (`29f8217`), local port auto-probe (`8000` -> `8765` -> `8766`), bilingual diagnostics, and 1-click `uvx` launch box; recorded Starlette PNA CORS solution under `.compound-engineering/artifacts/solutions/integration-issues/`.
 
 - **v1.0.0 (`32535b6`)**: General research toolkit — platform-agnostic importers, external YAML taxonomies (`zh_danmaku_5`, `en_stream_emotions`, `classroom_feedback`), adaptive binning, peak summaries, `run_manifest.json`, SQLite WAL cache, resumable batch, Gradio web UI.
@@ -31,9 +32,8 @@
 
 ## 2. Next Up (Active Backlog)
 
-1. **Analysis Results Workspace Redesign (`web/src/App.tsx` results stage)**: Run Mobbin-backed exploration (once Mobbin plugin is added/enabled) or `design-mindset` layout pass across the KPI cards, emotion timeline, peak cards, and comment inspector.
-2. **Optional Default Live Modal Cloud Backend (`VITE_API_BASE`)**: Run `modal deploy modal_app.py` (or `MODAL_GPU=T4 modal deploy modal_app.py`) once and set `VITE_API_BASE` in Cloudflare Pages if you want public visitors to fetch live Bilibili URLs without connecting their own backend.
-3. **Quick `v1.4.1` smoke test**:
+1. **Optional Default Live Modal Cloud Backend (`VITE_API_BASE`)**: Run `modal deploy modal_app.py` (or `MODAL_GPU=T4 modal deploy modal_app.py`) once and set `VITE_API_BASE` in Cloudflare Pages if you want public visitors to fetch live Bilibili URLs without connecting their own backend.
+2. **Quick `v1.4.1` smoke test**:
    ```bash
    uvx --from "danmakucurve[api,discover]==1.4.1" danmakucurve-api
    ```

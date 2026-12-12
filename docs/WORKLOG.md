@@ -4,6 +4,22 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-12T07:45:00-06:00` — Analysis Results Editing Desk Redesign + Symmetric Collapsible Rails + README Credits
+
+- **Commits**: `efdb668` (Variation C Editing Desk) + follow-up commit (symmetric `[` / `]` collapsible rails, `docs/studio_preview.png`, `README.md` credits, continuity logs)
+- **Files / Scope**: `web/src/App.tsx`, `web/src/index.css`, `web/src/i18n.ts`, `web/src/components/EmotionChart.tsx`, `web/src/components/EmotionDonutCard.tsx`, `web/src/components/PeakCards.tsx`, `web/src/components/CommentInspector.tsx`, `docs/studio_preview.png`, `README.md`, `HANDOFF.md`, `docs/WORKLOG.md`.
+- **Key Changes & Decisions**:
+  1. Ran Mobbin Explore across web analytics workspaces (`Mixpanel`, `Steep`, `Vimeo`) and shipped Variation C (`efdb668`): replaced duplicated top mode pills and 4 detached KPI boxes with a compact Desk Header (inline metrics, clickable peak button, and unified `Export` menu for PNG/CSV/JSON), relocated `EmotionDonutCard` + docked `CommentInspector` into a sticky right-hand two-tab rail (`弹幕原文` | `情绪构成`), and synced `EmotionChart` / `PeakCards` clicks directly to the adjacent inspector.
+  2. Added symmetric collapsible behavior to both left (`[`) and right (`]`) panels across desktop (`56px` icon rails via `.studio-grid` / `.desk-grid` transitions) and mobile (`1`-line compact collapse bars), with automatic right-rail expansion when clicking any curve bin or peak card.
+  3. Refreshed `docs/studio_preview.png` (`1440x900 @ 2x`) and updated `README.md` with current test counts (`153`), Studio Editing Desk instructions, and bilingual Open-Source & Research Acknowledgments.
+- **Verification**:
+  - Frontend production build: `web/` `tsc -b && vite build` (`vite v8.4.2`, `index.js` `137.74 kB` gzip + `echarts.js` `195.16 kB` gzip) -> **0 errors**
+  - Local offline suite: **153 / 153 passed** (`.venv\Scripts\python.exe -m pytest tests -q --tb=short --no-header`)
+  - OpenSpec strict validation: **12 / 12 passed** (`openspec validate --all --strict`)
+  - Headless Chrome verification: Desktop (`1440x900`, Light & Dark) and Mobile (`390x844`) **0 horizontal overflow**, ECharts canvas expands smoothly (`628px` -> `932px` -> `1206px`), peak click auto-expands right inspector with `139` filtered comments.
+
+---
+
 ## `2026-12-08T17:24:00-06:00` — Release `v1.4.1` Live on PyPI (OIDC) & GitHub Releases + PNA CORS Learning
 
 - **Release Commit & Tag**: `bd4c9cd` / annotated tag `v1.4.1` (includes `29f8217` and `bd0a37d`)

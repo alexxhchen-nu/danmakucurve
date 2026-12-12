@@ -32,7 +32,7 @@
 ## Live Preview & Real Output
 
 <p align="center">
-  <img src="docs/studio_preview.png" alt="DanmakuCurve Studio Web UI with warm coral theme, built-in samples, and bilingual mode" width="100%">
+  <img src="docs/studio_preview.png" alt="DanmakuCurve Studio Editing Desk UI with collapsible left controls, interactive emotion curve, peak cards, and right two-tab comment & breakdown inspector" width="100%">
 </p>
 
 <details>
@@ -52,8 +52,8 @@
 
 | Track | Best For | Start in 30 Seconds |
 |---|---|---|
-| **Online Studio** | Non-developers, quick exploration, zero install | Open **[danmakucurve-studio.pages.dev](https://danmakucurve-studio.pages.dev)** — click any built-in sample immediately with zero backend setup |
-| **Local / Colab Engine** | Your own Bilibili URLs, local files, Qwen GPU or External LLM API | Run `uvx --from "danmakucurve[api]" danmakucurve-api --port 8000` (or launch free Colab T4 GPU via [docs/web-deploy.md](docs/web-deploy.md)) |
+| **Online Studio** | Non-developers, quick exploration, zero install | Open **[danmakucurve-studio.pages.dev](https://danmakucurve-studio.pages.dev)** — click any built-in sample immediately with zero backend setup (with collapsible `[` / `]` left & right panels, 3 emotion modes, and PNG/CSV/JSON export) |
+| **Local / Colab / Modal Engine** | Your own Bilibili URLs, local files, BGE/E5 semantic discovery, Qwen GPU, or External LLM API | Run `uvx --from "danmakucurve[api,discover]" danmakucurve-api --port 8000`, deploy `modal_app.py`, or launch free Colab T4 GPU via [docs/web-deploy.md](docs/web-deploy.md) |
 | **CLI & Python** | Batch studies, proportion calibration, cross-genre validation | `uvx danmakucurve --help` or `pip install danmakucurve` |
 
 > Need a step-by-step walkthrough? Read the bilingual **[User Tutorial (`docs/tutorial.md`)](docs/tutorial.md#english)** covering both Non-Developer and Researcher tracks.
@@ -100,7 +100,7 @@ danmakucurve-validate evaluate --csv output/annotation_completed.csv
 # Classic Gradio Web UI (or double-click launch_web.bat / launch_web.command)
 uvx --from "danmakucurve[web]" danmakucurve-web
 
-# Full offline test suite (136 tests)
+# Full offline test suite (153 tests)
 pytest tests -v
 ```
 
@@ -151,8 +151,8 @@ flowchart LR
 
 | 方式 | 适合人群 | 30 秒上手 |
 |---|---|---|
-| **在线 Studio 工作台** | 非技术用户、快速体验、零安装 | 直接打开 **[danmakucurve-studio.pages.dev](https://danmakucurve-studio.pages.dev)**，零配置点内置样例秒看交互曲线 |
-| **连接本机 / Colab 引擎** | 分析自己的 B 站链接、本地文件、跑 Qwen 或外部大模型 | 本机运行 `uvx --from "danmakucurve[api]" danmakucurve-api --port 8000`，或按 [部署手册](docs/web-deploy.md) 一键启动免费 Colab T4 GPU |
+| **在线 Studio 工作台** | 非技术用户、快速体验、零安装 | 直接打开 **[danmakucurve-studio.pages.dev](https://danmakucurve-studio.pages.dev)**，零配置点内置样例秒看交互曲线，支持左右双栏快捷折叠（`[` / `]`）、三种情绪模式与 PNG/CSV/JSON 导出 |
+| **连接本机 / Colab / Modal 引擎** | 分析自己的 B 站链接、本地文件、语义自动识别、跑 Qwen 或外部大模型 | 本机运行 `uvx --from "danmakucurve[api,discover]" danmakucurve-api --port 8000`，部署 `modal_app.py`，或按 [部署手册](docs/web-deploy.md) 一键启动免费 Colab T4 GPU |
 | **命令行与 Python** | 论文级批量分析、比例校准、跨垂类验证 | `uvx danmakucurve --help` 或 `pip install danmakucurve` |
 
 > 第一次使用？推荐先看双语分步 **[使用教程（`docs/tutorial.md`）](docs/tutorial.md#简体中文)**，已区分「非技术用户版」与「开发者与研究者版」。
@@ -173,8 +173,8 @@ danmakucurve --input comments.csv --taxonomy classroom_feedback --relative-progr
 danmakucurve --batch data/sample_BV1JjZsYHEHE.xml data/sample_BV1614y197xJ.xml --proportion --show-neutral --resume
 ```
 
-- 默认采用「规则 + 词表」毫秒级离线运行；加 `--llm` 启用本地 Qwen 软概率标注，加 `--vllm` 启用前缀缓存批量推理，或在网页研究者模式填入 DeepSeek / Gemini / OpenAI / OpenRouter 等任意 OpenAI 兼容接口（API Key 仅存内存，绝不落盘）。
-- 本地完整离线测试：`pytest tests -v`（136 项全过）。
+- 默认采用「规则 + 词表」毫秒级离线运行；加 `--llm` 启用本地 Qwen 软概率标注，加 `--vllm` 启用前缀缓存批量推理，或在 Studio 工作台切换「默认情绪 / 自动识别 / 手动」，也可通过「接入模型与算力」填入 DeepSeek / Gemini / OpenAI / OpenRouter 等任意兼容接口（API Key 仅存当前页面内存，绝不落盘）。
+- 本地完整离线测试：`pytest tests -v`（153 项全过）。
 
 ### 3. 适用范围与已知局限
 
@@ -188,14 +188,24 @@ danmakucurve --batch data/sample_BV1JjZsYHEHE.xml data/sample_BV1614y197xJ.xml -
 
 | Module | Responsibility |
 |---|---|
-| `web/` & `api.py` | Decoupled React + Vite + ECharts Studio UI & CORS FastAPI backend (`danmakucurve-api`) |
+| `web/` & `api.py` | Decoupled React + Vite + ECharts Studio UI & CORS/PNA FastAPI backend (`danmakucurve-api`) |
+| `modal_app.py`, `Dockerfile` | Serverless GPU/CPU ASGI deployment (`@modal.asgi_app()` + memory snapshot) & container image |
 | `danmaku.py`, `importers.py`, `adapters.py` | Bilibili/Niconico XML, YouTube/Twitch JSON, generic CSV/JSONL loaders |
-| `taxonomy.py`, `taxonomies/` | External YAML taxonomy loader & built-in templates |
+| `taxonomy.py`, `discover.py`, `taxonomies/` | External YAML taxonomy loader, affective ontology auto-discovery, & built-in templates |
 | `label.py`, `llm_label.py`, `vllm_label.py`, `distill.py` | Rule/lexicon baseline, Qwen HF/vLLM soft-prob scoring, optional CPU student distillation |
 | `curve.py`, `calibrate.py`, `validate.py` | Adaptive/relative binning, peak summaries, simplex/temperature calibration, IAA & cross-genre eval |
 | `run.py`, `batch.py`, `cache.py`, `manifest.py`, `app.py` | CLI, resumable batch runner, SQLite WAL cache, `run_manifest.json`, classic Gradio UI |
 | `DanmakuCurve.ipynb`, `make_notebook.py` | Self-contained Google Colab GPU notebook & deterministic generator |
 | `CITATION.cff`, `docs/` | Academic citation metadata, bilingual tutorial, Cloudflare/Colab deploy guide, CSS methodology |
+
+## 🙏 Acknowledgments & Open-Source Credits / 致谢与开源生态
+
+DanmakuCurve stands on the shoulders of open-source libraries, academic emotion taxonomies, and product design communities:
+
+- **Affective Ontologies & Research / 情感本体与学术研究**：[GoEmotions](https://research.google/blog/goemotions-a-dataset-for-fine-grained-emotion-classification/) (Demszky et al., ACL 2020)、Cowen & Keltner (PNAS 2017)、大连理工大学中文情感词汇本体库 (DLUT Chinese Emotion Ontology)
+- **Python, NLP & ML Ecosystem / 后端与算法生态**：[FastAPI](https://fastapi.tiangolo.com/)、[Starlette](https://www.starlette.io/)、[Uvicorn](https://www.uvicorn.org/)、[NumPy](https://numpy.org/)、[PyYAML](https://pyyaml.org/)、[Matplotlib](https://matplotlib.org/)、[jieba](https://github.com/fxsjy/jieba)、[cnsenti](https://github.com/thunderhit/cnsenti)、[Qdrant fastembed](https://github.com/qdrant/fastembed) (`BAAI/bge-small-zh-v1.5`, `intfloat/multilingual-e5-small`, ONNX Runtime)、[scikit-learn](https://scikit-learn.org/)、[PyTorch](https://pytorch.org/)、[Hugging Face transformers](https://github.com/huggingface/transformers)、[Qwen2.5](https://github.com/QwenLM/Qwen2.5)、[vLLM](https://github.com/vllm-project/vllm)、[Gradio](https://www.gradio.app/)、[pytest](https://docs.pytest.org/)、[Astral uv](https://docs.astral.sh/uv/)
+- **Web Studio & Infrastructure / 前端与云原生部署**：[React](https://react.dev/)、[Vite](https://vite.dev/)、[TypeScript](https://www.typescriptlang.org/)、[Tailwind CSS](https://tailwindcss.com/)、[Apache ECharts](https://echarts.apache.org/)、[Motion](https://motion.dev/) (`motion/react` & `oil-motion-effect`)、[Lucide Icons](https://lucide.dev/)、Cal Sans / Inter / Noto Sans SC、[Cloudflare Pages](https://pages.cloudflare.com/)、[Modal](https://modal.com/)、[Google Colab](https://colab.research.google.com/)
+- **Engineering & UI Workflow / 工程规范与界面参考**：[OpenSpec](https://github.com/Fission-AI/OpenSpec)、[Compound Engineering](https://every.to/)，以及基于 [Mobbin](https://mobbin.com/) 真实产品工作区模式参考（Mixpanel、Steep、Vimeo、Intercom、Midjourney）
 
 ## License
 

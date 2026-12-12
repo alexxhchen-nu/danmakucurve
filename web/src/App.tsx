@@ -13,11 +13,15 @@ import {
   Globe,
   Link2,
   Loader2,
+  MessageSquare,
   Moon,
   Music2,
   PanelLeftClose,
   PanelLeftOpen,
+  PanelRightClose,
+  PanelRightOpen,
   Pencil,
+  PieChart,
   Play,
   PlugZap,
   Plus,
@@ -158,6 +162,13 @@ export default function App() {
       return false;
     }
   });
+  const [inspectorCollapsed, setInspectorCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("danmakucurve_inspector_collapsed") === "true";
+    } catch {
+      return false;
+    }
+  });
 
   // Backend connection state
   const [apiBase, setApiBase] = useState<string>(() => getStoredApiBase());
@@ -244,16 +255,29 @@ export default function App() {
   }, [sidebarCollapsed]);
 
   useEffect(() => {
+    try {
+      localStorage.setItem("danmakucurve_inspector_collapsed", String(inspectorCollapsed));
+    } catch {
+      // ignore
+    }
+  }, [inspectorCollapsed]);
+
+  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && exportMenuOpen) {
         setExportMenuOpen(false);
         return;
       }
-      if (e.key !== "[" || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key !== "[" && e.key !== "]") return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       e.preventDefault();
-      setSidebarCollapsed((prev) => !prev);
+      if (e.key === "[") {
+        setSidebarCollapsed((prev) => !prev);
+      } else {
+        setInspectorCollapsed((prev) => !prev);
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -1082,9 +1106,39 @@ export default function App() {
         >
           <aside
             className={`rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden ${
-              sidebarCollapsed ? "p-4 lg:p-2" : "p-4"
+              sidebarCollapsed ? "px-3.5 py-2.5 lg:p-2" : "p-4"
             }`}
           >
+            {/* Mobile Compact Collapsed Bar */}
+            {sidebarCollapsed && (
+              <div className="flex lg:hidden items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-primary)] truncate">
+                  <Database className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" strokeWidth={1.8} />
+                  <span className="truncate">
+                    {sourceType === "sample"
+                      ? cleanSampleTitle(
+                          (presets?.samples.find((s) => s.id === sampleId)?.[
+                            lang === "zh" ? "title_zh" : "title_en"
+                          ] || t.tabSample)
+                        )
+                      : sourceType === "bilibili"
+                      ? bilibiliUrl.trim() || t.tabBilibili
+                      : uploadedFile?.name || t.tabUpload}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSidebarCollapsed(false)}
+                  title={t.expandPanel}
+                  aria-label={t.expandPanel}
+                  className="pressable min-h-[40px] px-2.5 rounded-lg inline-flex items-center gap-1 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer shrink-0"
+                >
+                  <PanelLeftOpen className="w-4 h-4" strokeWidth={1.8} />
+                  <span>{t.sourceHeading}</span>
+                </button>
+              </div>
+            )}
+
             {/* Desktop Collapsed 56px Icon Rail */}
             {sidebarCollapsed && (
               <div className="hidden lg:flex flex-col items-center gap-2 py-1">
@@ -1146,7 +1200,7 @@ export default function App() {
             )}
 
             {/* Full Controls Content */}
-            <div className={`space-y-4 ${sidebarCollapsed ? "lg:hidden" : ""}`}>
+            <div className={`space-y-4 ${sidebarCollapsed ? "hidden" : ""}`}>
               {/* 1. Data Source */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
@@ -1159,7 +1213,7 @@ export default function App() {
                     onClick={() => setSidebarCollapsed(true)}
                     title={t.collapsePanel}
                     aria-label={t.collapsePanel}
-                    className="pressable hidden lg:inline-flex items-center justify-center w-7 h-7 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+                    className="pressable inline-flex items-center justify-center w-8 h-8 lg:w-7 lg:h-7 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
                   >
                     <PanelLeftClose className="w-4 h-4" strokeWidth={1.8} />
                   </button>
@@ -1817,11 +1871,12 @@ export default function App() {
             </section>
           )}
 
-          {/* Results Editing Desk: Left Main Curve + Peaks, Right Docked Tabbed Inspector */}
+          {/* Results Editing Desk: Left Main Curve + Peaks, Right Docked Collapsible Tabbed Inspector */}
           {result && (
             <div
               key={`${result.meta.source_ref}-${result.meta.elapsed_sec}`}
-              className="animate-stage-enter grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-4 items-start"
+              data-inspector-collapsed={inspectorCollapsed ? "true" : "false"}
+              className="desk-grid animate-stage-enter grid grid-cols-1 gap-4 items-start"
             >
               {/* Left Primary Analytical Column */}
               <div className="min-w-0 space-y-4">
@@ -1869,7 +1924,10 @@ export default function App() {
                               const bin = result.peaks[0].bin_index;
                               const next = selectedBin === bin ? null : bin;
                               setSelectedBin(next);
-                              if (next !== null) setInspectorTab("comments");
+                              if (next !== null) {
+                                setInspectorTab("comments");
+                                setInspectorCollapsed(false);
+                              }
                             }}
                             className={`pressable inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-xs cursor-pointer ${
                               selectedBin === result.peaks[0].bin_index
@@ -1987,7 +2045,10 @@ export default function App() {
                     selectedBin={selectedBin}
                     onSelectBin={(idx) => {
                       setSelectedBin(idx);
-                      if (idx !== null) setInspectorTab("comments");
+                      if (idx !== null) {
+                        setInspectorTab("comments");
+                        setInspectorCollapsed(false);
+                      }
                     }}
                     onToggleProportion={setProportion}
                     onToggleShowNeutral={setShowNeutral}
@@ -2004,66 +2065,164 @@ export default function App() {
                     onSelectBin={(idx) => {
                       const next = idx === selectedBin ? null : idx;
                       setSelectedBin(next);
-                      if (next !== null) setInspectorTab("comments");
+                      if (next !== null) {
+                        setInspectorTab("comments");
+                        setInspectorCollapsed(false);
+                      }
                     }}
                   />
                 )}
               </div>
 
-              {/* Right Docked Sticky Two-Tab Inspector Rail */}
-              <aside className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden xl:sticky xl:top-[76px] xl:max-h-[calc(100vh-96px)] flex flex-col">
-                <div
-                  role="tablist"
-                  aria-label={t.inspectorTitle}
-                  className="grid grid-cols-2 border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] shrink-0"
-                >
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={inspectorTab === "comments"}
-                    onClick={() => setInspectorTab("comments")}
-                    className={`pressable min-h-[44px] sm:min-h-[40px] px-3 py-2 text-xs truncate cursor-pointer ${
-                      inspectorTab === "comments"
-                        ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold shadow-[inset_0_-2px_0_var(--accent-primary)]"
-                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                    }`}
-                  >
-                    {t.tabComments} ({result.meta.total.toLocaleString()})
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={inspectorTab === "breakdown"}
-                    onClick={() => setInspectorTab("breakdown")}
-                    className={`pressable min-h-[44px] sm:min-h-[40px] px-3 py-2 text-xs truncate cursor-pointer ${
-                      inspectorTab === "breakdown"
-                        ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold shadow-[inset_0_-2px_0_var(--accent-primary)]"
-                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                    }`}
-                  >
-                    {t.tabBreakdown} · {emotionalTotal.toLocaleString()}
-                  </button>
-                </div>
+              {/* Right Docked Sticky Two-Tab Inspector Rail (Collapsible to 56px on xl+) */}
+              <aside
+                className={`rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden xl:sticky xl:top-[76px] flex flex-col ${
+                  inspectorCollapsed
+                    ? "xl:overflow-y-hidden"
+                    : "xl:max-h-[calc(100vh-96px)]"
+                }`}
+              >
+                {inspectorCollapsed ? (
+                  <>
+                    {/* Desktop Collapsed 56px Right Icon Rail */}
+                    <div className="hidden xl:flex flex-col items-center gap-2 py-2.5 px-1">
+                      <button
+                        type="button"
+                        onClick={() => setInspectorCollapsed(false)}
+                        title={t.expandInspector}
+                        aria-label={t.expandInspector}
+                        className="pressable w-9 h-9 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+                      >
+                        <PanelRightOpen className="w-4 h-4" strokeWidth={1.8} />
+                      </button>
 
-                <div className="min-h-0 flex-1 overflow-y-auto">
-                  {inspectorTab === "comments" ? (
-                    <CommentInspector
-                      docked
-                      result={result}
-                      lang={lang}
-                      selectedBin={selectedBin}
-                      onClearBin={() => setSelectedBin(null)}
-                    />
-                  ) : (
-                    <EmotionDonutCard
-                      embedded
-                      result={result}
-                      lang={lang}
-                      presets={presets}
-                      customRows={customRows}
-                    />
-                  )}
-                </div>
+                      <div className="w-5 h-px bg-[var(--border-hairline)] my-0.5" />
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setInspectorTab("comments");
+                          setInspectorCollapsed(false);
+                        }}
+                        title={`${t.tabComments} (${result.meta.total.toLocaleString()})`}
+                        aria-label={t.tabComments}
+                        className={`relative pressable w-9 h-9 rounded-lg flex items-center justify-center cursor-pointer ${
+                          inspectorTab === "comments"
+                            ? "bg-[var(--accent-soft)] text-[var(--accent-primary)]"
+                            : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                        }`}
+                      >
+                        <MessageSquare className="w-4 h-4" strokeWidth={1.8} />
+                        {selectedBin !== null && (
+                          <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[var(--accent-primary)]" />
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setInspectorTab("breakdown");
+                          setInspectorCollapsed(false);
+                        }}
+                        title={`${t.tabBreakdown} · ${emotionalTotal.toLocaleString()}`}
+                        aria-label={t.tabBreakdown}
+                        className={`pressable w-9 h-9 rounded-lg flex items-center justify-center cursor-pointer ${
+                          inspectorTab === "breakdown"
+                            ? "bg-[var(--accent-soft)] text-[var(--accent-primary)]"
+                            : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                        }`}
+                      >
+                        <PieChart className="w-4 h-4" strokeWidth={1.8} />
+                      </button>
+                    </div>
+
+                    {/* Mobile / Tablet Compact Collapsed Bar */}
+                    <div className="flex xl:hidden items-center justify-between gap-2 px-3.5 py-2.5">
+                      <span className="inline-flex items-center gap-2 text-xs font-medium text-[var(--text-primary)] truncate">
+                        <MessageSquare className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" strokeWidth={1.8} />
+                        <span className="truncate">
+                          {t.tabComments} ({result.meta.total.toLocaleString()}) · {t.tabBreakdown}
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setInspectorCollapsed(false)}
+                        title={t.expandInspector}
+                        aria-label={t.expandInspector}
+                        className="pressable min-h-[40px] px-2.5 rounded-lg inline-flex items-center gap-1 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer shrink-0"
+                      >
+                        <PanelRightOpen className="w-4 h-4" strokeWidth={1.8} />
+                        <span>{t.inspectorTitle}</span>
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex items-stretch border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] shrink-0">
+                      <div
+                        role="tablist"
+                        aria-label={t.inspectorTitle}
+                        className="flex-1 grid grid-cols-2 min-w-0"
+                      >
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={inspectorTab === "comments"}
+                          onClick={() => setInspectorTab("comments")}
+                          className={`pressable min-h-[44px] sm:min-h-[40px] px-3 py-2 text-xs truncate cursor-pointer ${
+                            inspectorTab === "comments"
+                              ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold shadow-[inset_0_-2px_0_var(--accent-primary)]"
+                              : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                          }`}
+                        >
+                          {t.tabComments} ({result.meta.total.toLocaleString()})
+                        </button>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={inspectorTab === "breakdown"}
+                          onClick={() => setInspectorTab("breakdown")}
+                          className={`pressable min-h-[44px] sm:min-h-[40px] px-3 py-2 text-xs truncate cursor-pointer ${
+                            inspectorTab === "breakdown"
+                              ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold shadow-[inset_0_-2px_0_var(--accent-primary)]"
+                              : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                          }`}
+                        >
+                          {t.tabBreakdown} · {emotionalTotal.toLocaleString()}
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setInspectorCollapsed(true)}
+                        title={t.collapseInspector}
+                        aria-label={t.collapseInspector}
+                        className="pressable inline-flex items-center justify-center w-11 sm:w-9 shrink-0 border-l border-[var(--border-hairline)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)] cursor-pointer"
+                      >
+                        <PanelRightClose className="w-4 h-4" strokeWidth={1.8} />
+                      </button>
+                    </div>
+
+                    <div className="min-h-0 flex-1 overflow-y-auto">
+                      {inspectorTab === "comments" ? (
+                        <CommentInspector
+                          docked
+                          result={result}
+                          lang={lang}
+                          selectedBin={selectedBin}
+                          onClearBin={() => setSelectedBin(null)}
+                        />
+                      ) : (
+                        <EmotionDonutCard
+                          embedded
+                          result={result}
+                          lang={lang}
+                          presets={presets}
+                          customRows={customRows}
+                        />
+                      )}
+                    </div>
+                  </>
+                )}
               </aside>
             </div>
           )}
