@@ -86,9 +86,12 @@ def main(argv=None):
     src = ap.add_mutually_exclusive_group(required=True)
     src.add_argument("--url", help="B 站视频链接或 BV 号")
     src.add_argument("--xml", help="已保存的弹幕 XML 文件")
-    src.add_argument("--input", help="平台无关语料文件（支持 .xml / .csv / .jsonl / .ndjson / .json）")
+    src.add_argument("--input", help="平台无关语料文件（支持 .xml / .csv / .jsonl / .ndjson / .json / .srt / .vtt / .info.json）")
     src.add_argument("--batch", nargs="+", help="多视频批量模式：多个链接/BV 号/XML/CSV/JSONL/JSON 路径，或单个 .txt 清单文件")
-    ap.add_argument("--platform", choices=["auto", "bilibili", "youtube", "twitch", "niconico"], default="auto", help="输入语料来源平台（默认 auto 自动探测）")
+    ap.add_argument("--extra-input", nargs="+", default=None, help="可选：同场视频附加轨道文件（如 .srt/.vtt/.info.json/.live_chat.json）")
+    ap.add_argument("--align-comments", action="store_true", help="将无时间戳评论通过句向量对齐至字幕时间窗口（自动隔离泛评）")
+    ap.add_argument("--backdrop-mode", choices=["count", "heatmap"], default="count", help="底层参考柱模式：count（条数，默认）或 heatmap（YouTube 重播热度）")
+    ap.add_argument("--platform", choices=["auto", "bilibili", "youtube", "youtube_info", "twitch", "niconico"], default="auto", help="输入语料来源平台（默认 auto 自动探测）")
     ap.add_argument("--time-col", default=None, help="自定义 CSV/JSONL 时间列名（默认自动探测 video_sec/sec/秒/timestamp）")
     ap.add_argument("--text-col", default=None, help="自定义 CSV/JSONL 文本列名（默认自动探测 text/弹幕/content）")
     ap.add_argument("--send-time-col", default=None, help="自定义发送时间列名（配合 --include-meta 使用）")
@@ -218,6 +221,7 @@ def main(argv=None):
 
     cache_obj = None if a.no_cache else DanmakuCache(a.cache_db)
     cache_stats = {"enabled": not a.no_cache, "fetch_hit": False, "label_hits": 0, "label_misses": 0}
+    track_bundle = None
     try:
         if a.url:
             bvid = None
@@ -256,15 +260,45 @@ def main(argv=None):
             input_source = src_path
             input_fmt = "xml" if a.xml else detect_format(src_path)
             input_digest = sha256_file(src_path) if os.path.isfile(src_path) else None
-            rows, metadata = load_corpus(
-                src_path,
-                fmt=input_fmt,
-                col_map=col_map,
-                include_meta=a.include_meta,
-                bucket_sec=a.meta_bucket_sec,
-                primary_salt=a.meta_salt,
-                platform=a.platform,
-            )
+            use_multitrack = bool(a.extra_input) or a.platform == "youtube_info" or str(src_path).lower().endswith(".info.json")
+            if use_multitrack:
+                from youtube_tracks import align_comments_to_transcript, assemble_youtube_tracks
+
+                src_list = [src_path] + list(a.extra_input or [])
+                track_bundle = assemble_youtube_tracks(
+                    src_list,
+                    include_meta=a.include_meta,
+                    bucket_sec=a.meta_bucket_sec,
+                    primary_salt=a.meta_salt,
+                )
+                if a.align_comments and track_bundle.transcript and track_bundle.untimestamped_comments:
+                    aligned, unaligned, rep = align_comments_to_transcript(
+                        track_bundle.untimestamped_comments,
+                        track_bundle.transcript,
+                        lang=a.lang,
+                        cache=cache_obj,
+                    )
+                    track_bundle.aligned_comments = aligned
+                    track_bundle.unaligned_global = unaligned
+                    track_bundle.alignment_report = rep
+                p_name, rows, s_name, _ = track_bundle.resolve_tracks()
+                track_bundle.primary_track_name = p_name
+                track_bundle.secondary_track_name = s_name
+                if track_bundle.title:
+                    title = track_bundle.title
+                metadata = None
+                if not rows:
+                    raise SystemExit("多轨数据包中没有可用的时间对齐记录。")
+            else:
+                rows, metadata = load_corpus(
+                    src_path,
+                    fmt=input_fmt,
+                    col_map=col_map,
+                    include_meta=a.include_meta,
+                    bucket_sec=a.meta_bucket_sec,
+                    primary_salt=a.meta_salt,
+                    platform=a.platform,
+                )
 
         if a.discover_taxonomy:
             from discover import discover_taxonomy
@@ -398,6 +432,9 @@ def main(argv=None):
             if cal_result is not None
             else None
         ),
+        heatmap=(track_bundle.heatmap if track_bundle is not None else None),
+        chapters=(track_bundle.chapters if track_bundle is not None else None),
+        backdrop_mode=a.backdrop_mode,
     )
     peak_summary = summarize_peaks(
         labeled,
@@ -448,6 +485,7 @@ def main(argv=None):
             "bootstrap_n": a.bootstrap_n if a.calibrate else None,
             "seed": a.seed if a.calibrate else None,
         },
+        multitrack=(track_bundle.to_summary_dict() if track_bundle is not None else None),
     )
     manifest_path = write_manifest(manifest_dir, manifest_data)
 

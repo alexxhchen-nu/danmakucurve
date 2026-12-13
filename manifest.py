@@ -96,6 +96,7 @@ def build_single_manifest(
     elapsed_sec=0.0,
     outputs=None,
     stage2=None,
+    multitrack=None,
 ):
     counts = dict(label_counts or {})
     if taxonomy is not None:
@@ -118,7 +119,7 @@ def build_single_manifest(
     non_default = sum(v for k, v in counts.items() if k != default_label)
     coverage = round(non_default / total_records, 4) if total_records > 0 else 0.0
 
-    return sanitize_manifest({
+    payload = {
         "schema_version": "1.0",
         "mode": "single",
         "tool_version": TOOL_VERSION,
@@ -156,7 +157,10 @@ def build_single_manifest(
         "stage2": _build_stage2_block(stage2),
         "elapsed_sec": round(float(elapsed_sec), 3),
         "outputs": outputs or {},
-    })
+    }
+    if multitrack is not None:
+        payload["multitrack"] = multitrack
+    return sanitize_manifest(payload)
 
 
 def build_batch_manifest(
@@ -178,6 +182,7 @@ def build_batch_manifest(
     elapsed_sec=0.0,
     outputs=None,
     stage2=None,
+    multitrack=None,
 ):
     if taxonomy is not None:
         tax_info = {

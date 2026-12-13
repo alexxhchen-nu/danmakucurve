@@ -102,6 +102,7 @@ py-modules = [
     "validate",
     "app",
     "api",
+    "youtube_tracks",
 ]
 packages = ["taxonomies", "data"]
 

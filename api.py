@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter, deque
+from dataclasses import asdict
 import importlib.util
 import inspect
 import ipaddress
@@ -34,6 +35,8 @@ from curve import (
     _fmt_mmss,
     bin_counts,
     bin_relative_progress,
+    project_chapters_to_bins,
+    project_heatmap_to_bins,
     resolve_bin_sec,
     summarize_peaks,
 )
@@ -52,6 +55,14 @@ from importers import detect_format, load_corpus
 from label import label_all
 from manifest import TOOL_VERSION, build_single_manifest, sha256_text
 from taxonomy import BUILTIN_NAMES, build_taxonomy_from_rows, load_taxonomy
+from youtube_tracks import (
+    YOUTUBE_COMMENT_THREADS_URL,
+    TrackBundle,
+    align_comments_to_transcript,
+    assemble_youtube_tracks,
+    fetch_youtube_api_comments,
+    validate_youtube_api_url,
+)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.path.join(HERE, "data")
@@ -383,6 +394,9 @@ def _resolve_taxonomy(taxonomy_id: str, custom_taxonomy_json: Optional[str]):
     return load_taxonomy(taxonomy_id)
 
 
+_ALLOWED_UPLOAD_EXTS = {".xml", ".csv", ".jsonl", ".ndjson", ".json", ".srt", ".vtt"}
+
+
 def _load_source_items(
     source_type: str,
     sample_id: Optional[str],
@@ -432,16 +446,16 @@ def _load_source_items(
 
     if source_type == "upload":
         if not upload_bytes:
-            raise HTTPException(status_code=400, detail="Please upload a danmaku or chat file.")
+            raise HTTPException(status_code=400, detail="Please upload a danmaku, subtitle, or chat file.")
         if len(upload_bytes) > MAX_UPLOAD_BYTES:
             raise HTTPException(status_code=413, detail="Uploaded file exceeds 20 MB limit.")
         safe_name = os.path.basename(upload_filename or "uploaded.csv")
         _, ext = os.path.splitext(safe_name)
         ext = ext.lower() if ext else ".csv"
-        if ext not in {".xml", ".csv", ".jsonl", ".ndjson", ".json"}:
+        if ext not in _ALLOWED_UPLOAD_EXTS:
             raise HTTPException(
                 status_code=400,
-                detail=f"Unsupported file extension {ext!r}. Use .xml, .csv, .jsonl, .ndjson, or .json.",
+                detail=f"Unsupported file extension {ext!r}. Use .xml, .csv, .jsonl, .ndjson, .json, .srt, or .vtt.",
             )
         tmp_path = None
         try:
@@ -459,6 +473,87 @@ def _load_source_items(
         return items, title_override or stem, fmt, safe_name
 
     raise HTTPException(status_code=400, detail=f"Unsupported source_type: {source_type!r}")
+
+
+def _validate_upload_pair(upload_filename: Optional[str], upload_bytes: bytes) -> tuple[str, bytes]:
+    if not upload_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+    if len(upload_bytes) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Uploaded file exceeds 20 MB limit.")
+    safe_name = os.path.basename(upload_filename or "uploaded.csv")
+    _, ext = os.path.splitext(safe_name)
+    ext = ext.lower() if ext else ".csv"
+    if ext not in _ALLOWED_UPLOAD_EXTS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported file extension {ext!r}. Use .xml, .csv, .jsonl, .ndjson, .json, .srt, or .vtt.",
+        )
+    return safe_name, upload_bytes
+
+
+async def _label_items_async(
+    items,
+    *,
+    taxonomy,
+    backend_clean: str,
+    model_name: Optional[str],
+    api_base_url: Optional[str],
+    api_key: Optional[str],
+    api_protocol: str,
+    auth_header: str,
+    custom_headers_json: Optional[str],
+    lang: str,
+):
+    """统一执行单轨或多轨对比语料的分类标注，返回 (labeled, chosen_model)。"""
+    chosen_model = None
+    if backend_clean == "semantic":
+        sem_lang = detect_semantic_lang([str(r[1]) for r in items], lang=lang)
+        chosen_model = SEMANTIC_MODEL_SPECS[sem_lang]["model_id"]
+
+        def _run_sem_score():
+            with DanmakuCache(_resolve_cache_path()) as cache_db:
+                return score_corpus_semantic(items, taxonomy=taxonomy, cache=cache_db, lang=sem_lang)
+
+        try:
+            labeled = await run_in_threadpool(_run_sem_score)
+        except (ImportError, OSError, RuntimeError) as exc:
+            raise HTTPException(
+                status_code=503,
+                detail=f"Semantic backend requires fastembed: {exc}. Install with pip install \"danmakucurve[discover]\".",
+            ) from exc
+        return labeled, chosen_model
+
+    if backend_clean == "openai":
+        _, _, resolved_mod = _resolve_openai_creds(api_base_url, api_key, model_name)
+        chosen_model = resolved_mod
+        labeled = _label_with_openai_compat(
+            items=items,
+            taxonomy=taxonomy,
+            api_base_url=api_base_url or "",
+            api_key=api_key or "",
+            model_name=chosen_model,
+            api_protocol=api_protocol,
+            auth_header=auth_header,
+            custom_headers=custom_headers_json,
+        )
+        return labeled, chosen_model
+
+    if backend_clean in {"hf", "vllm"}:
+        caps = _detect_capabilities()
+        if backend_clean not in caps["backends"]:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Backend '{backend_clean}' is not installed on this server. Available: {caps['backends']}",
+            )
+        chosen_model = (model_name or MODEL_CHOICES[0]).strip()
+        try:
+            labeler = _get_llm_labeler(backend_clean, chosen_model, taxonomy)
+            labeled = label_all(items, llm_labeler=labeler, taxonomy=taxonomy)
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"LLM labeling failed: {exc}") from exc
+        return labeled, chosen_model
+
+    return label_all(items, taxonomy=taxonomy), None
 
 
 def create_app() -> FastAPI:
@@ -655,6 +750,7 @@ def create_app() -> FastAPI:
         sample_id: Optional[str] = Form(None),
         url: Optional[str] = Form(None),
         file: Optional[UploadFile] = File(None),
+        extra_files: Optional[list[UploadFile]] = File(None),
         taxonomy_id: str = Form("zh_danmaku_5"),
         custom_taxonomy_json: Optional[str] = Form(None),
         bin_sec: str = Form("auto"),
@@ -668,21 +764,155 @@ def create_app() -> FastAPI:
         custom_headers_json: Optional[str] = Form(None),
         title: Optional[str] = Form(None),
         lang: str = Form("auto"),
+        align_comments: bool = Form(False),
+        backdrop_mode: str = Form("count"),
+        compare_track: str = Form("auto"),
+        youtube_api_key: Optional[str] = Form(None),
+        youtube_api_endpoint: Optional[str] = Form(None),
     ):
         _enforce_rate_limit(request)
         t0 = time.perf_counter()
         upload_bytes = await file.read() if file is not None else None
         upload_filename = file.filename if file is not None else None
 
+        extra_pairs: list[tuple[str, bytes]] = []
+        for ef in (extra_files or []):
+            eb = await ef.read()
+            if eb:
+                extra_pairs.append(_validate_upload_pair(ef.filename, eb))
+
+        backdrop_clean = (backdrop_mode or "count").strip().lower()
+        if backdrop_clean not in {"count", "heatmap"}:
+            raise HTTPException(status_code=400, detail=f"Unsupported backdrop_mode: {backdrop_mode!r}")
+        compare_clean = (compare_track or "auto").strip().lower()
+
+        # Always validate any supplied YouTube API endpoint up front to enforce strict www.googleapis.com whitelist
+        eff_yt_endpoint = (youtube_api_endpoint or "").strip() or YOUTUBE_COMMENT_THREADS_URL
+        if youtube_api_endpoint is not None or source_type == "youtube":
+            try:
+                validate_youtube_api_url(eff_yt_endpoint)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+
         taxonomy = _resolve_taxonomy(taxonomy_id, custom_taxonomy_json)
-        items, resolved_title, source_format, source_ref = _load_source_items(
-            source_type=source_type,
-            sample_id=sample_id,
-            url=url,
-            upload_bytes=upload_bytes,
-            upload_filename=upload_filename,
-            title_override=(title or "").strip() or None,
-        )
+
+        bundle: Optional[TrackBundle] = None
+        secondary_items: list[tuple[float, str]] = []
+        secondary_track_name: Optional[str] = None
+
+        if source_type == "youtube":
+            clean_yt_url = (url or "").strip()
+            clean_yt_key = (youtube_api_key or "").strip()
+            if not clean_yt_url:
+                raise HTTPException(status_code=400, detail="Please provide a YouTube video URL or 11-char ID.")
+            if not clean_yt_key:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Fetching YouTube comments via URL requires an ephemeral YouTube Data API v3 key (or upload local .srt/.info.json/.live_chat.json files).",
+                )
+            try:
+                api_res = await run_in_threadpool(
+                    lambda: fetch_youtube_api_comments(
+                        clean_yt_url,
+                        clean_yt_key,
+                        max_comments=500,
+                        endpoint_url=eff_yt_endpoint,
+                    )
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            except Exception as exc:
+                raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+            bundle = assemble_youtube_tracks(extra_pairs) if extra_pairs else TrackBundle()
+            bundle.video_id = api_res["video_id"]
+            if api_res["timestamped_rows"]:
+                bundle.timestamped_comments.extend(api_res["timestamped_rows"])
+                bundle.timestamped_comments.sort(key=lambda r: r[0])
+            if api_res["untimestamped_comments"]:
+                bundle.untimestamped_comments.extend(api_res["untimestamped_comments"])
+            if align_comments and bundle.transcript and bundle.untimestamped_comments:
+                def _align_yt():
+                    with DanmakuCache(_resolve_cache_path()) as cache_db:
+                        return align_comments_to_transcript(
+                            bundle.untimestamped_comments,
+                            bundle.transcript,
+                            lang=lang,
+                            cache=cache_db,
+                        )
+                try:
+                    aligned, unaligned, rep = await run_in_threadpool(_align_yt)
+                    bundle.aligned_comments = aligned
+                    bundle.unaligned_global = unaligned
+                    bundle.alignment_report = rep
+                except Exception as exc:
+                    bundle.warnings.append(f"Comment semantic alignment skipped: {exc}")
+
+            p_name, items, s_name, s_rows = bundle.resolve_tracks()
+            bundle.primary_track_name = p_name
+            bundle.secondary_track_name = s_name
+            secondary_items = s_rows if compare_clean != "off" else []
+            secondary_track_name = s_name if secondary_items else None
+            resolved_title = (title or "").strip() or bundle.title or f"YouTube {api_res['video_id']}"
+            source_format = "youtube_api"
+            source_ref = api_res["video_id"]
+        elif source_type == "upload" and (
+            extra_pairs
+            or (upload_filename or "").lower().endswith((".info.json", ".srt", ".vtt", ".live_chat.json"))
+        ):
+            if not upload_bytes:
+                raise HTTPException(status_code=400, detail="Please upload a danmaku, subtitle, or chat file.")
+            primary_name, primary_bytes = _validate_upload_pair(upload_filename, upload_bytes)
+            all_pairs = [(primary_name, primary_bytes)] + extra_pairs
+            use_bundle = bool(extra_pairs) or primary_name.lower().endswith(".info.json")
+            if use_bundle:
+                try:
+                    bundle = assemble_youtube_tracks(all_pairs)
+                except Exception as exc:
+                    raise HTTPException(status_code=400, detail=f"Failed to parse multi-track YouTube bundle: {exc}") from exc
+                if align_comments and bundle.transcript and bundle.untimestamped_comments:
+                    def _align_upload():
+                        with DanmakuCache(_resolve_cache_path()) as cache_db:
+                            return align_comments_to_transcript(
+                                bundle.untimestamped_comments,
+                                bundle.transcript,
+                                lang=lang,
+                                cache=cache_db,
+                            )
+                    try:
+                        aligned, unaligned, rep = await run_in_threadpool(_align_upload)
+                        bundle.aligned_comments = aligned
+                        bundle.unaligned_global = unaligned
+                        bundle.alignment_report = rep
+                    except Exception as exc:
+                        bundle.warnings.append(f"Comment semantic alignment skipped: {exc}")
+                p_name, items, s_name, s_rows = bundle.resolve_tracks()
+                bundle.primary_track_name = p_name
+                bundle.secondary_track_name = s_name
+                secondary_items = s_rows if compare_clean != "off" else []
+                secondary_track_name = s_name if secondary_items else None
+                resolved_title = (title or "").strip() or bundle.title or os.path.splitext(primary_name)[0]
+                source_format = "youtube_multitrack" if len(all_pairs) > 1 else "youtube_info"
+                source_ref = primary_name
+            else:
+                items, resolved_title, source_format, source_ref = _load_source_items(
+                    source_type=source_type,
+                    sample_id=sample_id,
+                    url=url,
+                    upload_bytes=upload_bytes,
+                    upload_filename=upload_filename,
+                    title_override=(title or "").strip() or None,
+                )
+        else:
+            items, resolved_title, source_format, source_ref = _load_source_items(
+                source_type=source_type,
+                sample_id=sample_id,
+                url=url,
+                upload_bytes=upload_bytes,
+                upload_filename=upload_filename,
+                title_override=(title or "").strip() or None,
+            )
+
         if not items:
             raise HTTPException(status_code=400, detail="No valid comments found in the selected input.")
         _enforce_comment_limit(items)
@@ -692,54 +922,40 @@ def create_app() -> FastAPI:
         if backend_clean not in {"rule", "semantic", "hf", "vllm", "openai"}:
             raise HTTPException(status_code=400, detail=f"Unsupported backend: {backend_clean!r}")
 
-        chosen_model = None
-        if backend_clean == "semantic":
-            sem_lang = detect_semantic_lang([str(r[1]) for r in items], lang=lang)
-            chosen_model = SEMANTIC_MODEL_SPECS[sem_lang]["model_id"]
+        labeled, chosen_model = await _label_items_async(
+            items,
+            taxonomy=taxonomy,
+            backend_clean=backend_clean,
+            model_name=model_name,
+            api_base_url=api_base_url,
+            api_key=api_key,
+            api_protocol=api_protocol,
+            auth_header=auth_header,
+            custom_headers_json=custom_headers_json,
+            lang=lang,
+        )
 
-            def _run_sem_score():
-                with DanmakuCache(_resolve_cache_path()) as cache_db:
-                    return score_corpus_semantic(
-                        items, taxonomy=taxonomy, cache=cache_db, lang=sem_lang
-                    )
-
-            try:
-                labeled = await run_in_threadpool(_run_sem_score)
-            except (ImportError, OSError, RuntimeError) as exc:
-                raise HTTPException(
-                    status_code=503,
-                    detail=f"Semantic backend requires fastembed: {exc}. Install with pip install \"danmakucurve[discover]\".",
-                ) from exc
-        elif backend_clean == "openai":
-            _, _, resolved_mod = _resolve_openai_creds(api_base_url, api_key, model_name)
-            chosen_model = resolved_mod
-            labeled = _label_with_openai_compat(
-                items=items,
+        secondary_labeled = []
+        if secondary_items:
+            _enforce_comment_limit(secondary_items)
+            secondary_labeled, _ = await _label_items_async(
+                secondary_items,
                 taxonomy=taxonomy,
-                api_base_url=api_base_url or "",
-                api_key=api_key or "",
-                model_name=chosen_model,
+                backend_clean=backend_clean,
+                model_name=model_name,
+                api_base_url=api_base_url,
+                api_key=api_key,
                 api_protocol=api_protocol,
                 auth_header=auth_header,
-                custom_headers=custom_headers_json,
+                custom_headers_json=custom_headers_json,
+                lang=lang,
             )
-        elif backend_clean in {"hf", "vllm"}:
-            caps = _detect_capabilities()
-            if backend_clean not in caps["backends"]:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Backend '{backend_clean}' is not installed on this server. Available: {caps['backends']}",
-                )
-            chosen_model = (model_name or MODEL_CHOICES[0]).strip()
-            try:
-                labeler = _get_llm_labeler(backend_clean, chosen_model, taxonomy)
-                labeled = label_all(items, llm_labeler=labeler, taxonomy=taxonomy)
-            except Exception as exc:
-                raise HTTPException(status_code=500, detail=f"LLM labeling failed: {exc}") from exc
-        else:
-            labeled = label_all(items, taxonomy=taxonomy)
 
-        duration_sec = max((float(r[0]) for r in labeled), default=0.0)
+        max_primary_t = max((float(r[0]) for r in labeled), default=0.0)
+        max_sec_t = max((float(r[0]) for r in secondary_labeled), default=0.0)
+        bundle_dur = float(bundle.duration_sec) if (bundle and bundle.duration_sec is not None) else 0.0
+        duration_sec = max(max_primary_t, max_sec_t, bundle_dur)
+
         try:
             actual_bin_sec, is_auto_bin = resolve_bin_sec(labeled, bin_sec=bin_sec, duration=duration_sec)
         except ValueError as exc:
@@ -747,12 +963,12 @@ def create_app() -> FastAPI:
 
         n_bins_rel = 20
         if relative_progress:
-            starts, counts = bin_relative_progress(labeled, n_bins=n_bins_rel, taxonomy=taxonomy)
+            starts, counts = bin_relative_progress(labeled, n_bins=n_bins_rel, taxonomy=taxonomy, duration=duration_sec)
             n_bins = len(starts)
             step = 100.0 / n_bins_rel
             axis_labels = [f"{int(round(s))}%–{int(round(min(100.0, s + step)))}%" for s in starts]
         else:
-            starts, counts = bin_counts(labeled, bin_sec=actual_bin_sec, taxonomy=taxonomy)
+            starts, counts = bin_counts(labeled, bin_sec=actual_bin_sec, duration=duration_sec, taxonomy=taxonomy)
             n_bins = len(starts)
             axis_labels = [_fmt_mmss(s) for s in starts]
 
@@ -851,9 +1067,10 @@ def create_app() -> FastAPI:
             duration_sec=duration_sec,
             sparsity=peak_summary["sparsity"],
             elapsed_sec=elapsed_sec,
+            multitrack=(bundle.to_summary_dict() if bundle is not None else None),
         )
 
-        return {
+        response_payload = {
             "meta": {
                 "title": resolved_title,
                 "source_type": source_type,
@@ -892,6 +1109,62 @@ def create_app() -> FastAPI:
             "comments": comments_payload,
             "manifest": manifest,
         }
+
+        if secondary_labeled and secondary_track_name:
+            if relative_progress:
+                _, sec_counts = bin_relative_progress(
+                    secondary_labeled, n_bins=n_bins_rel, taxonomy=taxonomy, duration=duration_sec
+                )
+            else:
+                _, sec_counts = bin_counts(
+                    secondary_labeled, bin_sec=actual_bin_sec, duration=duration_sec, taxonomy=taxonomy
+                )
+            sec_totals = [sum(sec_counts.get(lab, [0] * n_bins)[i] for lab in labels_list) for i in range(n_bins)]
+            sec_props = {
+                lab: [
+                    round(sec_counts.get(lab, [0] * n_bins)[i] / sec_totals[i], 4) if sec_totals[i] > 0 else 0.0
+                    for i in range(n_bins)
+                ]
+                for lab in labels_list
+            }
+            response_payload["comparison_track"] = {
+                "track_name": secondary_track_name,
+                "total": len(secondary_labeled),
+                "totals": sec_totals,
+                "counts": sec_counts,
+                "proportions": sec_props,
+            }
+
+        if bundle is not None and bundle.heatmap:
+            bin_heat = project_heatmap_to_bins(
+                bundle.heatmap,
+                starts,
+                bin_sec=actual_bin_sec,
+                duration_sec=duration_sec,
+                relative_progress=relative_progress,
+                n_bins=n_bins_rel,
+            )
+            response_payload["heatmap"] = {
+                "bin_values": bin_heat,
+                "raw": [asdict(h) for h in bundle.heatmap],
+                "active_backdrop": backdrop_clean,
+            }
+            response_payload["backdrop_mode"] = backdrop_clean
+
+        if bundle is not None and bundle.chapters:
+            response_payload["chapters"] = project_chapters_to_bins(
+                bundle.chapters,
+                bin_sec=actual_bin_sec,
+                duration_sec=duration_sec,
+                relative_progress=relative_progress,
+                n_bins=n_bins_rel,
+                total_bins=n_bins,
+            )
+
+        if bundle is not None and bundle.alignment_report is not None:
+            response_payload["alignment_summary"] = asdict(bundle.alignment_report)
+
+        return response_payload
 
     # Optional: if pre-built frontend exists in web/dist, serve it at /
     if os.path.isdir(WEB_DIST_DIR) and os.path.isfile(os.path.join(WEB_DIST_DIR, "index.html")):

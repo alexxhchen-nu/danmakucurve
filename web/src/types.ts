@@ -1,5 +1,5 @@
 export type Lang = "zh" | "en";
-export type SourceType = "sample" | "bilibili" | "upload";
+export type SourceType = "sample" | "bilibili" | "upload" | "youtube";
 export type BackendType = "rule" | "semantic" | "openai" | "hf" | "vllm";
 
 export interface HealthResponse {
@@ -122,6 +122,45 @@ export interface CommentItem {
   probs?: Record<string, number>;
 }
 
+export interface HeatmapBinItem {
+  start_time: number;
+  end_time: number;
+  value: number;
+}
+
+export interface HeatmapPayload {
+  bin_values: number[];
+  raw: HeatmapBinItem[];
+  active_backdrop: "count" | "heatmap";
+}
+
+export interface ChapterMarkerItem {
+  start_time: number;
+  end_time: number;
+  title: string;
+  bin_index: number;
+  progress_pct: number;
+}
+
+export interface AlignmentSummary {
+  total_untimestamped: number;
+  aligned_count: number;
+  unaligned_count: number;
+  aligned_ratio: number;
+  theta: number;
+  margin: number;
+  window_sec: number;
+  model_id?: string | null;
+}
+
+export interface ComparisonTrackPayload {
+  track_name: string;
+  total: number;
+  totals: number[];
+  counts: Record<string, number[]>;
+  proportions: Record<string, number[]>;
+}
+
 export interface AnalyzeResponse {
   meta: {
     title: string;
@@ -160,4 +199,9 @@ export interface AnalyzeResponse {
   distribution: DistributionItem[];
   comments: CommentItem[];
   manifest: Record<string, unknown>;
+  comparison_track?: ComparisonTrackPayload;
+  heatmap?: HeatmapPayload;
+  chapters?: ChapterMarkerItem[];
+  alignment_summary?: AlignmentSummary;
+  backdrop_mode?: "count" | "heatmap";
 }

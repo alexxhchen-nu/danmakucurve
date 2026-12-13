@@ -1,4 +1,4 @@
-"""平台无关的时间对齐语料导入层：支持 B 站 XML、通用 CSV 与 JSONL。
+"""平台无关的时间对齐语料导入层：支持 B 站 XML、通用 CSV / JSONL / JSON 与 SRT / VTT 字幕。
 
 统一底层契约：
   rows     = [(video_sec, text), ...]          # 非负有限秒数、非空文本、按时间升序
@@ -6,10 +6,12 @@
 """
 import csv
 from datetime import datetime, timezone
+import html
 import io
 import json
 import math
 import os
+import re
 import secrets
 
 from danmaku import (
@@ -31,7 +33,17 @@ SUPPORTED_EXTENSIONS = {
     ".jsonl": "jsonl",
     ".ndjson": "jsonl",
     ".json": "json",
+    ".srt": "srt",
+    ".vtt": "vtt",
 }
+
+_SUBTITLE_ARROW_RE = re.compile(
+    r"^\s*(?:-\s*)?\d{1,3}:\d{2}(?::\d{2})?(?:[.,]\d{1,3})?\s*-->\s*\S+"
+)
+_SUBTITLE_TS_RE = re.compile(
+    r"^(?:(\d{1,3}):)?(\d{1,2}):(\d{1,2})(?:[.,](\d{1,3}))?$"
+)
+_TAG_RE = re.compile(r"<[^>]+>")
 
 
 def _read_source_text(path_or_text):
@@ -310,21 +322,220 @@ def parse_json(
     return _sort_and_finalize(records, include_meta)
 
 
+def _parse_subtitle_timestamp(raw_ts):
+    """解析 SRT / WebVTT 时间戳（HH:MM:SS,mmm / HH:MM:SS.mmm / MM:SS.mmm）为非负有限秒数。"""
+    s = (raw_ts or "").strip()
+    if not s or s.startswith("-"):
+        raise ValueError(f"非法字幕时间戳（不支持负值或空值）: {raw_ts!r}")
+    m = _SUBTITLE_TS_RE.match(s)
+    if not m:
+        raise ValueError(f"无法解析字幕时间戳: {raw_ts!r}")
+    hours_raw, mins_raw, secs_raw, ms_raw = m.groups()
+    hours = int(hours_raw) if hours_raw is not None else 0
+    mins = int(mins_raw)
+    secs = int(secs_raw)
+    ms = int(ms_raw.ljust(3, "0")) if ms_raw is not None else 0
+    if secs >= 60 or (hours_raw is not None and mins >= 60):
+        raise ValueError(f"字幕时间戳分钟/秒字段越界: {raw_ts!r}")
+    val = hours * 3600.0 + mins * 60.0 + secs + ms / 1000.0
+    if not math.isfinite(val) or val < 0:
+        raise ValueError(f"字幕时间戳必须为非负有限数值: {raw_ts!r}")
+    return round(val, 3)
+
+
+def _clean_subtitle_text(raw_lines):
+    """剥离 WebVTT 内联时间戳/标签（<c>、<b> 等）与 HTML 实体，合并为干净单行文本。"""
+    joined = " ".join(line.strip() for line in raw_lines if line and line.strip())
+    if not joined:
+        return ""
+    stripped = _TAG_RE.sub("", joined)
+    unescaped = html.unescape(stripped)
+    return re.sub(r"\s+", " ", unescaped).strip()
+
+
+def _collapse_rolling_captions(cues):
+    """折叠 YouTube 自动生成字幕中的相邻重复或滚动叠加行，保留每段语义的最早 video_sec。"""
+    if not cues:
+        return []
+    collapsed = []
+    for sec, text in cues:
+        if not text:
+            continue
+        if not collapsed:
+            collapsed.append((sec, text))
+            continue
+        prev_sec, prev_text = collapsed[-1]
+        prev_low = prev_text.lower()
+        cur_low = text.lower()
+        if cur_low == prev_low:
+            continue
+        if cur_low.startswith(prev_low):
+            collapsed[-1] = (prev_sec, text)
+            continue
+        if prev_low.startswith(cur_low):
+            continue
+
+        # 检测后缀-前缀重叠（处理 YouTube 2 行滚动缓冲窗口）
+        max_olap = min(len(prev_text), len(text))
+        overlap_len = 0
+        min_match = 4 if max_olap >= 4 else max_olap
+        for k in range(max_olap, max(min_match - 1, 0), -1):
+            if prev_low.endswith(cur_low[:k]):
+                # 仅在词边界或含 CJK 字符时触发重叠裁剪，避免误切英文单词前缀
+                at_prev_boundary = (k == len(prev_text)) or prev_text[-k - 1].isspace() or ord(prev_text[-k]) > 127
+                at_cur_boundary = (k == len(text)) or text[k].isspace() or ord(text[k - 1]) > 127
+                if at_prev_boundary and at_cur_boundary:
+                    overlap_len = k
+                    break
+        if overlap_len > 0:
+            remainder = text[overlap_len:].strip()
+            if not remainder:
+                continue
+            collapsed.append((sec, remainder))
+            continue
+        collapsed.append((sec, text))
+    return collapsed
+
+
+def _split_blocks(raw_text):
+    normalized = (raw_text or "").replace("\r\n", "\n").replace("\r", "\n")
+    return re.split(r"\n\s*\n", normalized.strip())
+
+
+def parse_srt(
+    path_or_text,
+    include_meta=False,
+    bucket_sec=3600,
+    primary_salt=None,
+    secondary_salt=None,
+):
+    """解析 SubRip (.srt) 字幕文件或文本，返回按 video_sec 升序排列的 (rows, metadata)。"""
+    raw_text, _ = _read_source_text(path_or_text)
+    _prepare_salts(include_meta, bucket_sec, primary_salt, secondary_salt)
+
+    blocks = _split_blocks(raw_text)
+    cues = []
+    bad_ts_errors = []
+    for block in blocks:
+        lines = [ln.rstrip() for ln in block.splitlines() if ln.strip()]
+        if not lines:
+            continue
+        ts_idx = None
+        for idx, ln in enumerate(lines[:2]):
+            if "-->" in ln:
+                ts_idx = idx
+                break
+        if ts_idx is None:
+            continue
+        start_part = lines[ts_idx].split("-->", 1)[0].strip().split()[0]
+        try:
+            sec = _parse_subtitle_timestamp(start_part)
+        except ValueError as exc:
+            bad_ts_errors.append(str(exc))
+            continue
+        end_part_raw = lines[ts_idx].split("-->", 1)[1].strip()
+        if end_part_raw:
+            end_token = end_part_raw.split()[0]
+            try:
+                _parse_subtitle_timestamp(end_token)
+            except ValueError as exc:
+                bad_ts_errors.append(str(exc))
+                continue
+        text = _clean_subtitle_text(lines[ts_idx + 1 :])
+        if text:
+            cues.append((sec, text))
+
+    cues = _collapse_rolling_captions(cues)
+    if not cues:
+        if bad_ts_errors:
+            raise ValueError(f"SRT 字幕时间戳全部无效: {bad_ts_errors[0]}")
+        raise ValueError("SRT 字幕中没有有效文本或时间段")
+
+    if include_meta:
+        records = [(sec, txt, None, None) for sec, txt in cues]
+    else:
+        records = cues
+    return _sort_and_finalize(records, include_meta)
+
+
+def parse_vtt(
+    path_or_text,
+    include_meta=False,
+    bucket_sec=3600,
+    primary_salt=None,
+    secondary_salt=None,
+):
+    """解析 WebVTT (.vtt) 字幕文件，清理元数据头/定位标签/滚动重复，返回 (rows, metadata)。"""
+    raw_text, _ = _read_source_text(path_or_text)
+    _prepare_salts(include_meta, bucket_sec, primary_salt, secondary_salt)
+
+    blocks = _split_blocks(raw_text)
+    cues = []
+    bad_ts_errors = []
+    for b_idx, block in enumerate(blocks):
+        lines = [ln.rstrip() for ln in block.splitlines() if ln.strip()]
+        if not lines:
+            continue
+        first_up = lines[0].lstrip("\ufeff").strip().upper()
+        if b_idx == 0 and first_up.startswith("WEBVTT"):
+            # 允许第一块在 WEBVTT 头后无空行直接跟 cue 的非标准情况，否则跳过头部元数据
+            if not any("-->" in ln for ln in lines):
+                continue
+        if first_up.startswith(("NOTE", "STYLE", "REGION")):
+            continue
+        ts_idx = None
+        for idx, ln in enumerate(lines[:3]):
+            if "-->" in ln:
+                ts_idx = idx
+                break
+        if ts_idx is None:
+            continue
+        start_part = lines[ts_idx].split("-->", 1)[0].strip().split()[0]
+        try:
+            sec = _parse_subtitle_timestamp(start_part)
+        except ValueError as exc:
+            bad_ts_errors.append(str(exc))
+            continue
+        end_part_raw = lines[ts_idx].split("-->", 1)[1].strip()
+        if end_part_raw:
+            end_token = end_part_raw.split()[0]
+            try:
+                _parse_subtitle_timestamp(end_token)
+            except ValueError as exc:
+                bad_ts_errors.append(str(exc))
+                continue
+        text = _clean_subtitle_text(lines[ts_idx + 1 :])
+        if text:
+            cues.append((sec, text))
+
+    cues = _collapse_rolling_captions(cues)
+    if not cues:
+        if bad_ts_errors:
+            raise ValueError(f"WebVTT 字幕时间戳全部无效: {bad_ts_errors[0]}")
+        raise ValueError("WebVTT 字幕中没有有效文本或时间段")
+
+    if include_meta:
+        records = [(sec, txt, None, None) for sec, txt in cues]
+    else:
+        records = cues
+    return _sort_and_finalize(records, include_meta)
+
+
 def detect_format(path_or_text, fmt=None):
-    """根据显式参数、文件扩展名或内容前缀判断语料格式（xml / csv / jsonl / json）。"""
+    """根据显式参数、文件扩展名或内容前缀判断语料格式（xml / csv / jsonl / json / srt / vtt）。"""
     if fmt:
         norm = str(fmt).strip().lower().lstrip(".")
         if norm == "ndjson":
             return "jsonl"
-        if norm in ("xml", "csv", "jsonl", "json"):
+        if norm in ("xml", "csv", "jsonl", "json", "srt", "vtt"):
             return norm
-        raise ValueError(f"不支持的语料格式: {fmt!r}（仅支持 xml、csv、jsonl、json）")
+        raise ValueError(f"不支持的语料格式: {fmt!r}（仅支持 xml、csv、jsonl、json、srt、vtt）")
 
     if isinstance(path_or_text, os.PathLike):
         ext = os.path.splitext(os.fspath(path_or_text))[1].lower()
         if ext in SUPPORTED_EXTENSIONS:
             return SUPPORTED_EXTENSIONS[ext]
-        raise ValueError(f"不支持的文件扩展名: {ext!r}（支持 .xml/.csv/.jsonl/.ndjson/.json）")
+        raise ValueError(f"不支持的文件扩展名: {ext!r}（支持 .xml/.csv/.jsonl/.ndjson/.json/.srt/.vtt）")
 
     if isinstance(path_or_text, (bytes, bytearray)):
         path_or_text = path_or_text.decode("utf-8-sig")
@@ -335,6 +546,8 @@ def detect_format(path_or_text, fmt=None):
             if ext in SUPPORTED_EXTENSIONS:
                 return SUPPORTED_EXTENSIONS[ext]
         stripped = path_or_text.lstrip("\ufeff").strip()
+        if stripped.startswith("WEBVTT"):
+            return "vtt"
         if stripped.startswith("<"):
             return "xml"
         if stripped.startswith("["):
@@ -349,6 +562,9 @@ def detect_format(path_or_text, fmt=None):
             except json.JSONDecodeError:
                 pass
             return "json"
+        for ln in stripped.splitlines()[:15]:
+            if _SUBTITLE_ARROW_RE.match(ln):
+                return "vtt" if "." in ln.split("-->", 1)[0] and "," not in ln.split("-->", 1)[0] else "srt"
         return "csv"
 
     raise TypeError(f"不支持的语料输入类型: {type(path_or_text).__name__}")
@@ -364,17 +580,17 @@ def load_corpus(
     secondary_salt=None,
     platform="auto",
 ):
-    """统一语料加载入口：支持 B 站 XML、通用 CSV/JSONL/JSON，以及 YouTube/Twitch/Niconico 跨平台导出。"""
+    """统一语料加载入口：支持 B 站 XML、通用 CSV/JSONL/JSON、SRT/VTT 字幕及 YouTube/Twitch/Niconico 导出。"""
     plat = (platform or "auto").strip().lower()
-    if plat not in ("auto", "bilibili", "youtube", "twitch", "niconico"):
-        raise ValueError(f"不支持的平台 {platform!r}（可选: auto, bilibili, youtube, twitch, niconico）")
+    if plat not in ("auto", "bilibili", "youtube", "youtube_info", "twitch", "niconico"):
+        raise ValueError(f"不支持的平台 {platform!r}（可选: auto, bilibili, youtube, youtube_info, twitch, niconico）")
 
     raw_text, ext = _read_source_text(path_or_text)
     if plat == "auto":
         from adapters import detect_platform_from_text
 
         detected = detect_platform_from_text(raw_text)
-        if detected in ("youtube", "twitch", "niconico"):
+        if detected in ("youtube", "youtube_info", "twitch", "niconico"):
             plat = detected
 
     if plat == "youtube":
@@ -387,6 +603,20 @@ def load_corpus(
             primary_salt=primary_salt,
             secondary_salt=secondary_salt,
         )
+    if plat == "youtube_info":
+        from adapters import parse_youtube_info_json
+
+        parsed = parse_youtube_info_json(
+            raw_text,
+            include_meta=include_meta,
+            bucket_sec=bucket_sec,
+            primary_salt=primary_salt,
+            secondary_salt=secondary_salt,
+        )
+        ts_rows = parsed["timestamped_rows"]
+        if not ts_rows:
+            raise ValueError("YouTube .info.json 中未检测到含时间戳评论，请搭配字幕使用多轨对齐模式。")
+        return ts_rows, (parsed["timestamped_metadata"] if include_meta else None)
     if plat == "twitch":
         from adapters import parse_twitch_chat
 
@@ -414,9 +644,27 @@ def load_corpus(
         if ext in SUPPORTED_EXTENSIONS:
             resolved_fmt = SUPPORTED_EXTENSIONS[ext]
         else:
-            raise ValueError(f"不支持的文件扩展名: {ext!r}（支持 .xml/.csv/.jsonl/.ndjson/.json）")
+            raise ValueError(f"不支持的文件扩展名: {ext!r}（支持 .xml/.csv/.jsonl/.ndjson/.json/.srt/.vtt）")
     else:
         resolved_fmt = detect_format(raw_text, fmt=None)
+
+    if resolved_fmt == "srt":
+        return parse_srt(
+            raw_text,
+            include_meta=include_meta,
+            bucket_sec=bucket_sec,
+            primary_salt=primary_salt,
+            secondary_salt=secondary_salt,
+        )
+
+    if resolved_fmt == "vtt":
+        return parse_vtt(
+            raw_text,
+            include_meta=include_meta,
+            bucket_sec=bucket_sec,
+            primary_salt=primary_salt,
+            secondary_salt=secondary_salt,
+        )
 
     if resolved_fmt == "xml":
         if include_meta:

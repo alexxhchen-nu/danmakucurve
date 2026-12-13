@@ -93,7 +93,7 @@ def _fmt_mmss(sec):
     return f"{m:02d}:{r:02d}"
 
 
-def bin_relative_progress(labeled, n_bins=20, taxonomy=None):
+def bin_relative_progress(labeled, n_bins=20, taxonomy=None, duration=None):
     """将语料映射到 0%–100% 相对进度桶（默认 20 桶，每桶 5%），安全处理零时长语料。"""
     if isinstance(n_bins, bool) or not isinstance(n_bins, int) or n_bins < 1:
         raise ValueError(f"n_bins 必须是正整数，当前为: {n_bins!r}")
@@ -102,7 +102,7 @@ def bin_relative_progress(labeled, n_bins=20, taxonomy=None):
         t = row[0]
         if isinstance(t, bool) or not isinstance(t, (int, float)) or not math.isfinite(t) or t < 0:
             raise ValueError(f"弹幕视频时间戳必须是非负有限数值，当前为: {t!r}")
-    max_t = max((row[0] for row in labeled), default=0.0)
+    max_t = float(duration) if (duration is not None and float(duration) > 0) else max((row[0] for row in labeled), default=0.0)
     counts = {lab: [0] * n_bins for lab in labels}
     for row in labeled:
         t, lab = row[0], row[2]
@@ -379,6 +379,123 @@ def bin_soft_proportions(
     return starts, props
 
 
+def project_heatmap_to_bins(
+    heatmap,
+    starts,
+    *,
+    bin_sec=None,
+    duration_sec=None,
+    relative_progress=False,
+    n_bins=20,
+):
+    """将归一化 YouTube heatmap 区间投影到当前分箱网格，输出与 starts 等长的 [0.0, 1.0] 列表。"""
+    n = len(starts)
+    if n == 0:
+        return []
+    if not heatmap:
+        return [0.0] * n
+
+    items = []
+    max_end = 0.0
+    for h in heatmap:
+        st = h["start_time"] if isinstance(h, dict) else getattr(h, "start_time", None)
+        et = h["end_time"] if isinstance(h, dict) else getattr(h, "end_time", st)
+        val = h["value"] if isinstance(h, dict) else getattr(h, "value", None)
+        if st is None or val is None or isinstance(st, bool) or isinstance(val, bool):
+            continue
+        st_f, et_f, val_f = float(st), float(et if et is not None else st), float(val)
+        if not (math.isfinite(st_f) and math.isfinite(et_f) and math.isfinite(val_f)):
+            continue
+        if et_f < st_f:
+            et_f = st_f
+        max_end = max(max_end, et_f)
+        items.append((st_f, et_f, max(0.0, min(1.0, val_f))))
+    if not items:
+        return [0.0] * n
+
+    eff_dur = float(duration_sec) if (duration_sec is not None and float(duration_sec) > 0) else max_end
+    if eff_dur <= 0:
+        eff_dur = 1.0
+
+    out = [0.0] * n
+    for i in range(n):
+        if relative_progress:
+            b_start = eff_dur * (i / max(n_bins, 1))
+            b_end = eff_dur * ((i + 1) / max(n_bins, 1))
+        else:
+            step = float(bin_sec) if (bin_sec is not None and float(bin_sec) > 0) else (
+                float(starts[1] - starts[0]) if n > 1 else eff_dur
+            )
+            b_start = float(starts[i])
+            b_end = b_start + step
+
+        weighted = 0.0
+        covered = 0.0
+        nearest_val = None
+        for st_f, et_f, val_f in items:
+            olap = min(b_end, et_f) - max(b_start, st_f)
+            if olap > 0:
+                weighted += olap * val_f
+                covered += olap
+            elif et_f == st_f and b_start <= st_f <= b_end:
+                nearest_val = max(nearest_val or 0.0, val_f)
+        if covered > 0:
+            out[i] = round(max(0.0, min(1.0, weighted / covered)), 4)
+        elif nearest_val is not None:
+            out[i] = round(max(0.0, min(1.0, nearest_val)), 4)
+    return out
+
+
+def project_chapters_to_bins(
+    chapters,
+    *,
+    bin_sec=None,
+    duration_sec=None,
+    relative_progress=False,
+    n_bins=20,
+    total_bins=None,
+):
+    """将章节列表映射到当前横轴（支持绝对秒数与 0%–100% 相对进度坐标换算）。"""
+    if not chapters:
+        return []
+    eff_dur = float(duration_sec) if (duration_sec is not None and float(duration_sec) > 0) else 0.0
+    if eff_dur <= 0:
+        for ch in chapters:
+            et = ch["end_time"] if isinstance(ch, dict) else getattr(ch, "end_time", 0.0)
+            st = ch["start_time"] if isinstance(ch, dict) else getattr(ch, "start_time", 0.0)
+            eff_dur = max(eff_dur, float(et or 0.0), float(st or 0.0))
+
+    max_bin = (total_bins - 1) if (total_bins is not None and total_bins > 0) else (
+        (n_bins - 1) if relative_progress else (
+            int(eff_dur // float(bin_sec)) if (bin_sec and float(bin_sec) > 0 and eff_dur > 0) else 0
+        )
+    )
+    out = []
+    for ch in chapters:
+        st = ch["start_time"] if isinstance(ch, dict) else getattr(ch, "start_time", None)
+        et = ch["end_time"] if isinstance(ch, dict) else getattr(ch, "end_time", st)
+        title = ch["title"] if isinstance(ch, dict) else getattr(ch, "title", "")
+        if st is None or isinstance(st, bool) or not str(title).strip():
+            continue
+        st_f = max(0.0, float(st))
+        et_f = max(st_f, float(et if et is not None else st_f))
+        pct = round(min(100.0, max(0.0, (st_f / eff_dur) * 100.0)), 2) if eff_dur > 0 else 0.0
+        if relative_progress:
+            b_idx = 0 if eff_dur <= 0 else min(int((st_f / eff_dur) * n_bins), max(max_bin, 0))
+        elif bin_sec and float(bin_sec) > 0:
+            b_idx = min(int(st_f // float(bin_sec)), max(max_bin, 0))
+        else:
+            b_idx = 0
+        out.append({
+            "start_time": round(st_f, 2),
+            "end_time": round(et_f, 2),
+            "title": str(title).strip(),
+            "bin_index": int(max(0, b_idx)),
+            "progress_pct": pct,
+        })
+    return out
+
+
 def plot(
     labeled,
     out_png,
@@ -393,6 +510,9 @@ def plot(
     probs=None,
     calibrated_props=None,
     ci_bounds=None,
+    heatmap=None,
+    chapters=None,
+    backdrop_mode="count",
 ):
     labels, default_label, colors = _resolve_taxonomy_meta(taxonomy)
     if relative_progress:
@@ -409,6 +529,21 @@ def plot(
         bar_width = actual_bin_sec * 0.9
 
     total = [sum(counts[l][i] for l in labels) for i in range(len(starts))]
+    duration_est = max((r[0] for r in labeled), default=0.0)
+    use_heatmap_bars = bool(backdrop_mode == "heatmap" and heatmap)
+    bar_vals = (
+        project_heatmap_to_bins(
+            heatmap,
+            starts,
+            bin_sec=actual_bin_sec,
+            duration_sec=duration_est,
+            relative_progress=relative_progress,
+            n_bins=n_bins,
+        )
+        if use_heatmap_bars
+        else total
+    )
+    bar_label = "重播热度" if use_heatmap_bars else "全部弹幕"
     _set_cjk_font()
     fig, ax = plt.subplots(figsize=(11, 4.5), dpi=150)
     try:
@@ -456,9 +591,11 @@ def plot(
             ax.set_ylim(0, 1.05)
             ax.set_ylabel("情绪占比（校准）" if calibrated_props is not None else "情绪占比")
             ax2 = ax.twinx()
-            ax2.bar(starts, total, width=bar_width, align="edge", color=BAR,
-                    alpha=0.65, label="全部弹幕", zorder=0)
-            ax2.set_ylabel("全部弹幕条数")
+            ax2.bar(starts, bar_vals, width=bar_width, align="edge", color=BAR,
+                    alpha=0.65, label=bar_label, zorder=0)
+            ax2.set_ylabel("重播热度 (0–1)" if use_heatmap_bars else "全部弹幕条数")
+            if use_heatmap_bars:
+                ax2.set_ylim(0, 1.05)
             ax.set_zorder(ax2.get_zorder() + 1)
             ax.patch.set_visible(False)
             ax.spines["top"].set_visible(False)
@@ -469,11 +606,50 @@ def plot(
         else:
             for lab in labs:
                 ax.plot(starts, counts[lab], marker="o", ms=3, lw=2, color=colors.get(lab, "#71717a"), label=lab)
-            ax.bar(starts, total, width=bar_width, align="edge", color=BAR,
-                   label="全部弹幕", zorder=0)
+            if use_heatmap_bars:
+                ax2 = ax.twinx()
+                ax2.bar(starts, bar_vals, width=bar_width, align="edge", color=BAR,
+                        alpha=0.65, label=bar_label, zorder=0)
+                ax2.set_ylim(0, 1.05)
+                ax2.set_ylabel("重播热度 (0–1)")
+                ax.set_zorder(ax2.get_zorder() + 1)
+                ax.patch.set_visible(False)
+                ax.spines["top"].set_visible(False)
+                ax2.spines["top"].set_visible(False)
+                h1, l1 = ax.get_legend_handles_labels()
+                h2, l2 = ax2.get_legend_handles_labels()
+                ax.legend(h1 + h2, l1 + l2, ncol=min(len(labs) + 1, 6), loc="upper right", frameon=False, fontsize=9)
+            else:
+                ax.bar(starts, total, width=bar_width, align="edge", color=BAR,
+                       label="全部弹幕", zorder=0)
+                ax.legend(ncol=min(len(labs) + 1, 6), loc="upper right", frameon=False, fontsize=9)
+                ax.spines[["top", "right"]].set_visible(False)
             ax.set_ylabel("弹幕条数")
-            ax.legend(ncol=min(len(labs) + 1, 6), loc="upper right", frameon=False, fontsize=9)
-            ax.spines[["top", "right"]].set_visible(False)
+
+        if chapters:
+            proj_ch = project_chapters_to_bins(
+                chapters,
+                bin_sec=actual_bin_sec,
+                duration_sec=duration_est,
+                relative_progress=relative_progress,
+                n_bins=n_bins,
+                total_bins=len(starts),
+            )
+            y_top = ax.get_ylim()[1]
+            for ch in proj_ch:
+                x_pos = ch["progress_pct"] if relative_progress else ch["start_time"]
+                ax.axvline(x_pos, color="#71717a", linestyle="--", linewidth=0.9, alpha=0.55, zorder=1)
+                ax.text(
+                    x_pos,
+                    y_top * 0.96,
+                    ch["title"][:16],
+                    fontsize=7.5,
+                    color="#52525b",
+                    rotation=0,
+                    va="top",
+                    ha="left",
+                    alpha=0.85,
+                )
 
         if relative_progress:
             ax.set_xlim(0, 100)

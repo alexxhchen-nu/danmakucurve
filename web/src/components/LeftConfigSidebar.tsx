@@ -18,6 +18,7 @@ import {
   Trees,
   Upload,
   Wand2,
+  X,
 } from "lucide-react";
 import type {
   AnalyzeResponse,
@@ -50,6 +51,8 @@ export interface LeftConfigSidebarProps {
   sampleId: string;
   bilibiliUrl: string;
   uploadedFile: File | null;
+  extraFiles?: File[];
+  alignComments?: boolean;
   presets: PresetsResponse;
   taxonomyId: string;
   customRows: CustomTaxonomyRow[];
@@ -79,6 +82,9 @@ export interface LeftConfigSidebarProps {
   onSelectSample: (sampleId: string) => void;
   onChangeBilibiliUrl: (url: string) => void;
   onSelectFile: (file: File | null) => void;
+  onSelectFiles?: (files: File[]) => void;
+  onRemoveExtraFile?: (idx: number) => void;
+  onSetAlignComments?: (val: boolean) => void;
   onSetTaxonomyId: (taxId: string) => void;
   onSetDiscoverMaxCategories: (n: number) => void;
   onSetFocusedTaxLabel: (next: string | null | ((prev: string | null) => string | null)) => void;
@@ -100,6 +106,8 @@ export function LeftConfigSidebar({
   sampleId,
   bilibiliUrl,
   uploadedFile,
+  extraFiles = [],
+  alignComments = false,
   presets,
   taxonomyId,
   customRows,
@@ -128,6 +136,9 @@ export function LeftConfigSidebar({
   onSelectSample,
   onChangeBilibiliUrl,
   onSelectFile,
+  onSelectFiles,
+  onRemoveExtraFile,
+  onSetAlignComments,
   onSetTaxonomyId,
   onSetDiscoverMaxCategories,
   onSetFocusedTaxLabel,
@@ -374,10 +385,12 @@ export function LeftConfigSidebar({
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept=".xml,.csv,.jsonl,.ndjson,.json"
+                  multiple
+                  accept=".xml,.csv,.jsonl,.ndjson,.json,.srt,.vtt"
                   onChange={(e) => {
-                    const f = e.target.files?.[0] || null;
-                    onSelectFile(f);
+                    const arr = Array.from(e.target.files || []);
+                    if (onSelectFiles) onSelectFiles(arr);
+                    else onSelectFile(arr[0] || null);
                   }}
                   className="hidden"
                 />
@@ -387,16 +400,21 @@ export function LeftConfigSidebar({
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={(e) => {
                     e.preventDefault();
-                    const f = e.dataTransfer.files?.[0];
-                    if (f) {
-                      onSelectFile(f);
+                    const arr = Array.from(e.dataTransfer.files || []);
+                    if (arr.length > 0) {
+                      if (onSelectFiles) onSelectFiles(arr);
+                      else onSelectFile(arr[0]);
                     }
                   }}
                   className="pressable w-full rounded-lg border border-dashed border-[var(--border-strong)] bg-[var(--bg-subtle)]/60 hover:bg-[var(--bg-subtle)] hover:border-[var(--accent-primary)] px-3 py-5 text-center cursor-pointer"
                 >
                   <Upload className="w-5 h-5 mx-auto text-[var(--accent-primary)] mb-1.5" />
                   <div className="text-xs font-medium text-[var(--text-primary)] truncate">
-                    {uploadedFile ? uploadedFile.name : t.uploadDrop}
+                    {uploadedFile
+                      ? extraFiles.length > 0
+                        ? `${uploadedFile.name} (+${extraFiles.length})`
+                        : uploadedFile.name
+                      : t.uploadDrop}
                   </div>
                   <div className="text-[11px] text-[var(--text-muted)] mt-1">
                     {uploadedFile
@@ -404,6 +422,39 @@ export function LeftConfigSidebar({
                       : t.uploadHint}
                   </div>
                 </button>
+                {extraFiles.length > 0 && (
+                  <div className="flex flex-wrap gap-1 pt-0.5">
+                    {extraFiles.map((ef, idx) => (
+                      <span
+                        key={`${ef.name}-${idx}`}
+                        className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]"
+                      >
+                        <span className="truncate max-w-[120px]">{ef.name}</span>
+                        {onRemoveExtraFile && (
+                          <button
+                            type="button"
+                            onClick={() => onRemoveExtraFile(idx)}
+                            className="hover:text-[var(--text-primary)] cursor-pointer"
+                          >
+                            <X className="w-2.5 h-2.5" />
+                          </button>
+                        )}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {(extraFiles.length > 0 || uploadedFile?.name.toLowerCase().endsWith(".info.json")) &&
+                  onSetAlignComments && (
+                    <label className="flex items-start gap-2 text-[11px] text-[var(--text-secondary)] pt-1 cursor-pointer leading-snug">
+                      <input
+                        type="checkbox"
+                        checked={alignComments}
+                        onChange={(e) => onSetAlignComments(e.target.checked)}
+                        className="accent-[var(--accent-primary)] mt-0.5"
+                      />
+                      <span>{t.alignCommentsLabel}</span>
+                    </label>
+                  )}
               </div>
             )}
           </div>

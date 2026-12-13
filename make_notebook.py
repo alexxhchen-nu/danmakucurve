@@ -26,6 +26,7 @@ MODULES = [
     "validate.py",
     "app.py",
     "api.py",
+    "youtube_tracks.py",
 ]
 
 

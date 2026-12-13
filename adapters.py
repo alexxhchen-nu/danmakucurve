@@ -1,14 +1,204 @@
-"""跨平台语料适配器：YouTube Live Chat、Twitch VOD Chat 与 Niconico 评论。
+"""跨平台语料适配器：YouTube Live Chat、YouTube 点播 .info.json、Twitch VOD Chat 与 Niconico 评论。
 
-全部适配器统一输出按 video_sec 升序排列的 (rows, metadata)，
+全部适配器统一输出按 video_sec 升序排列的 (rows, metadata)（或结构化多轨字段），
 并复用 danmaku.bucket_timestamp 与 danmaku.anonymize_sender 确保跨平台零原始用户标识泄露。
 """
 import json
 import math
+import re
 import xml.etree.ElementTree as ET
 
 from danmaku import _safe_fromstring, anonymize_sender, bucket_timestamp
 from importers import _prepare_salts, _read_source_text, _sort_and_finalize, _to_unix_ts
+
+_COMMENT_HMS_RE = re.compile(r"(?<!\d)(\d{1,2}):([0-5]\d):([0-5]\d)(?!\d)")
+_COMMENT_MS_RE = re.compile(r"(?<!\d)(\d{1,3}):([0-5]\d)(?!\d)")
+
+
+def extract_comment_timestamp_sec(text, duration=None):
+    """从评论正文提取首个合法视频时间点（MM:SS 或 HH:MM:SS），受视频总时长 duration 上限约束。"""
+    if not text:
+        return None
+    if duration is not None:
+        if isinstance(duration, bool) or not isinstance(duration, (int, float)) or not math.isfinite(duration) or duration < 0:
+            raise ValueError(f"视频时长 duration 必须是非负有限数值，当前为: {duration!r}")
+    s = str(text)
+    sec = None
+    m_hms = _COMMENT_HMS_RE.search(s)
+    if m_hms:
+        h, m, sec_part = int(m_hms.group(1)), int(m_hms.group(2)), int(m_hms.group(3))
+        sec = float(h * 3600 + m * 60 + sec_part)
+    else:
+        m_ms = _COMMENT_MS_RE.search(s)
+        if m_ms:
+            m, sec_part = int(m_ms.group(1)), int(m_ms.group(2))
+            sec = float(m * 60 + sec_part)
+    if sec is None or not math.isfinite(sec) or sec < 0:
+        return None
+    if duration is not None and duration > 0 and sec > float(duration):
+        return None
+    return sec
+
+
+def _finite_nonneg_float(raw, default=None):
+    if raw is None or isinstance(raw, bool):
+        return default
+    try:
+        val = float(raw)
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(val) or val < 0:
+        return default
+    return val
+
+
+def parse_youtube_info_json(
+    path_or_text,
+    include_meta=False,
+    bucket_sec=3600,
+    primary_salt=None,
+    secondary_salt=None,
+):
+    """解析 yt-dlp 导出的 YouTube .info.json，分离时间戳评论/普通评论、归一化 heatmap 与 chapters。"""
+    raw_text, _ = _read_source_text(path_or_text)
+    s1, s2 = _prepare_salts(include_meta, bucket_sec, primary_salt, secondary_salt)
+
+    try:
+        payload = json.loads(raw_text)
+    except json.JSONDecodeError as e:
+        raise ValueError(f"YouTube .info.json 解析失败: {e.msg}") from e
+    if not isinstance(payload, dict):
+        raise ValueError(f"YouTube .info.json 顶层必须为 JSON 对象，实际为 {type(payload).__name__}")
+
+    raw_dur = payload.get("duration")
+    duration_sec = None
+    if raw_dur is not None:
+        if isinstance(raw_dur, bool):
+            raise ValueError(f"YouTube .info.json duration 非法: {raw_dur!r}")
+        try:
+            dur_val = float(raw_dur)
+        except (TypeError, ValueError) as e:
+            raise ValueError(f"YouTube .info.json duration 无法解析: {raw_dur!r}") from e
+        if not math.isfinite(dur_val) or dur_val < 0:
+            raise ValueError(f"YouTube .info.json duration 必须是非负有限数值: {raw_dur!r}")
+        duration_sec = dur_val
+
+    raw_comments = payload.get("comments")
+    if raw_comments is None:
+        raw_comments = []
+    if not isinstance(raw_comments, list):
+        raise ValueError("YouTube .info.json comments 字段必须为列表")
+
+    timestamped_entries = []
+    untimestamped_comments = []
+    for item in raw_comments:
+        if not isinstance(item, dict):
+            continue
+        text = str(item.get("text") or item.get("textOriginal") or "").strip()
+        if not text:
+            continue
+
+        raw_likes = item.get("like_count", item.get("likeCount", 0))
+        like_count = 0 if isinstance(raw_likes, bool) else int(_finite_nonneg_float(raw_likes, 0.0) or 0)
+
+        raw_ts = item.get("timestamp") if item.get("timestamp") is not None else (item.get("publishedAt") or item.get("published_at"))
+        unix_ts = _to_unix_ts(raw_ts)
+        published_at = None if include_meta else (None if raw_ts is None else str(raw_ts))
+
+        if include_meta:
+            tb = bucket_timestamp(unix_ts, bucket_sec=bucket_sec)
+            raw_sender = item.get("author_id") or item.get("authorChannelId") or item.get("author")
+            anon = anonymize_sender(raw_sender, s1, s2)
+        else:
+            tb = None
+            anon = None
+
+        sec = extract_comment_timestamp_sec(text, duration=duration_sec)
+        if sec is not None:
+            entry = {
+                "video_sec": sec,
+                "text": text,
+                "like_count": like_count,
+                "published_at": published_at,
+            }
+            if include_meta:
+                entry["send_time_bucket"] = tb
+                entry["sender_anon"] = anon
+            timestamped_entries.append((sec, text, tb, anon, entry))
+        else:
+            entry = {
+                "text": text,
+                "like_count": like_count,
+                "published_at": published_at,
+            }
+            if include_meta:
+                entry["send_time_bucket"] = tb
+                entry["sender_anon"] = anon
+            untimestamped_comments.append(entry)
+
+    timestamped_entries.sort(key=lambda r: r[0])
+    timestamped_rows = [(r[0], r[1]) for r in timestamped_entries]
+    timestamped_metadata = [(r[2], r[3]) for r in timestamped_entries] if include_meta else None
+    timestamped_comments = [r[4] for r in timestamped_entries]
+
+    # 解析并归一化 heatmap 到 [0.0, 1.0]
+    raw_heatmap = payload.get("heatmap") or []
+    heatmap_clean = []
+    max_heat_val = 0.0
+    if isinstance(raw_heatmap, list):
+        for h in raw_heatmap:
+            if not isinstance(h, dict):
+                continue
+            st = _finite_nonneg_float(h.get("start_time"))
+            et = _finite_nonneg_float(h.get("end_time"), st)
+            val = _finite_nonneg_float(h.get("value"))
+            if st is None or et is None or val is None:
+                continue
+            if et < st:
+                et = st
+            max_heat_val = max(max_heat_val, val)
+            heatmap_clean.append({"start_time": round(st, 3), "end_time": round(et, 3), "value": val})
+    if heatmap_clean:
+        denom = max_heat_val if max_heat_val > 1.0 else 1.0
+        for h in heatmap_clean:
+            norm_v = max(0.0, min(1.0, h["value"] / denom))
+            h["value"] = round(norm_v, 6)
+        heatmap_clean.sort(key=lambda h: h["start_time"])
+
+    # 解析章节 markers
+    raw_chapters = payload.get("chapters") or []
+    chapters_clean = []
+    if isinstance(raw_chapters, list):
+        for ch in raw_chapters:
+            if not isinstance(ch, dict):
+                continue
+            st = _finite_nonneg_float(ch.get("start_time"))
+            if st is None:
+                continue
+            et = _finite_nonneg_float(ch.get("end_time"), duration_sec if duration_sec is not None else st)
+            if et is None or et < st:
+                et = st
+            ch_title = str(ch.get("title") or "").strip()
+            if not ch_title:
+                continue
+            chapters_clean.append({
+                "start_time": round(st, 3),
+                "end_time": round(et, 3),
+                "title": ch_title,
+            })
+        chapters_clean.sort(key=lambda c: c["start_time"])
+
+    return {
+        "video_id": str(payload.get("id") or "").strip() or None,
+        "title": str(payload.get("title") or "").strip() or None,
+        "duration_sec": duration_sec,
+        "timestamped_rows": timestamped_rows,
+        "timestamped_metadata": timestamped_metadata,
+        "timestamped_comments": timestamped_comments,
+        "untimestamped_comments": untimestamped_comments,
+        "heatmap": heatmap_clean,
+        "chapters": chapters_clean,
+    }
 
 
 def _extract_yt_runs_text(msg_obj):
@@ -253,7 +443,7 @@ def parse_niconico_chat(
 
 
 def detect_platform_from_text(raw_text):
-    """根据内容特征自动探测平台：'youtube' | 'twitch' | 'niconico' | 'bilibili' | None。"""
+    """根据内容特征自动探测平台：'youtube' | 'youtube_info' | 'twitch' | 'niconico' | 'bilibili' | None。"""
     s = (raw_text or "").lstrip("\ufeff").strip()
     if not s:
         return None
@@ -270,4 +460,21 @@ def detect_platform_from_text(raw_text):
             return "twitch"
         if "vposMs" in s or ("threads" in s and "postedAt" in s):
             return "niconico"
+        if s.startswith("{"):
+            try:
+                obj = json.loads(s)
+            except json.JSONDecodeError:
+                obj = None
+            if isinstance(obj, dict):
+                ext = str(obj.get("extractor_key") or obj.get("extractor") or "").lower()
+                url = str(obj.get("webpage_url") or obj.get("original_url") or "").lower()
+                hm = obj.get("heatmap")
+                has_yt_heatmap = isinstance(hm, list) and any(
+                    isinstance(x, dict) and "start_time" in x and "value" in x for x in hm
+                )
+                has_yt_url = "youtube.com" in url or "youtu.be" in url
+                if "youtube" in ext or has_yt_heatmap or (
+                    has_yt_url and any(k in obj for k in ("comments", "chapters", "duration"))
+                ):
+                    return "youtube_info"
     return None

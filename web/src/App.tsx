@@ -14,6 +14,7 @@ import type {
 import { getCopy } from "./i18n";
 import {
   autoConnectBackend,
+  getSessionYoutubeApiKey,
   getStoredApiBase,
   runAnalyze,
   runDiscover,
@@ -42,6 +43,7 @@ import {
   DEFAULT_CUSTOM_ROWS,
   buildConfigKey,
   buildSourceKey,
+  isYoutubeUrl,
   providerShortName,
 } from "./lib/studioHelpers";
 import { useAnimatedNumber } from "./hooks/useAnimatedNumber";
@@ -51,13 +53,7 @@ const EmotionChart = lazy(() => import("./components/EmotionChart"));
 
 export default function App() {
   const [lang, setLang] = useState<Lang>("zh");
-  const [dark, setDark] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem("danmakucurve_theme") === "dark";
-    } catch {
-      return false;
-    }
-  });
+  const dark = false;
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem("danmakucurve_sidebar_collapsed") === "true";
@@ -97,6 +93,8 @@ export default function App() {
   const [sampleId, setSampleId] = useState<string>("sample_cat_house");
   const [bilibiliUrl, setBilibiliUrl] = useState<string>("");
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
+  const [extraFiles, setExtraFiles] = useState<File[]>([]);
+  const [alignComments, setAlignComments] = useState<boolean>(false);
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
   const [taxonomyId, setTaxonomyId] = useState<string>("zh_danmaku_5");
   const [customRows, setCustomRows] = useState<CustomTaxonomyRow[]>(DEFAULT_CUSTOM_ROWS);
@@ -137,18 +135,13 @@ export default function App() {
   const t = getCopy(lang);
 
   useEffect(() => {
-    const root = document.documentElement;
-    if (dark) {
-      root.classList.add("dark");
-    } else {
-      root.classList.remove("dark");
-    }
+    document.documentElement.classList.remove("dark");
     try {
-      localStorage.setItem("danmakucurve_theme", dark ? "dark" : "light");
+      localStorage.removeItem("danmakucurve_theme");
     } catch {
       // ignore
     }
-  }, [dark]);
+  }, []);
 
   useEffect(() => {
     try {
@@ -256,9 +249,16 @@ export default function App() {
       const activeSource = override?.sourceType ?? sourceType;
       const activeSample = override?.sampleId ?? sampleId;
       const activeFile = override?.file !== undefined ? override.file : uploadedFile;
+      const activeExtraFiles = override?.file !== undefined ? extraFiles : extraFiles;
       const activeTaxonomy = override?.taxonomyId ?? taxonomyId;
       const activeCustomRows = override?.customRows ?? customRows;
-      const activeSourceKey = buildSourceKey(activeSource, activeSample, bilibiliUrl, activeFile);
+      const activeSourceKey = buildSourceKey(
+        activeSource,
+        activeSample,
+        bilibiliUrl,
+        activeFile,
+        activeExtraFiles
+      );
       const recordAnalyzedSnapshot = (effTaxonomy: string, effRows: CustomTaxonomyRow[]) => {
         setLastAnalyzedSourceKey(activeSourceKey);
         setLastAnalyzedKey(
@@ -275,6 +275,7 @@ export default function App() {
             extModelName,
             titleOverride,
             customRows: effRows,
+            alignComments,
           })
         );
       };
@@ -283,7 +284,7 @@ export default function App() {
       if (activeTaxonomy === "__auto__") {
         setError(null);
         if (!health) {
-          if (activeSource === "bilibili") {
+          if (activeSource === "bilibili" || activeSource === "youtube") {
             openConfigModal("service");
             return;
           }
@@ -430,8 +431,19 @@ export default function App() {
           const anaFd = new FormData();
           anaFd.append("source_type", activeSource);
           if (activeSource === "sample") anaFd.append("sample_id", activeSample);
-          else if (activeSource === "bilibili") anaFd.append("url", bilibiliUrl.trim());
-          else if (activeSource === "upload" && activeFile) anaFd.append("file", activeFile);
+          else if (activeSource === "bilibili" || activeSource === "youtube") {
+            anaFd.append("url", bilibiliUrl.trim());
+            if (activeSource === "youtube") {
+              const ytKey = getSessionYoutubeApiKey();
+              if (ytKey) anaFd.append("youtube_api_key", ytKey);
+            }
+          } else if (activeSource === "upload" && activeFile) {
+            anaFd.append("file", activeFile);
+            for (const ef of activeExtraFiles) {
+              anaFd.append("extra_files", ef);
+            }
+          }
+          anaFd.append("align_comments", String(alignComments));
           anaFd.append("taxonomy_id", "__custom__");
           anaFd.append("custom_taxonomy_json", JSON.stringify(mappedRows));
           anaFd.append("bin_sec", binMode === "custom" ? binSecInput : "auto");
@@ -469,7 +481,7 @@ export default function App() {
 
       // Browser-direct mode when no Python backend is connected yet
       if (!health) {
-        if (activeSource === "bilibili") {
+        if (activeSource === "bilibili" || activeSource === "youtube") {
           openConfigModal("service");
           return;
         }
@@ -537,11 +549,29 @@ export default function App() {
       fd.append("source_type", activeSource);
       if (activeSource === "sample") {
         fd.append("sample_id", activeSample);
-      } else if (activeSource === "bilibili") {
+      } else if (activeSource === "bilibili" || activeSource === "youtube") {
         fd.append("url", bilibiliUrl.trim());
+        if (activeSource === "youtube") {
+          const ytKey = getSessionYoutubeApiKey();
+          if (!ytKey) {
+            setDiscoverLoading(false);
+            openConfigModal("service");
+            setError(
+              lang === "zh"
+                ? "抓取 YouTube 评论区需填入临时 YouTube Data API v3 Key（或在「本地文件」直接拖入 .srt / .info.json / .live_chat.json）。"
+                : "YouTube URL fetching requires a session YouTube Data API v3 key (or drop local .srt / .info.json / .live_chat.json files)."
+            );
+            return;
+          }
+          fd.append("youtube_api_key", ytKey);
+        }
       } else if (activeSource === "upload" && activeFile) {
         fd.append("file", activeFile);
+        for (const ef of activeExtraFiles) {
+          fd.append("extra_files", ef);
+        }
       }
+      fd.append("align_comments", String(alignComments));
 
       fd.append("taxonomy_id", activeTaxonomy);
       if (activeTaxonomy === "__custom__") {
@@ -592,6 +622,8 @@ export default function App() {
       sampleId,
       bilibiliUrl,
       uploadedFile,
+      extraFiles,
+      alignComments,
       taxonomyId,
       customRows,
       discoverMaxCategories,
@@ -626,6 +658,7 @@ export default function App() {
       const activeSource = opts?.sourceType ?? sourceType;
       const activeSample = opts?.sampleId ?? sampleId;
       const activeFile = opts?.file !== undefined ? opts.file : uploadedFile;
+      const activeExtraFiles = opts?.file !== undefined ? [] : extraFiles;
 
       setError(null);
       if (!health) {
@@ -709,11 +742,29 @@ export default function App() {
       fd.append("source_type", activeSource);
       if (activeSource === "sample") {
         fd.append("sample_id", activeSample);
-      } else if (activeSource === "bilibili") {
+      } else if (activeSource === "bilibili" || activeSource === "youtube") {
         fd.append("url", bilibiliUrl.trim());
+        if (activeSource === "youtube") {
+          const ytKey = getSessionYoutubeApiKey();
+          if (!ytKey) {
+            setDiscoverLoading(false);
+            openConfigModal("service");
+            setError(
+              lang === "zh"
+                ? "抓取 YouTube 评论区需填入临时 YouTube Data API v3 Key（或在「本地文件」直接拖入 .srt / .info.json / .live_chat.json）。"
+                : "YouTube URL fetching requires a session YouTube Data API v3 key (or drop local .srt / .info.json / .live_chat.json files)."
+            );
+            return;
+          }
+          fd.append("youtube_api_key", ytKey);
+        }
       } else if (activeSource === "upload" && activeFile) {
         fd.append("file", activeFile);
+        for (const ef of activeExtraFiles) {
+          fd.append("extra_files", ef);
+        }
       }
+      fd.append("align_comments", String(alignComments));
       fd.append("max_categories", String(discoverMaxCategories));
       const discBackend = backend === "openai" ? "openai" : "auto";
       fd.append("backend", discBackend);
@@ -769,6 +820,8 @@ export default function App() {
       sampleId,
       bilibiliUrl,
       uploadedFile,
+      extraFiles,
+      alignComments,
       discoverMaxCategories,
       backend,
       extApiBaseUrl,
@@ -785,7 +838,22 @@ export default function App() {
     ]
   );
 
-  const currentSourceKey = buildSourceKey(sourceType, sampleId, bilibiliUrl, uploadedFile);
+  const handleSelectFiles = useCallback((files: File[]) => {
+    if (!files || files.length === 0) {
+      setUploadedFile(null);
+      setExtraFiles([]);
+      return;
+    }
+    setUploadedFile(files[0]);
+    setExtraFiles(files.slice(1));
+    setSourceType("upload");
+  }, []);
+
+  const handleRemoveExtraFile = useCallback((idx: number) => {
+    setExtraFiles((prev) => prev.filter((_, i) => i !== idx));
+  }, []);
+
+  const currentSourceKey = buildSourceKey(sourceType, sampleId, bilibiliUrl, uploadedFile, extraFiles);
   const currentConfigKey = buildConfigKey({
     sourceKey: currentSourceKey,
     taxonomyId,
@@ -799,10 +867,11 @@ export default function App() {
     extModelName,
     titleOverride,
     customRows,
+    alignComments,
   });
   const canAnalyze =
     sourceType === "sample" ||
-    (sourceType === "bilibili" && Boolean(bilibiliUrl.trim())) ||
+    ((sourceType === "bilibili" || sourceType === "youtube") && Boolean(bilibiliUrl.trim())) ||
     (sourceType === "upload" && Boolean(uploadedFile));
   const stagedSourceDiffersFromResult =
     Boolean(result) && currentSourceKey !== lastAnalyzedSourceKey;
@@ -947,7 +1016,6 @@ export default function App() {
       {/* Top Studio Header */}
       <StudioHeader
         lang={lang}
-        dark={dark}
         loading={loading}
         discoverLoading={discoverLoading}
         connectionState={connectionState}
@@ -958,7 +1026,6 @@ export default function App() {
         onReturnStartHome={handleReturnStartHome}
         onOpenBackendModal={() => openConfigModal("universal")}
         onToggleLang={() => setLang((l) => (l === "zh" ? "en" : "zh"))}
-        onToggleDark={() => setDark((d) => !d)}
       />
 
       {/* Start-Only Launchpad (Intercom x Midjourney) vs Full Studio Workspace */}
@@ -970,6 +1037,8 @@ export default function App() {
             presets={presets}
             bilibiliUrl={bilibiliUrl}
             uploadedFile={uploadedFile}
+            extraFiles={extraFiles}
+            alignComments={alignComments}
             taxonomyId={taxonomyId}
             discoverMaxCategories={discoverMaxCategories}
             binMode={binMode}
@@ -981,10 +1050,14 @@ export default function App() {
             onChangeBilibiliUrl={setBilibiliUrl}
             onSelectFile={(f) => {
               setUploadedFile(f);
+              setExtraFiles([]);
               if (f) {
                 setSourceType("upload");
               }
             }}
+            onSelectFiles={handleSelectFiles}
+            onRemoveExtraFile={handleRemoveExtraFile}
+            onChangeAlignComments={setAlignComments}
             onChangeTaxonomyId={setTaxonomyId}
             onChangeDiscoverMax={setDiscoverMaxCategories}
             onChangeBinMode={setBinMode}
@@ -1000,8 +1073,9 @@ export default function App() {
                 setSourceType("upload");
                 void executeAnalyze({ sourceType: "upload", file: uploadedFile });
               } else if (bilibiliUrl.trim()) {
-                setSourceType("bilibili");
-                void executeAnalyze({ sourceType: "bilibili" });
+                const nextSrc: SourceType = isYoutubeUrl(bilibiliUrl) ? "youtube" : "bilibili";
+                setSourceType(nextSrc);
+                void executeAnalyze({ sourceType: nextSrc });
               }
             }}
             onLaunchSample={handleLaunchSampleFromStart}
@@ -1021,6 +1095,8 @@ export default function App() {
           sampleId={sampleId}
           bilibiliUrl={bilibiliUrl}
           uploadedFile={uploadedFile}
+          extraFiles={extraFiles}
+          alignComments={alignComments}
           presets={presets}
           taxonomyId={taxonomyId}
           customRows={customRows}
@@ -1049,7 +1125,13 @@ export default function App() {
           onSetSourceType={setSourceType}
           onSelectSample={handleSelectSidebarSample}
           onChangeBilibiliUrl={setBilibiliUrl}
-          onSelectFile={setUploadedFile}
+          onSelectFile={(f) => {
+            setUploadedFile(f);
+            setExtraFiles([]);
+          }}
+          onSelectFiles={handleSelectFiles}
+          onRemoveExtraFile={handleRemoveExtraFile}
+          onSetAlignComments={setAlignComments}
           onSetTaxonomyId={setTaxonomyId}
           onSetDiscoverMaxCategories={setDiscoverMaxCategories}
           onSetFocusedTaxLabel={setFocusedTaxLabel}

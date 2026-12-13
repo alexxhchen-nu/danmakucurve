@@ -578,6 +578,128 @@ def test_universal_endpoints_anthropic_ollama_modal_and_custom_headers(monkeypat
     assert "ws-secret456" not in r_modal.text
 
 
+def test_multitrack_subtitles_info_json_dual_overlay_and_youtube_ssrf(monkeypatch):
+    # 1. Upload .vtt subtitle directly -> 200 OK
+    vtt_bytes = (
+        "WEBVTT\n\n"
+        "00:00:05.000 --> 00:00:10.000\n"
+        "哈哈太好笑了，这是什么神仙手工\n\n"
+        "00:01:05.000 --> 00:01:10.000\n"
+        "哇塞太震撼了！\n"
+    ).encode("utf-8")
+    r_vtt = client.post(
+        "/api/analyze",
+        data={"source_type": "upload", "taxonomy_id": "zh_danmaku_5", "bin_sec": "30"},
+        files={"file": ("tutorial.en.vtt", vtt_bytes, "text/vtt")},
+    )
+    assert r_vtt.status_code == 200
+    d_vtt = r_vtt.json()
+    assert d_vtt["meta"]["source_format"] == "vtt"
+    assert d_vtt["meta"]["total"] == 2
+    assert "heatmap" not in d_vtt
+    assert "comparison_track" not in d_vtt
+
+    # 2. Upload .live_chat.json + extra_files=[.info.json] -> dual-track comparison + heatmap + chapters
+    live_chat = "\n".join([
+        json.dumps({"replayChatItemAction": {"videoOffsetTimeMsec": "10000", "actions": [{"addChatItemAction": {"item": {"liveChatTextMessageRenderer": {"message": {"simpleText": "哈哈太可爱了"}}}}}]}}),
+        json.dumps({"replayChatItemAction": {"videoOffsetTimeMsec": "95000", "actions": [{"addChatItemAction": {"item": {"liveChatTextMessageRenderer": {"message": {"simpleText": "厉害了天才"}}}}}]}}),
+    ]).encode("utf-8")
+    info_json = json.dumps({
+        "id": "yt_pottery_99",
+        "title": "Glazing Bowls Live",
+        "extractor_key": "Youtube",
+        "duration": 180,
+        "heatmap": [
+            {"start_time": 0, "end_time": 90, "value": 0.4},
+            {"start_time": 90, "end_time": 180, "value": 1.0},
+        ],
+        "chapters": [
+            {"start_time": 0, "end_time": 90, "title": "Wheel Throwing"},
+            {"start_time": 90, "end_time": 180, "title": "Glaze Dipping"},
+        ],
+        "comments": [
+            {"text": "At 01:40 that cobalt glaze color is breathtaking!", "like_count": 15},
+            {"text": "Great calm craft stream!", "like_count": 4},
+        ],
+    }).encode("utf-8")
+    r_dual = client.post(
+        "/api/analyze",
+        data={
+            "source_type": "upload",
+            "taxonomy_id": "zh_danmaku_5",
+            "bin_sec": "30",
+            "backdrop_mode": "heatmap",
+            "relative_progress": "true",
+        },
+        files=[
+            ("file", ("stream.live_chat.json", live_chat, "application/json")),
+            ("extra_files", ("stream.info.json", info_json, "application/json")),
+        ],
+    )
+    assert r_dual.status_code == 200
+    d_dual = r_dual.json()
+    assert d_dual["meta"]["source_format"] == "youtube_multitrack"
+    assert d_dual["heatmap"]["active_backdrop"] == "heatmap"
+    assert len(d_dual["heatmap"]["bin_values"]) == d_dual["timeline"]["n_bins"]
+    assert len(d_dual["chapters"]) == 2
+    assert 0 <= d_dual["chapters"][1]["bin_index"] < d_dual["timeline"]["n_bins"]
+    assert d_dual["comparison_track"]["track_name"] == "comments"
+    assert d_dual["comparison_track"]["total"] == 1
+    assert len(d_dual["comparison_track"]["totals"]) == d_dual["timeline"]["n_bins"]
+
+    # 3. YouTube Data API v3 endpoint SSRF guard + ephemeral key hygiene
+    r_ssrf = client.post(
+        "/api/analyze",
+        data={
+            "source_type": "youtube",
+            "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            "youtube_api_key": "AIzaSecretTestKey999",
+            "youtube_api_endpoint": "https://evil.example.com/youtube/v3/commentThreads",
+        },
+    )
+    assert r_ssrf.status_code == 400
+
+    class _FakeYtResp:
+        status_code = 200
+
+        def json(self):
+            return {
+                "items": [
+                    {
+                        "snippet": {
+                            "topLevelComment": {
+                                "snippet": {
+                                    "textOriginal": "00:35 haha amazing woodworking join!",
+                                    "likeCount": 8,
+                                    "publishedAt": "2026-03-01T12:00:00Z",
+                                }
+                            }
+                        }
+                    }
+                ]
+            }
+
+    monkeypatch.setattr("youtube_tracks.requests.get", lambda url, params=None, timeout=15: _FakeYtResp())
+    secret_yt_key = "AIzaSecretTestKey999"
+    r_yt = client.post(
+        "/api/analyze",
+        data={
+            "source_type": "youtube",
+            "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            "youtube_api_key": secret_yt_key,
+            "taxonomy_id": "en_stream_emotions",
+            "bin_sec": "30",
+        },
+    )
+    assert r_yt.status_code == 200
+    d_yt = r_yt.json()
+    assert d_yt["meta"]["source_type"] == "youtube"
+    assert d_yt["meta"]["source_format"] == "youtube_api"
+    assert d_yt["meta"]["total"] == 1
+    assert secret_yt_key not in r_yt.text
+    assert secret_yt_key not in json.dumps(d_yt["manifest"])
+
+
 
 
 

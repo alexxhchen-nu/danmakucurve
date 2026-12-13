@@ -4,8 +4,17 @@ const STORAGE_KEY = "danmakucurve_api_base";
 const DEFAULT_PUBLIC_API_BASE =
   "https://alexxhchen-nu--danmakucurve-api-danmakuapiservice-serve.us-east.modal.run";
 
-// In-memory only (never persisted to disk/localStorage) for Modal Proxy Auth (wk-... + ws-...)
+// In-memory only (never persisted to disk/localStorage) for Modal Proxy Auth & YouTube Data API v3 Key
 let _sessionServiceAuthKey = "";
+let _sessionYoutubeApiKey = "";
+
+export function setSessionYoutubeApiKey(raw: string): void {
+  _sessionYoutubeApiKey = raw.trim();
+}
+
+export function getSessionYoutubeApiKey(): string {
+  return _sessionYoutubeApiKey;
+}
 
 export function parseModalProxyPair(raw: string): { keyId: string; keySecret: string } | null {
   const trimmed = raw.trim();

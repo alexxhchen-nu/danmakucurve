@@ -1,4 +1,4 @@
-import { Globe, Loader2, Moon, PlugZap, Sun } from "lucide-react";
+import { Globe, Loader2, PlugZap } from "lucide-react";
 import type { Lang } from "../types";
 import { getCopy } from "../i18n";
 import { providerShortName } from "../lib/studioHelpers";
@@ -6,7 +6,6 @@ import { BrandMark } from "./BrandMark";
 
 export interface StudioHeaderProps {
   lang: Lang;
-  dark: boolean;
   loading: boolean;
   discoverLoading: boolean;
   connectionState: "checking" | "connected" | "demo";
@@ -17,12 +16,10 @@ export interface StudioHeaderProps {
   onReturnStartHome: () => void;
   onOpenBackendModal: () => void;
   onToggleLang: () => void;
-  onToggleDark: () => void;
 }
 
 export function StudioHeader({
   lang,
-  dark,
   loading,
   discoverLoading,
   connectionState,
@@ -33,7 +30,6 @@ export function StudioHeader({
   onReturnStartHome,
   onOpenBackendModal,
   onToggleLang,
-  onToggleDark,
 }: StudioHeaderProps) {
   const t = getCopy(lang);
 
@@ -111,19 +107,6 @@ export function StudioHeader({
           >
             <Globe className="w-3.5 h-3.5" />
             <span>{lang === "zh" ? "EN" : "中文"}</span>
-          </button>
-
-          {/* Theme toggle */}
-          <button
-            type="button"
-            onClick={onToggleDark}
-            aria-label={dark ? "Switch to light theme" : "Switch to dark theme"}
-            className="pressable min-h-[48px] min-w-[48px] sm:min-h-[36px] sm:min-w-0 inline-flex items-center justify-center p-1.5 rounded-lg border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
-            title="Toggle Theme"
-          >
-            <span className="theme-icon-wrap" data-dark={dark ? "true" : "false"}>
-              {dark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-            </span>
           </button>
         </div>
       </div>

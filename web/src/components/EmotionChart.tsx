@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type MutableRefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
 import * as echarts from "echarts/core";
 import { BarChart, LineChart, type BarSeriesOption, type LineSeriesOption } from "echarts/charts";
 import {
@@ -6,12 +6,14 @@ import {
   GridComponent,
   LegendComponent,
   MarkAreaComponent,
+  MarkLineComponent,
   MarkPointComponent,
   TooltipComponent,
   type DataZoomComponentOption,
   type GridComponentOption,
   type LegendComponentOption,
   type MarkAreaComponentOption,
+  type MarkLineComponentOption,
   type MarkPointComponentOption,
   type TooltipComponentOption,
 } from "echarts/components";
@@ -31,6 +33,7 @@ echarts.use([
   DataZoomComponent,
   MarkPointComponent,
   MarkAreaComponent,
+  MarkLineComponent,
   CanvasRenderer,
 ]);
 
@@ -43,6 +46,7 @@ type ChartOption = echarts.ComposeOption<
   | DataZoomComponentOption
   | MarkPointComponentOption
   | MarkAreaComponentOption
+  | MarkLineComponentOption
 >;
 
 interface EmotionChartProps {
@@ -86,6 +90,22 @@ export function EmotionChart({
   const chartRef = useRef<echarts.EChartsType | null>(null);
   const t = getCopy(lang);
 
+  const hasHeatmap = Boolean(result.heatmap?.bin_values?.length);
+  const hasChapters = Boolean(result.chapters?.length);
+  const hasComparison = Boolean(result.comparison_track);
+
+  const [useHeatmapBars, setUseHeatmapBars] = useState<boolean>(
+    () => result.heatmap?.active_backdrop === "heatmap"
+  );
+  const [showCompareTrack, setShowCompareTrack] = useState<boolean>(true);
+  const [showChapters, setShowChapters] = useState<boolean>(true);
+
+  useEffect(() => {
+    setUseHeatmapBars(result.heatmap?.active_backdrop === "heatmap");
+    setShowCompareTrack(true);
+    setShowChapters(true);
+  }, [result]);
+
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -127,9 +147,15 @@ export function EmotionChart({
     const tooltipBg = dark ? "rgba(18, 18, 21, 0.97)" : "rgba(255, 255, 255, 0.98)";
     const tooltipBorder = dark ? "#3f3f46" : "#e4e4e7";
 
+    const activeHeatmap = hasHeatmap && useHeatmapBars;
+    const secondaryAxisName = activeHeatmap ? t.backdropHeatmapLabel : t.totalBarName;
+    const barSeriesData = activeHeatmap
+      ? (result.heatmap?.bin_values || []).map((v) => Number((v * 100).toFixed(1)))
+      : timeline.totals;
+
     const series: Array<BarSeriesOption | LineSeriesOption> = [
       {
-        name: t.totalBarName,
+        name: secondaryAxisName,
         type: "bar",
         yAxisIndex: 1,
         barMaxWidth: 24,
@@ -142,7 +168,7 @@ export function EmotionChart({
             color: dark ? "rgba(255, 255, 255, 0.18)" : "rgba(9, 9, 11, 0.15)",
           },
         },
-        data: timeline.totals,
+        data: barSeriesData,
         z: 1,
       },
     ];
@@ -164,6 +190,17 @@ export function EmotionChart({
         { xAxis: labelAtBin },
       ]);
     }
+
+    const chapterMarkLines =
+      hasChapters && showChapters && timeline.axis_labels.length > 0
+        ? (result.chapters || []).map((ch) => {
+            const safeIdx = Math.max(0, Math.min(ch.bin_index, timeline.axis_labels.length - 1));
+            return {
+              name: ch.title,
+              xAxis: timeline.axis_labels[safeIdx],
+            };
+          })
+        : [];
 
     visibleLabels.forEach((lab, idx) => {
       const rawData = proportion
@@ -225,9 +262,57 @@ export function EmotionChart({
               }
             : undefined,
         markArea: idx === 0 && markAreaData.length > 0 ? { silent: true, data: markAreaData } : undefined,
+        markLine:
+          idx === 0 && chapterMarkLines.length > 0
+            ? {
+                silent: true,
+                symbol: ["none", "none"],
+                lineStyle: {
+                  color: dark ? "rgba(255,255,255,0.28)" : "rgba(9,9,11,0.24)",
+                  type: "dashed",
+                  width: 1,
+                },
+                label: {
+                  show: true,
+                  position: "insideEndTop",
+                  color: mutedColor,
+                  fontSize: 10,
+                  formatter: (p: any) => String(p?.name || "").slice(0, 12),
+                },
+                data: chapterMarkLines,
+              }
+            : undefined,
         data: rawData,
         z: isDefault ? 2 : 4,
       });
+
+      if (hasComparison && showCompareTrack && result.comparison_track && !isDefault) {
+        const compTrack = result.comparison_track;
+        const compRaw = proportion
+          ? (compTrack.proportions[lab] || []).map((v) => Number((v * 100).toFixed(1)))
+          : compTrack.counts[lab] || [];
+        if (compRaw.length > 0) {
+          series.push({
+            name: `${displayLab} (${t.compareTrackLabel})`,
+            type: "line",
+            smooth: 0.32,
+            symbol: "none",
+            yAxisIndex: 0,
+            lineStyle: {
+              width: 1.75,
+              type: "dashed",
+              color: lineColor,
+              opacity: 0.78,
+            },
+            itemStyle: {
+              color: lineColor,
+              opacity: 0.78,
+            },
+            data: compRaw,
+            z: 3,
+          });
+        }
+      }
     });
 
     const option: ChartOption = {
@@ -278,7 +363,7 @@ export function EmotionChart({
           const total = timeline.totals[binIdx] ?? 0;
 
           const rowsHtml = items
-            .filter((it: any) => it.seriesName !== t.totalBarName)
+            .filter((it: any) => it.seriesName !== secondaryAxisName)
             .map((it: any) => {
               const suffix = proportion ? "%" : "";
               return `<div style="display:flex;justify-content:space-between;gap:14px;margin:2px 0;">
@@ -342,9 +427,14 @@ export function EmotionChart({
         },
         {
           type: "value",
-          name: t.totalBarName,
+          name: secondaryAxisName,
+          max: activeHeatmap ? 100 : undefined,
           nameTextStyle: { color: mutedColor, fontSize: 10 },
-          axisLabel: { color: mutedColor, fontSize: 10 },
+          axisLabel: {
+            color: mutedColor,
+            fontSize: 10,
+            formatter: activeHeatmap ? "{value}%" : "{value}",
+          },
           splitLine: { show: false },
         },
       ],
@@ -377,7 +467,7 @@ export function EmotionChart({
         onSelectBin(params.dataIndex === selectedBin ? null : params.dataIndex);
       }
     });
-  }, [result, lang, dark, proportion, showNeutral, selectedBin, onSelectBin, t]);
+  }, [result, lang, dark, proportion, showNeutral, selectedBin, onSelectBin, t, hasHeatmap, useHeatmapBars, hasChapters, showChapters, hasComparison, showCompareTrack]);
 
   const handleResetZoom = () => {
     chartRef.current?.dispatchAction({
@@ -520,6 +610,48 @@ export function EmotionChart({
             />
             <span>{t.showNeutral}</span>
           </label>
+
+          {hasHeatmap && (
+            <button
+              type="button"
+              onClick={() => setUseHeatmapBars((v) => !v)}
+              className={`pressable inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg border cursor-pointer ${
+                useHeatmapBars
+                  ? "border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-primary)] font-medium"
+                  : "border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <span>{useHeatmapBars ? t.backdropHeatmapLabel : t.backdropCountLabel}</span>
+            </button>
+          )}
+
+          {hasComparison && (
+            <button
+              type="button"
+              onClick={() => setShowCompareTrack((v) => !v)}
+              className={`pressable inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg border cursor-pointer ${
+                showCompareTrack
+                  ? "border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-primary)] font-medium"
+                  : "border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <span>{t.compareTrackLabel}</span>
+            </button>
+          )}
+
+          {hasChapters && (
+            <button
+              type="button"
+              onClick={() => setShowChapters((v) => !v)}
+              className={`pressable inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg border cursor-pointer ${
+                showChapters
+                  ? "border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-primary)] font-medium"
+                  : "border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <span>{t.chaptersLabel}</span>
+            </button>
+          )}
 
           <button
             type="button"

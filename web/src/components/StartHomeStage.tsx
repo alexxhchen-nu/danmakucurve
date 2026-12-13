@@ -1,13 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import {
-  Flame,
   Paperclip,
   Pencil,
   Play,
   PlugZap,
   SlidersHorizontal,
-  Sparkles,
   Wand2,
+  X,
 } from "lucide-react";
 import {
   PromptComposer,
@@ -17,15 +16,13 @@ import {
 } from "./ui/PromptComposer";
 import { DanmakuFieldBackdrop } from "./ui/DanmakuFieldBackdrop";
 import type {
-  AnalyzeResponse,
   CustomTaxonomyRow,
-  DiscoverResponse,
   Lang,
   PresetsResponse,
-  SamplePreset,
 } from "../types";
-import { getCopy, localizeLabel } from "../i18n";
+import { getCopy } from "../i18n";
 import { resolveSeriesColor } from "../lib/palette";
+import { cleanSampleTitle } from "../lib/studioHelpers";
 
 interface StartHomeStageProps {
   lang: Lang;
@@ -33,6 +30,8 @@ interface StartHomeStageProps {
   presets: PresetsResponse;
   bilibiliUrl: string;
   uploadedFile: File | null;
+  extraFiles?: File[];
+  alignComments?: boolean;
   taxonomyId: string;
   discoverMaxCategories: number;
   binMode: "auto" | "custom";
@@ -43,6 +42,9 @@ interface StartHomeStageProps {
   isEngineConnected: boolean;
   onChangeBilibiliUrl: (val: string) => void;
   onSelectFile: (file: File | null) => void;
+  onSelectFiles?: (files: File[]) => void;
+  onRemoveExtraFile?: (idx: number) => void;
+  onChangeAlignComments?: (val: boolean) => void;
   onChangeTaxonomyId: (taxId: string) => void;
   onChangeDiscoverMax: (n: number) => void;
   onChangeBinMode: (mode: "auto" | "custom") => void;
@@ -54,187 +56,14 @@ interface StartHomeStageProps {
   onLaunchSample: (sampleId: string, mode: "emotion" | "topic") => void;
 }
 
-interface SamplePreviewData {
-  emotion: AnalyzeResponse;
-  topic?: DiscoverResponse;
-}
-
-function cleanSampleTitle(raw: string): string {
-  const parts = raw.split("·");
-  return parts.length > 1 ? parts.slice(1).join("·").trim() : raw;
-}
-
-/**
- * Build smooth SVG cubic-bezier path + area fill from real timeline series so
- * each gallery card shows the actual emotion waveform of that video.
- */
-function MiniCurvePreview({
-  preview,
-  galleryMode,
-  lang,
-  dark,
-}: {
-  preview?: SamplePreviewData;
-  galleryMode: "emotion" | "topic";
-  lang: Lang;
-  dark: boolean;
-}) {
-  if (!preview) {
-    return <div className="w-full h-full bg-[var(--bg-subtle)]/60" />;
-  }
-
-  const { emotion, topic } = preview;
-  const { timeline, meta, peaks } = emotion;
-  const activeLabels = meta.taxonomy.labels.filter((l) => l !== meta.taxonomy.default_label);
-
-  const width = 320;
-  const height = 132;
-  const padTop = 24;
-  const padBottom = 14;
-  const plotH = height - padTop - padBottom;
-
-  let globalMax = 1;
-  for (const lab of activeLabels) {
-    for (const v of timeline.counts[lab] || []) {
-      if (v > globalMax) globalMax = v;
-    }
-  }
-
-  const topSeries = activeLabels
-    .map((lab) => {
-      const arr = timeline.counts[lab] || [];
-      const sum = arr.reduce((a, b) => a + b, 0);
-      return {
-        lab,
-        arr,
-        sum,
-        color: resolveSeriesColor(meta.taxonomy.colors[lab], dark, lab === meta.taxonomy.default_label),
-      };
-    })
-    .sort((a, b) => b.sum - a.sum)
-    .slice(0, 3);
-
-  const toPoints = (arr: number[]) => {
-    const n = Math.max(2, arr.length);
-    return arr.map((v, i) => {
-      const x = (i / (n - 1)) * width;
-      const y = padTop + plotH - (v / globalMax) * plotH;
-      return { x, y };
-    });
-  };
-
-  const smoothLine = (pts: Array<{ x: number; y: number }>) => {
-    if (pts.length === 0) return "";
-    if (pts.length === 1) return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
-    let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
-    for (let i = 0; i < pts.length - 1; i++) {
-      const p0 = pts[i];
-      const p1 = pts[i + 1];
-      const cx = ((p0.x + p1.x) / 2).toFixed(1);
-      d += ` C ${cx} ${p0.y.toFixed(1)}, ${cx} ${p1.y.toFixed(1)}, ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`;
-    }
-    return d;
-  };
-
-  const topPeak = peaks[0];
-  const topicChips =
-    galleryMode === "topic" && topic
-      ? topic.categories.filter((c) => !c.is_default).slice(0, 3)
-      : null;
-
-  return (
-    <div className="relative w-full h-full overflow-hidden bg-[var(--bg-subtle)]/55">
-      <svg
-        viewBox={`0 0 ${width} ${height}`}
-        preserveAspectRatio="none"
-        className="w-full h-full block"
-        aria-hidden="true"
-      >
-        {/* Subtle horizontal reference hairlines */}
-        <line
-          x1="0"
-          y1={padTop + plotH * 0.5}
-          x2={width}
-          y2={padTop + plotH * 0.5}
-          stroke="var(--border-hairline)"
-          strokeDasharray="3 3"
-          strokeWidth="1"
-        />
-        <line
-          x1="0"
-          y1={padTop + plotH}
-          x2={width}
-          y2={padTop + plotH}
-          stroke="var(--border-hairline)"
-          strokeWidth="1"
-        />
-
-        {topSeries
-          .slice()
-          .reverse()
-          .map((s, idx) => {
-            const pts = toPoints(s.arr);
-            const linePath = smoothLine(pts);
-            const areaPath = `${linePath} L ${width} ${height} L 0 ${height} Z`;
-            const isLead = idx === topSeries.length - 1;
-            return (
-              <g key={s.lab}>
-                <path d={areaPath} fill={s.color} fillOpacity={isLead ? 0.16 : 0.07} />
-                <path
-                  d={linePath}
-                  fill="none"
-                  stroke={s.color}
-                  strokeWidth={isLead ? 2.2 : 1.4}
-                  strokeOpacity={isLead ? 0.95 : 0.65}
-                  strokeLinecap="round"
-                />
-              </g>
-            );
-          })}
-      </svg>
-
-      {/* Top-left Peak or Auto-Detected Fine Emotions Overlay Pill */}
-      {topicChips && topicChips.length > 0 ? (
-        <div className="absolute top-2.5 left-2.5 right-2.5 flex flex-wrap gap-1">
-          {topicChips.map((c) => (
-            <span
-              key={c.label}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--bg-surface)]/92 backdrop-blur-xs border border-[var(--border-hairline)] text-[12px] font-medium text-[var(--text-primary)]"
-            >
-              <span
-                className="w-1.5 h-1.5 rounded-full shrink-0"
-                style={{ backgroundColor: resolveSeriesColor(c.color, dark) }}
-              />
-              <span>{localizeLabel(c.label, lang)}</span>
-            </span>
-          ))}
-        </div>
-      ) : (
-        topPeak && (
-          <div className="absolute top-2.5 left-2.5 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[var(--bg-surface)]/92 backdrop-blur-xs border border-[var(--border-hairline)] text-[12px] text-[var(--text-primary)] tabular-nums">
-            <Flame className="w-3 h-3 text-[var(--accent-primary)] shrink-0" />
-            <span className="font-medium">{topPeak.time_label}</span>
-            <span className="text-[var(--text-secondary)]">
-              {localizeLabel(topPeak.dominant_label, lang)}
-            </span>
-          </div>
-        )
-      )}
-
-      {/* Top-right comment count pill */}
-      <div className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-[var(--bg-surface)]/88 backdrop-blur-xs border border-[var(--border-hairline)] text-[12px] text-[var(--text-secondary)] tabular-nums">
-        {meta.total.toLocaleString()} {lang === "zh" ? "条" : "items"}
-      </div>
-    </div>
-  );
-}
-
 export function StartHomeStage({
   lang,
   dark = false,
   presets,
   bilibiliUrl,
   uploadedFile,
+  extraFiles = [],
+  alignComments = false,
   taxonomyId,
   discoverMaxCategories,
   binMode,
@@ -245,6 +74,9 @@ export function StartHomeStage({
   isEngineConnected,
   onChangeBilibiliUrl,
   onSelectFile,
+  onSelectFiles,
+  onRemoveExtraFile,
+  onChangeAlignComments,
   onChangeTaxonomyId,
   onChangeDiscoverMax,
   onChangeBinMode,
@@ -260,47 +92,20 @@ export function StartHomeStage({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [dragging, setDragging] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
-  const [galleryMode, setGalleryMode] = useState<"emotion" | "topic">(
-    taxonomyId === "__auto__" ? "topic" : "emotion"
-  );
-  const [previews, setPreviews] = useState<Record<string, SamplePreviewData>>({});
 
-  useEffect(() => {
-    let cancelled = false;
-    const loadPreviews = async () => {
-      const entries = await Promise.all(
-        presets.samples.map(async (s: SamplePreset) => {
-          try {
-            const [emoRes, topRes] = await Promise.all([
-              fetch(`/demo/${s.id}.json?v=emo2`),
-              fetch(`/demo/discover_${s.id}.json?v=emo2`),
-            ]);
-            if (!emoRes.ok) return null;
-            const emotion = (await emoRes.json()) as AnalyzeResponse;
-            const topic = topRes.ok ? ((await topRes.json()) as DiscoverResponse) : undefined;
-            return [s.id, { emotion, topic }] as const;
-          } catch {
-            return null;
-          }
-        })
-      );
-      if (cancelled) return;
-      const map: Record<string, SamplePreviewData> = {};
-      for (const entry of entries) {
-        if (entry) map[entry[0]] = entry[1];
-      }
-      setPreviews(map);
-    };
-    void loadPreviews();
-    return () => {
-      cancelled = true;
-    };
-  }, [presets.samples]);
-
+  const totalFiles = (uploadedFile ? 1 : 0) + extraFiles.length;
   const canSubmit = Boolean(bilibiliUrl.trim() || uploadedFile);
-  const hasCustomOptions = binMode === "custom" || relativeProgress;
+  const hasMultiTrackFiles =
+    totalFiles > 1 ||
+    Boolean(uploadedFile?.name.toLowerCase().endsWith(".info.json")) ||
+    extraFiles.some((f) => f.name.toLowerCase().endsWith(".info.json"));
+  const hasCustomOptions = binMode === "custom" || relativeProgress || alignComments;
   const isAutoTopic = taxonomyId === "__auto__";
-  const stagedSourceLabel = uploadedFile ? uploadedFile.name : bilibiliUrl.trim();
+  const stagedSourceLabel = uploadedFile
+    ? extraFiles.length > 0
+      ? `${uploadedFile.name} +${extraFiles.length}`
+      : uploadedFile.name
+    : bilibiliUrl.trim();
   const stagedValidCount = customRows.filter((r) => r.label.trim().length > 0).length;
   const stagedModeLabel =
     taxonomyId === "__auto__"
@@ -311,450 +116,425 @@ export function StartHomeStage({
       ? "默认五情绪"
       : "Default (5)";
 
+  const handlePickedFiles = (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    const arr = Array.from(fileList);
+    if (onSelectFiles) {
+      onSelectFiles(arr);
+    } else {
+      onSelectFile(arr[0] || null);
+    }
+  };
+
   return (
-    <div className="relative flex-1 w-full overflow-x-clip">
+    <div className="relative flex-1 w-full overflow-x-clip flex flex-col">
       <DanmakuFieldBackdrop dark={dark} lang={lang} variant="danmaku-speed" />
-      <div className="relative z-10 w-full max-w-[1080px] mx-auto px-4 sm:px-6 pt-8 pb-14 sm:pt-14 sm:pb-20 space-y-10 sm:space-y-12">
-      {/* 1. Intercom-style Calm Centered Prompt & Omnibox */}
-      <section className="animate-stage-enter max-w-[760px] mx-auto space-y-5">
-        <div className="text-center space-y-2">
-          <h1 className="font-display text-3xl sm:text-[40px] leading-[1.15] text-[var(--text-primary)]">
-            {isZh ? "从哪条视频开始？" : "Where shall we start?"}
-          </h1>
-          <p className="text-sm text-[var(--text-secondary)] max-w-[54ch] mx-auto">
-            {isZh
-              ? "粘贴 B 站视频链接、拖入弹幕文件，或直接点开下方真实视频的情绪曲线。"
-              : "Paste a Bilibili link, drop a comment file, or jump into a real video curve below."}
-          </p>
-        </div>
+      <div className="relative z-10 flex-1 w-full min-h-[calc(100vh-64px)] max-w-[960px] mx-auto px-4 sm:px-6 pb-8 flex flex-col items-center justify-center">
+        {/* Centered Hero + Unified Composable Prompt Box */}
+        <section className="animate-stage-enter w-full max-w-[760px] mx-auto space-y-5">
+          <div className="text-center space-y-2">
+            <h1 className="font-display text-3xl sm:text-[40px] leading-[1.15] text-[var(--text-primary)]">
+              {isZh ? "从哪条视频开始？" : "Where shall we start?"}
+            </h1>
+            <p className="text-sm text-[var(--text-secondary)] max-w-[64ch] mx-auto">
+              {isZh
+                ? "粘贴 B 站 / YouTube 链接，或拖入 XML、CSV、JSON、SRT、VTT 等多轨文件。"
+                : "Paste a Bilibili or YouTube link, or drop XML, CSV, JSON, SRT, or VTT multi-track files."}
+            </p>
+          </div>
 
-        {/* Unified Composable Prompt Box (shadcn InputGroup / PromptInput pattern) */}
-        <PromptComposer
-          dragging={dragging}
-          onSubmit={() => {
-            if (canSubmit) onSubmitStart();
-          }}
-          onDragOver={(e) => {
-            e.preventDefault();
-            setDragging(true);
-          }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={(e) => {
-            e.preventDefault();
-            setDragging(false);
-            const f = e.dataTransfer.files?.[0];
-            if (f) onSelectFile(f);
-          }}
-        >
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".xml,.csv,.jsonl,.ndjson,.json"
-            onChange={(e) => {
-              const f = e.target.files?.[0] || null;
-              if (f) onSelectFile(f);
+          <PromptComposer
+            dragging={dragging}
+            onSubmit={() => {
+              if (canSubmit) onSubmitStart();
             }}
-            className="hidden"
-          />
-
-          {/* Selected File Chip (if user picked or dropped a file without auto-running yet) */}
-          {uploadedFile && (
-            <PromptComposerAttachmentCard
-              file={uploadedFile}
-              removeLabel={isZh ? "移除文件" : "Remove file"}
-              onRemove={() => onSelectFile(null)}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragging(false);
+              handlePickedFiles(e.dataTransfer.files);
+            }}
+          >
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              accept=".xml,.csv,.jsonl,.ndjson,.json,.srt,.vtt"
+              onChange={(e) => {
+                handlePickedFiles(e.target.files);
+              }}
+              className="hidden"
             />
-          )}
 
-          {/* Main URL / BV Auto-Resizing Textarea */}
-          <label htmlFor="start-omnibox-input" className="sr-only">
-            {isZh ? "B 站视频链接或 BV 号" : "Bilibili video URL or BV ID"}
-          </label>
-          <PromptComposerTextarea
-            id="start-omnibox-input"
-            value={bilibiliUrl}
-            placeholder={
-              isZh
-                ? "粘贴 B 站视频链接或 BV 号，也可拖入 XML / CSV / JSON 弹幕文件..."
-                : "Paste a Bilibili URL or BV ID, or drag & drop an XML / CSV / JSON file..."
-            }
-            ariaDescribedBy={canSubmit ? "start-ready-strip" : "start-omnibox-hint"}
-            clearLabel={isZh ? "清空输入" : "Clear input"}
-            canSubmit={canSubmit}
-            onChange={onChangeBilibiliUrl}
-            onSubmitShortcut={onSubmitStart}
-            onClear={() => onChangeBilibiliUrl("")}
-          />
-
-          {/* Explicit Readiness Status Strip (shown inside card only when ready) */}
-          {canSubmit && (
-            <div
-              id="start-ready-strip"
-              data-testid="start-ready-strip"
-              className="mt-1.5 px-3 py-1.5 rounded-xl bg-[var(--bg-subtle)]/85 border border-[var(--border-hairline)] flex items-center justify-between gap-2 text-xs text-[var(--text-primary)]"
-            >
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="w-2 h-2 rounded-full bg-[var(--accent-primary)] shrink-0" />
-                <span className="font-semibold shrink-0">{t.startReadyPrefix}：</span>
-                <span className="font-mono-num truncate max-w-[180px] sm:max-w-[240px] text-[var(--text-primary)]">
-                  {stagedSourceLabel}
-                </span>
-                <span className="text-[var(--text-muted)] shrink-0">·</span>
-                <span className="text-[var(--text-primary)] font-medium shrink-0">
-                  {stagedModeLabel}
-                </span>
-                <span className="hidden sm:inline text-[var(--text-secondary)] truncate">
-                  · {t.startReadySuffix}
-                </span>
-              </div>
-              {taxonomyId === "__custom__" && (
-                <button
-                  type="button"
-                  onClick={onOpenCustomModal}
-                  className="shrink-0 text-[11px] font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
-                >
-                  {t.discoverEditAgain}
-                </button>
-              )}
-            </div>
-          )}
-
-          {/* Bottom Inline Pill Toolbar */}
-          <PromptComposerToolbar ariaLabel={t.taxonomyHeading}>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {/* + Upload File Pill */}
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="pressable min-h-[48px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/70 hover:bg-[var(--bg-subtle)] text-[13px] font-medium text-[var(--text-primary)] cursor-pointer"
-              >
-                <Paperclip className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
-                <span>{isZh ? "上传文件" : "Upload"}</span>
-              </button>
-
-              {/* Strictly 3 Emotion Modes: Default / Auto-Detect / Manual */}
-              <div
-                role="group"
-                aria-label={t.taxonomyHeading}
-                className="inline-flex items-center rounded-full bg-[var(--bg-subtle)] p-1 text-[13px]"
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    onChangeTaxonomyId("zh_danmaku_5");
-                    setGalleryMode("emotion");
+            {/* Selected Primary File + Multi-Track Extra File Chips */}
+            {uploadedFile && (
+              <div className="flex flex-wrap items-center gap-2">
+                <PromptComposerAttachmentCard
+                  file={uploadedFile}
+                  removeLabel={isZh ? "移除文件" : "Remove file"}
+                  onRemove={() => {
+                    if (onSelectFiles) {
+                      onSelectFiles([]);
+                    } else {
+                      onSelectFile(null);
+                    }
                   }}
-                  className={`pressable min-h-[40px] sm:min-h-[28px] px-3 py-1 rounded-full cursor-pointer ${
-                    !isAutoTopic && taxonomyId !== "__custom__"
-                      ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium shadow-xs"
-                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  {isZh ? "默认情绪" : "Default"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onChangeTaxonomyId("__auto__");
-                    setGalleryMode("topic");
-                  }}
-                  className={`pressable min-h-[40px] sm:min-h-[28px] inline-flex items-center gap-1 px-3 py-1 rounded-full cursor-pointer ${
-                    isAutoTopic
-                      ? "bg-[var(--accent-primary)] text-[var(--accent-ink)] font-medium shadow-xs"
-                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  <Wand2 className="w-3.5 h-3.5 shrink-0" />
-                  <span>{isZh ? "自动识别" : "Auto-Detect"}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onOpenCustomModal}
-                  className={`pressable min-h-[40px] sm:min-h-[28px] inline-flex items-center gap-1 px-3 py-1 rounded-full cursor-pointer ${
-                    taxonomyId === "__custom__"
-                      ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium shadow-xs"
-                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  <Pencil className="w-3 h-3 shrink-0" />
-                  <span>{isZh ? "手动" : "Manual"}</span>
-                </button>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 ml-auto">
-              {/* Inline Options Pill */}
-              <button
-                type="button"
-                onClick={() => setOptionsOpen((v) => !v)}
-                aria-expanded={optionsOpen}
-                title={t.settingsToggle}
-                className={`pressable min-h-[48px] min-w-[48px] sm:min-h-[36px] sm:min-w-0 relative inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-full border text-[13px] cursor-pointer ${
-                  optionsOpen
-                    ? "border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-primary)] font-medium"
-                    : "border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
-                }`}
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
-                <span className="sr-only sm:not-sr-only">{isZh ? "选项" : "Options"}</span>
-                {hasCustomOptions && !optionsOpen && (
+                />
+                {extraFiles.map((ef, idx) => (
                   <span
-                    aria-hidden="true"
-                    className="w-1.5 h-1.5 rounded-full bg-[var(--accent-primary)] shrink-0"
-                  />
-                )}
-              </button>
-
-              {/* Explicit Labeled Start Analysis CTA */}
-              <button
-                type="submit"
-                data-testid="start-analyze-btn"
-                disabled={!canSubmit}
-                aria-label={t.runBtn}
-                title={canSubmit ? `${t.runBtn} (${t.ctrlEnterTip})` : t.runBtn}
-                className="pressable min-h-[48px] sm:min-h-[36px] px-4 py-1.5 rounded-full bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-35 text-[var(--accent-ink)] text-[13px] font-semibold inline-flex items-center gap-1.5 shadow-xs cursor-pointer disabled:cursor-not-allowed shrink-0"
-              >
-                <Play className="w-3.5 h-3.5 fill-current shrink-0" />
-                <span>{t.runBtn}</span>
-              </button>
-            </div>
-          </PromptComposerToolbar>
-
-          {/* Inline Expandable Options Tray (when user clicks Options button) */}
-          {optionsOpen && (
-            <div className="mt-3 pt-3 border-t border-[var(--border-hairline)] grid grid-cols-1 sm:grid-cols-3 gap-3 text-[13px]">
-              <div className="space-y-1">
-                <label
-                  htmlFor="start-template-select"
-                  className="block text-[var(--text-secondary)] font-medium"
-                >
-                  {isZh ? "情绪分类模式" : "Emotion Mode"}
-                </label>
-                <select
-                  id="start-template-select"
-                  value={
-                    taxonomyId === "__auto__" || taxonomyId === "__custom__"
-                      ? taxonomyId
-                      : "zh_danmaku_5"
-                  }
-                  onChange={(e) => onChangeTaxonomyId(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)]"
-                >
-                  <option value="zh_danmaku_5">
-                    {isZh ? "默认五情绪（开心 / 惊讶 / 感动 / 愤怒 / 无感）" : "Default (5 Basic Emotions)"}
-                  </option>
-                  <option value="__auto__">
-                    {isZh ? "自动识别细分情绪（GoEmotions × 大连理工本体）" : "Auto-Detect Fine Emotions"}
-                  </option>
-                  <option value="__custom__">
-                    {isZh ? "手动自定义情绪词表" : "Manual Custom Emotions"}
-                  </option>
-                </select>
-              </div>
-
-              <div className="space-y-1">
-                <label
-                  htmlFor="start-max-cat"
-                  className="block text-[var(--text-secondary)] font-medium"
-                >
-                  {isZh ? "自动识别情绪数" : "Auto Emotion Count"}
-                </label>
-                <select
-                  id="start-max-cat"
-                  value={discoverMaxCategories}
-                  onChange={(e) => onChangeDiscoverMax(Number(e.target.value))}
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)] tabular-nums"
-                >
-                  {[4, 5, 6, 7].map((n) => (
-                    <option key={n} value={n}>
-                      {isZh ? `${n} 个分类` : `${n} categories`}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="space-y-1">
-                <label
-                  htmlFor="start-bin-mode"
-                  className="block text-[var(--text-secondary)] font-medium"
-                >
-                  {t.binSecLabel}
-                </label>
-                <div className="flex items-center gap-1.5">
-                  <select
-                    id="start-bin-mode"
-                    value={binMode}
-                    onChange={(e) => onChangeBinMode(e.target.value as "auto" | "custom")}
-                    className="flex-1 px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)]"
+                    key={`${ef.name}-${idx}`}
+                    className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)]"
                   >
-                    <option value="auto">{t.binAuto}</option>
-                    <option value="custom">{t.binCustom}</option>
-                  </select>
-                  {binMode === "custom" && (
-                    <input
-                      type="number"
-                      min={1}
-                      max={600}
-                      aria-label={isZh ? "自定义分段秒数" : "Custom bin seconds"}
-                      value={binSecInput}
-                      onChange={(e) => onChangeBinSecInput(e.target.value)}
-                      className="w-16 px-2 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] tabular-nums"
-                    />
-                  )}
-                </div>
-                <label className="inline-flex items-center gap-1.5 pt-1 text-[var(--text-secondary)] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={relativeProgress}
-                    onChange={(e) => onChangeRelativeProgress(e.target.checked)}
-                    className="accent-[var(--accent-primary)]"
-                  />
-                  <span>{t.relativeProgress}</span>
-                </label>
-              </div>
-
-              <div className="sm:col-span-3 flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-hairline)]/60">
-                <span className="text-[var(--text-muted)] inline-flex items-center gap-1.5">
-                  <span
-                    className={`w-2 h-2 rounded-full shrink-0 ${
-                      isEngineConnected ? "bg-emerald-500" : "bg-amber-400"
-                    }`}
-                  />
-                  <span>{engineSummaryLabel}</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={onOpenEngineModal}
-                  className="inline-flex items-center gap-1 text-[var(--accent-primary)] hover:underline font-medium cursor-pointer"
-                >
-                  <PlugZap className="w-3.5 h-3.5" />
-                  <span>{isZh ? "更换模型与算力接口" : "Configure AI / GPU"}</span>
-                </button>
-              </div>
-
-              {taxonomyId === "__custom__" && (
-                <div className="sm:col-span-3 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-hairline)] px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap gap-1.5 min-w-0">
-                    {customRows.map((row, idx) => (
-                      <span
-                        key={idx}
-                        className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)]"
+                    <span className="truncate max-w-[160px]">{ef.name}</span>
+                    {onRemoveExtraFile && (
+                      <button
+                        type="button"
+                        aria-label={isZh ? `移除 ${ef.name}` : `Remove ${ef.name}`}
+                        onClick={() => onRemoveExtraFile(idx)}
+                        className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
                       >
-                        <span
-                          className="w-1.5 h-1.5 rounded-full shrink-0"
-                          style={{ backgroundColor: resolveSeriesColor(row.color, dark, Boolean(row.is_default)) }}
-                        />
-                        <span>{row.label || t.colLabel}</span>
-                      </span>
-                    ))}
-                  </div>
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {/* Main URL / BV Auto-Resizing Textarea */}
+            <label htmlFor="start-omnibox-input" className="sr-only">
+              {isZh ? "B 站或 YouTube 视频链接 / BV 号" : "Bilibili or YouTube URL / BV ID"}
+            </label>
+            <PromptComposerTextarea
+              id="start-omnibox-input"
+              value={bilibiliUrl}
+              placeholder={
+                isZh
+                  ? "粘贴 B 站 / YouTube 链接或 BV 号，也可拖入 XML / SRT / VTT / .info.json..."
+                  : "Paste a Bilibili / YouTube URL, or drop XML / SRT / VTT / .info.json files..."
+              }
+              ariaDescribedBy={canSubmit ? "start-ready-strip" : "start-omnibox-hint"}
+              clearLabel={isZh ? "清空输入" : "Clear input"}
+              canSubmit={canSubmit}
+              onChange={onChangeBilibiliUrl}
+              onSubmitShortcut={onSubmitStart}
+              onClear={() => onChangeBilibiliUrl("")}
+            />
+
+            {/* Explicit Readiness Status Strip (shown inside card only when ready) */}
+            {canSubmit && (
+              <div
+                id="start-ready-strip"
+                data-testid="start-ready-strip"
+                className="mt-1.5 px-3 py-1.5 rounded-xl bg-[var(--bg-subtle)]/85 border border-[var(--border-hairline)] flex items-center justify-between gap-2 text-xs text-[var(--text-primary)]"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="w-2 h-2 rounded-full bg-[var(--accent-primary)] shrink-0" />
+                  <span className="font-semibold shrink-0">{t.startReadyPrefix}：</span>
+                  <span className="font-mono-num truncate max-w-[180px] sm:max-w-[240px] text-[var(--text-primary)]">
+                    {stagedSourceLabel}
+                  </span>
+                  <span className="text-[var(--text-muted)] shrink-0">·</span>
+                  <span className="text-[var(--text-primary)] font-medium shrink-0">
+                    {stagedModeLabel}
+                  </span>
+                  <span className="hidden sm:inline text-[var(--text-secondary)] truncate">
+                    · {t.startReadySuffix}
+                  </span>
+                </div>
+                {taxonomyId === "__custom__" && (
                   <button
                     type="button"
                     onClick={onOpenCustomModal}
-                    className="pressable shrink-0 inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:border-[var(--accent-primary)] text-[var(--accent-primary)] cursor-pointer"
+                    className="shrink-0 text-[11px] font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
                   >
-                    <Pencil className="w-3.5 h-3.5" />
-                    <span>{t.editCustomRowsBtn}</span>
+                    {t.discoverEditAgain}
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Bottom Inline Pill Toolbar */}
+            <PromptComposerToolbar ariaLabel={t.taxonomyHeading}>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="pressable min-h-[48px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/70 hover:bg-[var(--bg-subtle)] text-[13px] font-medium text-[var(--text-primary)] cursor-pointer"
+                >
+                  <Paperclip className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
+                  <span>{isZh ? "上传文件" : "Upload"}</span>
+                </button>
+
+                <div
+                  role="group"
+                  aria-label={t.taxonomyHeading}
+                  className="inline-flex items-center rounded-full bg-[var(--bg-subtle)] p-1 text-[13px]"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onChangeTaxonomyId("zh_danmaku_5")}
+                    className={`pressable min-h-[40px] sm:min-h-[28px] px-3 py-1 rounded-full cursor-pointer ${
+                      !isAutoTopic && taxonomyId !== "__custom__"
+                        ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium shadow-xs"
+                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {isZh ? "默认情绪" : "Default"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChangeTaxonomyId("__auto__")}
+                    className={`pressable min-h-[40px] sm:min-h-[28px] inline-flex items-center gap-1 px-3 py-1 rounded-full cursor-pointer ${
+                      isAutoTopic
+                        ? "bg-[var(--accent-primary)] text-[var(--accent-ink)] font-medium shadow-xs"
+                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    <Wand2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>{isZh ? "自动识别" : "Auto-Detect"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onOpenCustomModal}
+                    className={`pressable min-h-[40px] sm:min-h-[28px] inline-flex items-center gap-1 px-3 py-1 rounded-full cursor-pointer ${
+                      taxonomyId === "__custom__"
+                        ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium shadow-xs"
+                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    <Pencil className="w-3 h-3 shrink-0" />
+                    <span>{isZh ? "手动" : "Manual"}</span>
                   </button>
                 </div>
-              )}
+              </div>
+
+              <div className="flex items-center gap-2 ml-auto">
+                <button
+                  type="button"
+                  onClick={() => setOptionsOpen((v) => !v)}
+                  aria-expanded={optionsOpen}
+                  title={t.settingsToggle}
+                  className={`pressable min-h-[48px] min-w-[48px] sm:min-h-[36px] sm:min-w-0 relative inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-full border text-[13px] cursor-pointer ${
+                    optionsOpen
+                      ? "border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-primary)] font-medium"
+                      : "border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                  }`}
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+                  <span className="sr-only sm:not-sr-only">{isZh ? "选项" : "Options"}</span>
+                  {hasCustomOptions && !optionsOpen && (
+                    <span
+                      aria-hidden="true"
+                      className="w-1.5 h-1.5 rounded-full bg-[var(--accent-primary)] shrink-0"
+                    />
+                  )}
+                </button>
+
+                <button
+                  type="submit"
+                  data-testid="start-analyze-btn"
+                  disabled={!canSubmit}
+                  aria-label={t.runBtn}
+                  title={canSubmit ? `${t.runBtn} (${t.ctrlEnterTip})` : t.runBtn}
+                  className="pressable min-h-[48px] sm:min-h-[36px] px-4 py-1.5 rounded-full bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-35 text-[var(--accent-ink)] text-[13px] font-semibold inline-flex items-center gap-1.5 shadow-xs cursor-pointer disabled:cursor-not-allowed shrink-0"
+                >
+                  <Play className="w-3.5 h-3.5 fill-current shrink-0" />
+                  <span>{t.runBtn}</span>
+                </button>
+              </div>
+            </PromptComposerToolbar>
+
+            {/* Inline Expandable Options Tray */}
+            {optionsOpen && (
+              <div className="mt-3 pt-3 border-t border-[var(--border-hairline)] grid grid-cols-1 sm:grid-cols-3 gap-3 text-[13px]">
+                <div className="space-y-1">
+                  <label
+                    htmlFor="start-template-select"
+                    className="block text-[var(--text-secondary)] font-medium"
+                  >
+                    {isZh ? "情绪分类模式" : "Emotion Mode"}
+                  </label>
+                  <select
+                    id="start-template-select"
+                    value={
+                      taxonomyId === "__auto__" || taxonomyId === "__custom__"
+                        ? taxonomyId
+                        : "zh_danmaku_5"
+                    }
+                    onChange={(e) => onChangeTaxonomyId(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)]"
+                  >
+                    <option value="zh_danmaku_5">
+                      {isZh ? "默认五情绪（开心 / 惊讶 / 感动 / 愤怒 / 无感）" : "Default (5 Basic Emotions)"}
+                    </option>
+                    <option value="__auto__">
+                      {isZh ? "自动识别细分情绪（GoEmotions × 大连理工本体）" : "Auto-Detect Fine Emotions"}
+                    </option>
+                    <option value="__custom__">
+                      {isZh ? "手动自定义情绪词表" : "Manual Custom Emotions"}
+                    </option>
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label
+                    htmlFor="start-max-cat"
+                    className="block text-[var(--text-secondary)] font-medium"
+                  >
+                    {isZh ? "自动识别情绪数" : "Auto Emotion Count"}
+                  </label>
+                  <select
+                    id="start-max-cat"
+                    value={discoverMaxCategories}
+                    onChange={(e) => onChangeDiscoverMax(Number(e.target.value))}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)] tabular-nums"
+                  >
+                    {[4, 5, 6, 7].map((n) => (
+                      <option key={n} value={n}>
+                        {isZh ? `${n} 个分类` : `${n} categories`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label
+                    htmlFor="start-bin-mode"
+                    className="block text-[var(--text-secondary)] font-medium"
+                  >
+                    {t.binSecLabel}
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      id="start-bin-mode"
+                      value={binMode}
+                      onChange={(e) => onChangeBinMode(e.target.value as "auto" | "custom")}
+                      className="flex-1 px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)]"
+                    >
+                      <option value="auto">{t.binAuto}</option>
+                      <option value="custom">{t.binCustom}</option>
+                    </select>
+                    {binMode === "custom" && (
+                      <input
+                        type="number"
+                        min={1}
+                        max={600}
+                        aria-label={isZh ? "自定义分段秒数" : "Custom bin seconds"}
+                        value={binSecInput}
+                        onChange={(e) => onChangeBinSecInput(e.target.value)}
+                        className="w-16 px-2 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] tabular-nums"
+                      />
+                    )}
+                  </div>
+                  <label className="inline-flex items-center gap-1.5 pt-1 text-[var(--text-secondary)] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={relativeProgress}
+                      onChange={(e) => onChangeRelativeProgress(e.target.checked)}
+                      className="accent-[var(--accent-primary)]"
+                    />
+                    <span>{t.relativeProgress}</span>
+                  </label>
+                </div>
+
+                {hasMultiTrackFiles && onChangeAlignComments && (
+                  <div className="sm:col-span-3 pt-1">
+                    <label className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={alignComments}
+                        onChange={(e) => onChangeAlignComments(e.target.checked)}
+                        className="accent-[var(--accent-primary)]"
+                      />
+                      <span>{t.alignCommentsLabel}</span>
+                    </label>
+                  </div>
+                )}
+
+                <div className="sm:col-span-3 flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-hairline)]/60">
+                  <span className="text-[var(--text-muted)] inline-flex items-center gap-1.5">
+                    <span
+                      className={`w-2 h-2 rounded-full shrink-0 ${
+                        isEngineConnected ? "bg-emerald-500" : "bg-amber-400"
+                      }`}
+                    />
+                    <span>{engineSummaryLabel}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onOpenEngineModal}
+                    className="inline-flex items-center gap-1 text-[var(--accent-primary)] hover:underline font-medium cursor-pointer"
+                  >
+                    <PlugZap className="w-3.5 h-3.5" />
+                    <span>{isZh ? "更换模型与算力接口" : "Configure AI / GPU"}</span>
+                  </button>
+                </div>
+
+                {taxonomyId === "__custom__" && (
+                  <div className="sm:col-span-3 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-hairline)] px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap gap-1.5 min-w-0">
+                      {customRows.map((row, idx) => (
+                        <span
+                          key={idx}
+                          className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)]"
+                        >
+                          <span
+                            className="w-1.5 h-1.5 rounded-full shrink-0"
+                            style={{ backgroundColor: resolveSeriesColor(row.color, dark, Boolean(row.is_default)) }}
+                          />
+                          <span>{row.label || t.colLabel}</span>
+                        </span>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={onOpenCustomModal}
+                      className="pressable shrink-0 inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:border-[var(--accent-primary)] text-[var(--accent-primary)] cursor-pointer"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                      <span>{t.editCustomRowsBtn}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </PromptComposer>
+
+          {!canSubmit && (
+            <p
+              id="start-omnibox-hint"
+              className="text-center text-xs text-[var(--text-muted)] !mt-2.5"
+            >
+              {t.startEmptyHint}
+            </p>
+          )}
+
+          {/* Quiet single-line quick-try sample pills (replaces the removed 3-card gallery) */}
+          {presets.samples.length > 0 && (
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1 text-xs">
+              <span className="text-[var(--text-muted)]">{t.quickStartLabel}：</span>
+              {presets.samples.map((s) => {
+                const label = cleanSampleTitle(isZh ? s.title_zh : s.title_en);
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    data-testid="quick-sample-pill"
+                    onClick={() => onLaunchSample(s.id, isAutoTopic ? "topic" : "emotion")}
+                    className="pressable px-3 py-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)]/80 hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)] text-[var(--text-secondary)] backdrop-blur-xs cursor-pointer"
+                  >
+                    {label}
+                  </button>
+                );
+              })}
             </div>
           )}
-        </PromptComposer>
-
-        {!canSubmit && (
-          <p
-            id="start-omnibox-hint"
-            className="text-center text-xs text-[var(--text-muted)] !mt-2.5"
-          >
-            {t.startEmptyHint}
-          </p>
-        )}
-      </section>
-
-      {/* 2. Midjourney-style Visual Explore Gallery of Real Video Curves */}
-      <section className="animate-stage-delay-1 space-y-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
-            <h2 className="font-display text-base text-[var(--text-primary)]">
-              {isZh ? "探索真实视频弹幕曲线" : "Explore Real Video Curves"}
-            </h2>
-          </div>
-
-          {/* Midjourney Explore Filter Pills */}
-          <div className="inline-flex items-center gap-1 text-[13px]">
-            <button
-              type="button"
-              onClick={() => setGalleryMode("emotion")}
-              className={`pressable min-h-[48px] sm:min-h-[36px] px-3 py-1 rounded-lg cursor-pointer ${
-                galleryMode === "emotion"
-                  ? "bg-[var(--accent-soft)] text-[var(--accent-primary)] font-medium"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
-              }`}
-            >
-              {isZh ? "默认五情绪" : "Default"}
-            </button>
-            <button
-              type="button"
-              onClick={() => setGalleryMode("topic")}
-              className={`pressable min-h-[48px] sm:min-h-[36px] px-3 py-1 rounded-lg cursor-pointer ${
-                galleryMode === "topic"
-                  ? "bg-[var(--accent-soft)] text-[var(--accent-primary)] font-medium"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
-              }`}
-            >
-              {isZh ? "自动细分情绪" : "Auto Emotions"}
-            </button>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {presets.samples.map((s) => {
-            const title = cleanSampleTitle(isZh ? s.title_zh : s.title_en);
-            const category = isZh ? s.category_zh : s.category_en;
-            const pv = previews[s.id];
-            const leadQuote =
-              galleryMode === "topic"
-                ? pv?.topic?.categories.find((c) => !c.is_default)?.sample_quotes?.[0] ||
-                  pv?.emotion.peaks?.[0]?.quotes?.[0]
-                : pv?.emotion.peaks?.[0]?.quotes?.[0];
-
-            return (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => onLaunchSample(s.id, galleryMode)}
-                className="card-lift group text-left rounded-xl border border-[var(--border-hairline)] hover:border-[var(--accent-primary)] bg-[var(--bg-surface)] overflow-hidden cursor-pointer flex flex-col"
-              >
-                {/* Live Waveform Canvas */}
-                <div className="h-[136px] w-full border-b border-[var(--border-hairline)]">
-                  <MiniCurvePreview preview={pv} galleryMode={galleryMode} lang={lang} dark={dark} />
-                </div>
-
-                {/* Editorial Card Footer */}
-                <div className="p-4 flex-1 flex flex-col justify-between gap-2.5">
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between gap-2 text-[13px] text-[var(--text-muted)]">
-                      <span>{category}</span>
-                      <span className="tabular-nums">{s.bvid}</span>
-                    </div>
-                    <h3 className="font-display text-base text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] transition-colors">
-                      {title}
-                    </h3>
-                  </div>
-
-                  {leadQuote && (
-                    <p className="text-[13px] text-[var(--text-secondary)] line-clamp-1">
-                      “{leadQuote}”
-                    </p>
-                  )}
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </section>
+        </section>
       </div>
     </div>
   );

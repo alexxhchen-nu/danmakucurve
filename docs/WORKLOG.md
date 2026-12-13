@@ -4,6 +4,40 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-13T05:21:00-06:00` — Archive OpenSpec `youtube-multitrack-text`, Lock Light-Only Studio & Push
+
+- **OpenSpec Archive**: `openspec archive youtube-multitrack-text --yes` archived change to `openspec/changes/archive/2026-12-13-youtube-multitrack-text/`, updated `openspec/specs/corpus-import/spec.md` & `cross-platform-adapters/spec.md`, and created `openspec/specs/youtube-multitrack-overlay/spec.md` (**13 / 13** main specs valid under `openspec validate --all --strict`).
+- **Light-Only Studio Lock**: Updated `web/index.html` (`theme-color: #f8f8f8`), `web/src/components/StudioHeader.tsx` (removed theme toggle button), and `web/src/App.tsx` (locked `dark = false` and cleared any legacy `localStorage.danmakucurve_theme` on mount).
+- **Verification**:
+  - Frontend build: `web/` `.\node_modules\.bin\tsc.cmd -b && .\node_modules\.bin\vite.cmd build` (`12.81s`, `index.js` `145.01 kB` gzip) -> **0 errors**.
+  - Headless Chrome CDP (`verify_multitrack_centered_home.mjs` with pre-seeded `"dark"` preference): confirmed `hasDarkClass: false`, `hasThemeToggle: false`, `1440x900` (`heroCenterY: 463/450`, `scrollH: 900`), `1366x768` (`scrollH: 768`), Desk chart mount, `#modal-youtube-api-key` password input -> `ALL_CDP_CHECKS_PASSED`.
+  - Full Python offline suite: **173 / 173 passed** (`21.72s`).
+  - OpenSpec strict validation after archive: **13 / 13 passed** (`0 failed`).
+
+---
+
+## `2026-12-13T04:59:00-06:00` — Implement OpenSpec `youtube-multitrack-text` & Centered Start Home Layout
+
+- **OpenSpec Change**: `youtube-multitrack-text` (`11 / 11` tasks implemented and strictly validated; ready for `openspec archive youtube-multitrack-text`).
+- **Base Pushed Commit**: `d451689` pushed to `origin/main` (`30e482b..d451689`).
+- **Files / Scope**:
+  - Python core & packaging: `importers.py`, `adapters.py`, `youtube_tracks.py` (new), `curve.py`, `manifest.py`, `run.py`, `api.py`, `pyproject.toml`, `make_notebook.py`, `DanmakuCurve.ipynb`.
+  - Tests: `tests/test_subtitles.py` (new, 11 tests), `tests/test_youtube_info.py` (new, 4 tests), `tests/test_alignment.py` (new, 3 tests), `tests/test_api.py` (+multi-track/SSRF integration test).
+  - Web Studio (`web/`): `web/src/types.ts`, `web/src/apiClient.ts`, `web/src/i18n.ts`, `web/src/lib/studioHelpers.ts`, `web/src/components/StartHomeStage.tsx`, `web/src/components/LeftConfigSidebar.tsx`, `web/src/components/EmotionChart.tsx`, `web/src/components/BackendModal.tsx`, `web/src/App.tsx`.
+- **Key Changes & Decisions**:
+  1. Added `.srt`/`.vtt` subtitle parsing (stripping `WEBVTT` metadata, cue settings, inline `<c>` tags, and rolling caption overlaps) plus `.info.json` parsing (duration-bounded timestamp comments, untimestamped comments, normalized `[0.0, 1.0]` `heatmap`, `chapters`, and zero raw author ID leakage under `include_meta=True`).
+  2. Added root module `youtube_tracks.py` (registered in `pyproject.toml` `py-modules` and `make_notebook.py`) providing `assemble_youtube_tracks`, dual-gate (`theta` + margin) `align_comments_to_transcript` reusing `discover.py` + `embedding_cache`, and SSRF-whitelisted `fetch_youtube_api_comments` (`https://www.googleapis.com/youtube/v3/...`, ephemeral key never persisted).
+  3. Integrated multi-track bundles, `heatmap` projection, relative-progress chapter `markLine` coordinates, dashed `comparison_track` overlay, and backward-compatible `/api/analyze` + `run.py` flags.
+  4. Simplified `StartHomeStage.tsx` per user visual feedback: removed the bottom 3-card sample gallery, vertically centered Hero + `PromptComposer` over `DanmakuFieldBackdrop`, retained 1 compact line of 3 quick-sample pills, and wired multi-file upload + session YouTube Data API v3 Key input across Web Studio.
+- **Verification**:
+  - Notebook rebuild: `.venv\Scripts\python.exe make_notebook.py` -> generated `DanmakuCurve.ipynb`.
+  - Full Python offline suite: **173 / 173 passed** (`21.56s`, `.venv\Scripts\python.exe -m pytest tests -q --tb=short --no-header`).
+  - Frontend build: `web/` `.\node_modules\.bin\tsc.cmd -b && .\node_modules\.bin\vite.cmd build` (`810ms`, `index.js` `145.39 kB` gzip, `EmotionChart.js` `4.30 kB` gzip, `echarts.js` `199.03 kB` gzip) -> **0 errors**.
+  - Headless Chrome CDP (`verify_multitrack_centered_home.mjs`): verified `1440x900` (`heroCenterY: 463/450`, `scrollH: 900`, `backdropVariant: "danmaku-speed"`, `legacyCardCount: 0`, `quickPillCount: 3`, `multiAttr: true`), `1366x768` (`scrollH: 768`, `scrollW: 1366`), Desk transition + ECharts mount, and password-masked memory-only `#modal-youtube-api-key` -> `ALL_CDP_CHECKS_PASSED`, `0` console/page errors.
+  - OpenSpec strict validation: **13 / 13 passed** (`openspec validate --all --strict`).
+
+---
+
 ## `2026-12-13T02:33:00-06:00` — Interactive Start Home `DanmakuFieldBackdrop` (Preset 1B SPEED + 1A/2A Variants)
 
 - **Files / Scope**: `web/src/components/ui/DanmakuFieldBackdrop.tsx`, `web/src/components/StartHomeStage.tsx`, `web/src/App.tsx`, `HANDOFF.md`, `docs/WORKLOG.md`.

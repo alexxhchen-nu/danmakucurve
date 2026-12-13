@@ -62,15 +62,25 @@ export function cleanSampleTitle(raw: string): string {
   return parts.length > 1 ? parts.slice(1).join("·").trim() : raw;
 }
 
+export function isYoutubeUrl(raw: string): boolean {
+  const s = raw.trim().toLowerCase();
+  return /(?:^https?:\/\/)?(?:www\.|m\.)?(?:youtube\.com\/|youtu\.be\/)/.test(s);
+}
+
 export function buildSourceKey(
   sourceType: SourceType,
   sampleId: string,
   bilibiliUrl: string,
-  uploadedFile: File | null
+  uploadedFile: File | null,
+  extraFiles: File[] = []
 ): string {
   if (sourceType === "sample") return `sample:${sampleId}`;
-  if (sourceType === "bilibili") return `bilibili:${bilibiliUrl.trim()}`;
-  return `upload:${uploadedFile ? `${uploadedFile.name}:${uploadedFile.size}` : ""}`;
+  if (sourceType === "bilibili" || sourceType === "youtube") return `${sourceType}:${bilibiliUrl.trim()}`;
+  const filesSig = [uploadedFile, ...extraFiles]
+    .filter((f): f is File => Boolean(f))
+    .map((f) => `${f.name}:${f.size}`)
+    .join("|");
+  return `upload:${filesSig}`;
 }
 
 export function buildConfigKey(params: {
@@ -86,6 +96,7 @@ export function buildConfigKey(params: {
   extModelName: string;
   titleOverride: string;
   customRows: CustomTaxonomyRow[];
+  alignComments?: boolean;
 }): string {
   const customPart =
     params.taxonomyId === "__custom__"
@@ -105,6 +116,7 @@ export function buildConfigKey(params: {
     params.extApiBaseUrl.trim(),
     params.extModelName.trim(),
     params.titleOverride.trim(),
+    Boolean(params.alignComments),
     customPart,
   ]);
 }

@@ -22,8 +22,10 @@ import {
   fetchExternalModels,
   fetchHealth,
   getSessionServiceAuthKey,
+  getSessionYoutubeApiKey,
   normalizeModalBearerKey,
   setSessionServiceAuthKey,
+  setSessionYoutubeApiKey,
 } from "../apiClient";
 import {
   fetchModelsDirectFromBrowser,
@@ -311,6 +313,8 @@ export function BackendModal({
   const [advancedOpen, setAdvancedOpen] = useState<boolean>(false);
   const [serviceUrl, setServiceUrl] = useState<string>(currentBase);
   const [serviceKey, setServiceKey] = useState<string>(() => getSessionServiceAuthKey());
+  const [ytApiKey, setYtApiKey] = useState<string>(() => getSessionYoutubeApiKey());
+  const [showYtKey, setShowYtKey] = useState<boolean>(false);
 
   const [busy, setBusy] = useState<boolean>(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -346,6 +350,7 @@ export function BackendModal({
         Boolean(extCustomHeaders.trim()) || extProtocol !== "auto" || extAuthHeader !== "auto"
       );
       setServiceUrl(currentBase);
+      setYtApiKey(getSessionYoutubeApiKey());
       setStatusMsg(null);
       setErrorMsg(null);
       setRendered(true);
@@ -681,7 +686,7 @@ export function BackendModal({
     { id: "cloud", labelZh: "云端模型 API", labelEn: "Cloud APIs", count: 13, icon: Globe },
     { id: "gpu", labelZh: "无服务器显卡", labelEn: "Serverless GPU", count: 2, icon: Cpu },
     { id: "local", labelZh: "本机与自定义", labelEn: "Local & Custom", count: 3, icon: Terminal },
-    { id: "server", labelZh: "B 站抓取后端", labelEn: "Bilibili Server", count: 2, icon: Server },
+    { id: "server", labelZh: "数据与计算后端", labelEn: "Video & Server", count: 2, icon: Server },
   ];
 
   const activeNav = navItems.find((item) => item.id === activeSection) || navItems[0];
@@ -1192,6 +1197,56 @@ export function BackendModal({
                     />
                   </div>
                 )}
+
+                <div className="space-y-1 pt-2 border-t border-[var(--border-hairline)]">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="modal-youtube-api-key"
+                      className="block text-xs font-medium text-[var(--text-primary)]"
+                    >
+                      {isZh ? "YouTube Data API v3 密钥（可选）" : "YouTube Data API v3 Key (Optional)"}
+                    </label>
+                    {ytApiKey && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setYtApiKey("");
+                          setSessionYoutubeApiKey("");
+                        }}
+                        className="text-[11px] text-[var(--text-muted)] hover:text-rose-500 cursor-pointer"
+                      >
+                        {isZh ? "清除" : "Clear"}
+                      </button>
+                    )}
+                  </div>
+                  <div className="relative">
+                    <input
+                      id="modal-youtube-api-key"
+                      type={showYtKey ? "text" : "password"}
+                      autoComplete="off"
+                      value={ytApiKey}
+                      onChange={(e) => {
+                        setYtApiKey(e.target.value);
+                        setSessionYoutubeApiKey(e.target.value);
+                      }}
+                      placeholder="AIza..."
+                      className="w-full pr-9 pl-3 py-2 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowYtKey((v) => !v)}
+                      aria-label={showYtKey ? "Hide key" : "Show key"}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                    >
+                      {showYtKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                    {isZh
+                      ? "仅存于当前标签页内存（刷新即清），只用于直连 www.googleapis.com 拉取公开 YouTube 评论。"
+                      : "Session memory only (cleared on refresh). Exclusively sent to www.googleapis.com to fetch public YouTube comments."}
+                  </p>
+                </div>
 
                 <div className="pt-2 border-t border-[var(--border-hairline)] space-y-2">
                   <div className="text-[11px] font-medium text-[var(--text-muted)]">
