@@ -4,6 +4,20 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-13T00:08:00-06:00` — Composable Start `PromptComposer` (`InputGroup` / `PromptInput` Upgrade)
+
+- **Files / Scope**: `web/src/index.css`, `web/src/components/ui/PromptComposer.tsx`, `web/src/components/StartHomeStage.tsx`, `HANDOFF.md`, `docs/WORKLOG.md`.
+- **Key Changes & Decisions**:
+  1. Wrapped `:focus-visible` inside `@layer base` in `web/src/index.css` so Tailwind v4 utility overrides (`focus-visible:outline-none`) apply cleanly inside composite controls while preserving default keyboard focus rings on standalone controls.
+  2. Created zero-dependency composable primitives in `web/src/components/ui/PromptComposer.tsx` (`PromptComposer`, `PromptComposerAttachmentCard`, `PromptComposerTextarea`, `PromptComposerToolbar`) following the shadcn/ui `InputGroup` + `PromptInput` architecture with `data-slot` container focus rings (`has-[[data-slot=prompt-composer-control]:focus-visible]`), borderless auto-growing `<textarea rows={1}>` (`autoComplete="off"`, `autoCorrect="off"`, `autoCapitalize="none"`, `spellCheck={false}`, `isComposing` IME guard, and inline clear button), eliminating both the sharp inner focus rectangle and Chrome's URL autofill history popup over the toolbar.
+  3. Refactored `StartHomeStage.tsx` to use `PromptComposer`, moving the empty-state helper hint neatly below the card and rounding toolbar action pills (`rounded-full`, `role="toolbar"`) while preserving `start-omnibox-input`, `start-ready-strip`, and `start-analyze-btn`.
+- **Verification**:
+  - Frontend build: `web/` `.\node_modules\.bin\tsc.cmd -b && .\node_modules\.bin\vite.cmd build` (`index.js` `142.08 kB` gzip + `echarts.js` `195.16 kB` gzip) -> **0 errors**.
+  - Offline suite: **154 / 154 passed** (`pytest tests -q --tb=short --no-header`).
+  - Headless Chrome CDP (`verify_prompt_composer.mjs` & `verify_flexoki_palette.mjs`): real pointer click on `#start-omnibox-input` reports `inputOutlineStyle: "none"`, Light container `borderColor: rgb(17,17,17)` + 4px outer ring, Dark container `borderColor: rgb(250,250,250)`, helper hint below form (`hintBelowForm: true`), long Bilibili URL paste stays on Start Home with `start-ready-strip` & enabled `start-analyze-btn`, clear button resets cleanly, `1440x900` & `1366x768` zero scroll overflow, `0` console/page errors.
+
+---
+
 ## `2026-12-12T23:56:00-06:00` — SPEED Retro-Pop High-Contrast Dual-Mode Palette & Brand Emblem Sync
 
 - **Files / Scope**: `web/src/lib/palette.ts`, `web/src/components/CommentInspector.tsx`, `web/public/favicon.svg`, `web/index.html`, `web/src/components/BrandMark.tsx`, `web/src/components/BrandIdentIntro.tsx`, `web/src/App.tsx`, `web/src/defaultPresets.ts`, `web/src/utils/browserDirectAi.ts`, `web/public/demo/*.json`, `taxonomy.py`, `curve.py`, `taxonomies/*.yaml`, `DanmakuCurve.ipynb`, `DESIGN.md`, `docs/studio_preview.png`, `HANDOFF.md`, `docs/WORKLOG.md`.

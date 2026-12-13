@@ -8,8 +8,13 @@ import {
   SlidersHorizontal,
   Sparkles,
   Wand2,
-  X,
 } from "lucide-react";
+import {
+  PromptComposer,
+  PromptComposerAttachmentCard,
+  PromptComposerTextarea,
+  PromptComposerToolbar,
+} from "./ui/PromptComposer";
 import type {
   AnalyzeResponse,
   CustomTaxonomyRow,
@@ -292,6 +297,7 @@ export function StartHomeStage({
   }, [presets.samples]);
 
   const canSubmit = Boolean(bilibiliUrl.trim() || uploadedFile);
+  const hasCustomOptions = binMode === "custom" || relativeProgress;
   const isAutoTopic = taxonomyId === "__auto__";
   const stagedSourceLabel = uploadedFile ? uploadedFile.name : bilibiliUrl.trim();
   const stagedValidCount = customRows.filter((r) => r.label.trim().length > 0).length;
@@ -319,8 +325,12 @@ export function StartHomeStage({
           </p>
         </div>
 
-        {/* Unified Composer Box */}
-        <div
+        {/* Unified Composable Prompt Box (shadcn InputGroup / PromptInput pattern) */}
+        <PromptComposer
+          dragging={dragging}
+          onSubmit={() => {
+            if (canSubmit) onSubmitStart();
+          }}
           onDragOver={(e) => {
             e.preventDefault();
             setDragging(true);
@@ -332,11 +342,6 @@ export function StartHomeStage({
             const f = e.dataTransfer.files?.[0];
             if (f) onSelectFile(f);
           }}
-          className={`rounded-2xl border bg-[var(--bg-surface)] p-3 sm:p-3.5 transition-colors shadow-[0_8px_30px_rgba(0,0,0,0.05)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.28)] ${
-            dragging
-              ? "border-[var(--accent-primary)] bg-[var(--accent-soft)]/30"
-              : "border-[var(--border-hairline)] focus-within:border-[var(--border-strong)]"
-          }`}
         >
           <input
             ref={fileInputRef}
@@ -351,55 +356,39 @@ export function StartHomeStage({
 
           {/* Selected File Chip (if user picked or dropped a file without auto-running yet) */}
           {uploadedFile && (
-            <div className="mb-2 inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-hairline)] text-[13px] text-[var(--text-primary)]">
-              <Paperclip className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
-              <span className="truncate max-w-[260px] font-medium">{uploadedFile.name}</span>
-              <span className="text-[var(--text-muted)] tabular-nums">
-                {(uploadedFile.size / 1024).toFixed(1)} KB
-              </span>
-              <button
-                type="button"
-                onClick={() => onSelectFile(null)}
-                aria-label={isZh ? "移除文件" : "Remove file"}
-                className="p-1 rounded hover:bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
+            <PromptComposerAttachmentCard
+              file={uploadedFile}
+              removeLabel={isZh ? "移除文件" : "Remove file"}
+              onRemove={() => onSelectFile(null)}
+            />
           )}
 
-          {/* Main URL / BV Input */}
+          {/* Main URL / BV Auto-Resizing Textarea */}
           <label htmlFor="start-omnibox-input" className="sr-only">
             {isZh ? "B 站视频链接或 BV 号" : "Bilibili video URL or BV ID"}
           </label>
-          <input
+          <PromptComposerTextarea
             id="start-omnibox-input"
-            type="text"
             value={bilibiliUrl}
-            onChange={(e) => onChangeBilibiliUrl(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                if ((e.ctrlKey || e.metaKey) && canSubmit) {
-                  onSubmitStart();
-                } else {
-                  e.currentTarget.blur();
-                }
-              }
-            }}
             placeholder={
               isZh
                 ? "粘贴 B 站视频链接或 BV 号，也可拖入 XML / CSV / JSON 弹幕文件..."
                 : "Paste a Bilibili URL or BV ID, or drag & drop an XML / CSV / JSON file..."
             }
-            className="w-full min-h-[48px] sm:min-h-[42px] px-2 py-2.5 text-sm bg-transparent text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+            ariaDescribedBy={canSubmit ? "start-ready-strip" : "start-omnibox-hint"}
+            clearLabel={isZh ? "清空输入" : "Clear input"}
+            canSubmit={canSubmit}
+            onChange={onChangeBilibiliUrl}
+            onSubmitShortcut={onSubmitStart}
+            onClear={() => onChangeBilibiliUrl("")}
           />
 
-          {/* Explicit Readiness Status Strip */}
-          {canSubmit ? (
+          {/* Explicit Readiness Status Strip (shown inside card only when ready) */}
+          {canSubmit && (
             <div
+              id="start-ready-strip"
               data-testid="start-ready-strip"
-              className="mb-1.5 mx-1 px-2.5 py-1.5 rounded-lg bg-[var(--accent-soft)]/55 border border-[var(--accent-primary)]/25 flex items-center justify-between gap-2 text-xs text-[var(--text-primary)]"
+              className="mt-1.5 px-3 py-1.5 rounded-xl bg-[var(--bg-subtle)]/85 border border-[var(--border-hairline)] flex items-center justify-between gap-2 text-xs text-[var(--text-primary)]"
             >
               <div className="flex items-center gap-2 min-w-0">
                 <span className="w-2 h-2 rounded-full bg-[var(--accent-primary)] shrink-0" />
@@ -408,7 +397,7 @@ export function StartHomeStage({
                   {stagedSourceLabel}
                 </span>
                 <span className="text-[var(--text-muted)] shrink-0">·</span>
-                <span className="text-[var(--accent-primary)] font-medium shrink-0">
+                <span className="text-[var(--text-primary)] font-medium shrink-0">
                   {stagedModeLabel}
                 </span>
                 <span className="hidden sm:inline text-[var(--text-secondary)] truncate">
@@ -425,18 +414,16 @@ export function StartHomeStage({
                 </button>
               )}
             </div>
-          ) : (
-            <p className="px-2 pb-1 text-[12px] text-[var(--text-muted)]">{t.startEmptyHint}</p>
           )}
 
-          {/* Bottom Inline Toolbar (Intercom attachment/submit + Midjourney mode/sliders) */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 mt-1 border-t border-[var(--border-hairline)]/70">
+          {/* Bottom Inline Pill Toolbar */}
+          <PromptComposerToolbar ariaLabel={t.taxonomyHeading}>
             <div className="flex flex-wrap items-center gap-1.5">
-              {/* + Upload File Button */}
+              {/* + Upload File Pill */}
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="pressable min-h-[48px] sm:min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/70 hover:bg-[var(--bg-subtle)] text-[13px] font-medium text-[var(--text-primary)] cursor-pointer"
+                className="pressable min-h-[48px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/70 hover:bg-[var(--bg-subtle)] text-[13px] font-medium text-[var(--text-primary)] cursor-pointer"
               >
                 <Paperclip className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
                 <span>{isZh ? "上传文件" : "Upload"}</span>
@@ -446,7 +433,7 @@ export function StartHomeStage({
               <div
                 role="group"
                 aria-label={t.taxonomyHeading}
-                className="inline-flex items-center rounded-lg bg-[var(--bg-subtle)] p-0.5 text-[13px]"
+                className="inline-flex items-center rounded-full bg-[var(--bg-subtle)] p-1 text-[13px]"
               >
                 <button
                   type="button"
@@ -454,7 +441,7 @@ export function StartHomeStage({
                     onChangeTaxonomyId("zh_danmaku_5");
                     setGalleryMode("emotion");
                   }}
-                  className={`pressable min-h-[48px] sm:min-h-[34px] px-2.5 sm:px-3 py-1 rounded-md cursor-pointer ${
+                  className={`pressable min-h-[40px] sm:min-h-[28px] px-3 py-1 rounded-full cursor-pointer ${
                     !isAutoTopic && taxonomyId !== "__custom__"
                       ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium shadow-xs"
                       : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -468,7 +455,7 @@ export function StartHomeStage({
                     onChangeTaxonomyId("__auto__");
                     setGalleryMode("topic");
                   }}
-                  className={`pressable min-h-[48px] sm:min-h-[34px] inline-flex items-center gap-1 px-2.5 sm:px-3 py-1 rounded-md cursor-pointer ${
+                  className={`pressable min-h-[40px] sm:min-h-[28px] inline-flex items-center gap-1 px-3 py-1 rounded-full cursor-pointer ${
                     isAutoTopic
                       ? "bg-[var(--accent-primary)] text-[var(--accent-ink)] font-medium shadow-xs"
                       : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -480,9 +467,9 @@ export function StartHomeStage({
                 <button
                   type="button"
                   onClick={onOpenCustomModal}
-                  className={`pressable min-h-[48px] sm:min-h-[34px] inline-flex items-center gap-1 px-2.5 sm:px-3 py-1 rounded-md cursor-pointer ${
+                  className={`pressable min-h-[40px] sm:min-h-[28px] inline-flex items-center gap-1 px-3 py-1 rounded-full cursor-pointer ${
                     taxonomyId === "__custom__"
-                      ? "bg-[var(--bg-surface)] text-[var(--accent-primary)] font-medium shadow-xs"
+                      ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium shadow-xs"
                       : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   }`}
                 >
@@ -493,13 +480,13 @@ export function StartHomeStage({
             </div>
 
             <div className="flex items-center gap-2 ml-auto">
-              {/* Midjourney-style Inline Parameters Button */}
+              {/* Inline Options Pill */}
               <button
                 type="button"
                 onClick={() => setOptionsOpen((v) => !v)}
                 aria-expanded={optionsOpen}
                 title={t.settingsToggle}
-                className={`pressable min-h-[48px] min-w-[48px] sm:min-h-[38px] sm:min-w-0 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border text-[13px] cursor-pointer ${
+                className={`pressable min-h-[48px] min-w-[48px] sm:min-h-[36px] sm:min-w-0 relative inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-full border text-[13px] cursor-pointer ${
                   optionsOpen
                     ? "border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-primary)] font-medium"
                     : "border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
@@ -507,25 +494,30 @@ export function StartHomeStage({
               >
                 <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
                 <span className="sr-only sm:not-sr-only">{isZh ? "选项" : "Options"}</span>
+                {hasCustomOptions && !optionsOpen && (
+                  <span
+                    aria-hidden="true"
+                    className="w-1.5 h-1.5 rounded-full bg-[var(--accent-primary)] shrink-0"
+                  />
+                )}
               </button>
 
               {/* Explicit Labeled Start Analysis CTA */}
               <button
-                type="button"
+                type="submit"
                 data-testid="start-analyze-btn"
                 disabled={!canSubmit}
-                onClick={onSubmitStart}
                 aria-label={t.runBtn}
                 title={canSubmit ? `${t.runBtn} (${t.ctrlEnterTip})` : t.runBtn}
-                className="pressable min-h-[48px] sm:min-h-[38px] px-4 py-2 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-35 text-[var(--accent-ink)] text-[13px] font-semibold inline-flex items-center gap-1.5 shadow-xs cursor-pointer disabled:cursor-not-allowed shrink-0"
+                className="pressable min-h-[48px] sm:min-h-[36px] px-4 py-1.5 rounded-full bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-35 text-[var(--accent-ink)] text-[13px] font-semibold inline-flex items-center gap-1.5 shadow-xs cursor-pointer disabled:cursor-not-allowed shrink-0"
               >
                 <Play className="w-3.5 h-3.5 fill-current shrink-0" />
                 <span>{t.runBtn}</span>
               </button>
             </div>
-          </div>
+          </PromptComposerToolbar>
 
-          {/* Inline Expandable Options Tray (when user clicks Sliders button) */}
+          {/* Inline Expandable Options Tray (when user clicks Options button) */}
           {optionsOpen && (
             <div className="mt-3 pt-3 border-t border-[var(--border-hairline)] grid grid-cols-1 sm:grid-cols-3 gap-3 text-[13px]">
               <div className="space-y-1">
@@ -665,7 +657,16 @@ export function StartHomeStage({
               )}
             </div>
           )}
-        </div>
+        </PromptComposer>
+
+        {!canSubmit && (
+          <p
+            id="start-omnibox-hint"
+            className="text-center text-xs text-[var(--text-muted)] !mt-2.5"
+          >
+            {t.startEmptyHint}
+          </p>
+        )}
       </section>
 
       {/* 2. Midjourney-style Visual Explore Gallery of Real Video Curves */}

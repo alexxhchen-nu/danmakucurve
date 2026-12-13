@@ -101,15 +101,17 @@ p {
   color: inherit;
 }
 
-input,
-textarea,
-select {
-  caret-color: var(--accent-primary);
-}
+@layer base {
+  input,
+  textarea,
+  select {
+    caret-color: var(--accent-primary);
+  }
 
-:focus-visible {
-  outline: 2px solid var(--accent-primary);
-  outline-offset: 2px;
+  :focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 2px;
+  }
 }
 
 /* Tactile press feedback (oil-motion-effect: active scale ~0.97, explicit props only) */
