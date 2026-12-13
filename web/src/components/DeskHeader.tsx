@@ -1,6 +1,5 @@
 import type { RefObject } from "react";
 import {
-  AlertTriangle,
   ChevronDown,
   Download,
   FileJson,
@@ -9,7 +8,6 @@ import {
 } from "lucide-react";
 import type { AnalyzeResponse, DiscoverResponse, Lang } from "../types";
 import { getCopy } from "../i18n";
-import { getContentUnitLabels } from "../lib/studioHelpers";
 import { downloadCsv, downloadManifest } from "../utils/export";
 
 export interface DeskHeaderProps {
@@ -40,8 +38,6 @@ export function DeskHeader({
   onCloseExportMenu,
 }: DeskHeaderProps) {
   const t = getCopy(lang);
-  const unitLabels = getContentUnitLabels(result, lang);
-  const hasSparsity = result.sparsity.is_sparse && result.sparsity.warnings.length > 0;
 
   return (
     <div className="shrink-0 px-4 py-2.5 rounded-t-xl border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]">
@@ -55,17 +51,6 @@ export function DeskHeader({
           >
             {result.meta.title || t.chartTitle}
           </h1>
-          {hasSparsity && (
-            <button
-              type="button"
-              onClick={onOpenOverview}
-              title={`${unitLabels.sparsityTitle} (${lang === "zh" ? "点击右侧看详情" : "View overview"})`}
-              aria-label={unitLabels.sparsityTitle}
-              className="pressable shrink-0 w-6 h-6 rounded-md inline-flex items-center justify-center bg-amber-500/12 text-amber-700 hover:bg-amber-500/20 cursor-pointer"
-            >
-              <AlertTriangle className="w-3.5 h-3.5" />
-            </button>
-          )}
         </div>
 
         <div className="flex items-center gap-2 shrink-0">

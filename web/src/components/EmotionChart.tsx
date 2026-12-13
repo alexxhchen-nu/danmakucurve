@@ -446,6 +446,7 @@ export function EmotionChart({
         {
           type: "value",
           name: proportion ? "%" : "",
+          minInterval: proportion ? undefined : 1,
           nameTextStyle: { color: mutedColor, fontSize: 11 },
           axisLabel: {
             color: mutedColor,
@@ -458,6 +459,7 @@ export function EmotionChart({
           type: "value",
           name: secondaryAxisName,
           max: activeHeatmap ? 100 : undefined,
+          minInterval: activeHeatmap ? undefined : 1,
           nameTextStyle: { color: mutedColor, fontSize: 10 },
           axisLabel: {
             color: mutedColor,

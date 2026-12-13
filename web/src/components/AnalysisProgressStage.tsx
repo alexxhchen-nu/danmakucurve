@@ -9,7 +9,6 @@ export interface AnalysisProgressStageProps {
   isYoutube: boolean;
   backend: BackendType;
   discoverMaxCategories: number;
-  sourceLabel: string;
 }
 
 interface PipelineStep {
@@ -31,19 +30,20 @@ function getSteps(params: {
 } {
   const { lang, isDiscovering, sourceType, isYoutube, backend, discoverMaxCategories } = params;
 
+  const isYtSource = sourceType === "youtube" || (sourceType === "bilibili" && isYoutube);
   const sourceNoun =
     lang === "zh"
-      ? sourceType === "bilibili"
-        ? isYoutube
-          ? "YouTube 评论与字幕"
-          : "B 站弹幕"
+      ? isYtSource
+        ? "YouTube 评论与字幕"
+        : sourceType === "bilibili"
+        ? "B 站弹幕"
         : sourceType === "upload"
         ? "本地文本文件"
         : "示例语料"
+      : isYtSource
+      ? "YouTube comments & captions"
       : sourceType === "bilibili"
-      ? isYoutube
-        ? "YouTube comments & captions"
-        : "Bilibili danmaku"
+      ? "Bilibili danmaku"
       : sourceType === "upload"
       ? "local text file"
       : "sample corpus";
@@ -120,22 +120,23 @@ function formatElapsed(sec: number): string {
 
 const PROGRESS_BY_STEP = [20, 52, 78, 92];
 
-const SPEED_WAVES: ReadonlyArray<{
-  rgb: readonly [number, number, number];
-  freq: number;
-  speed: number;
-  phase: number;
-  ampY: number;
-  baseY: number;
-}> = [
-  { rgb: [241, 123, 30], freq: 0.022, speed: 0.72, phase: 0.0, ampY: 0.28, baseY: 0.56 },
-  { rgb: [7, 164, 246], freq: 0.028, speed: -0.58, phase: 2.1, ampY: 0.24, baseY: 0.44 },
-  { rgb: [50, 179, 155], freq: 0.019, speed: 0.46, phase: 4.0, ampY: 0.22, baseY: 0.62 },
+const BRAND_DOT_PALETTE: ReadonlyArray<readonly [number, number, number]> = [
+  [7, 164, 246],
+  [241, 123, 30],
+  [50, 179, 155],
 ];
 
-const BASE_DOT_RGB: readonly [number, number, number] = [212, 212, 216];
+interface GridDot {
+  bx: number;
+  by: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  color: readonly [number, number, number];
+}
 
-function DotWaveProgressCanvas() {
+function InteractiveDotGridBackdrop() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -150,74 +151,99 @@ function DotWaveProgressCanvas() {
 
     let rafId = 0;
     let width = 0;
-    let height = 96;
-    const startTs = performance.now();
+    let height = 0;
+    let dots: GridDot[] = [];
+    const mouse = { x: -9999, y: -9999 };
+    const parentEl = canvas.parentElement;
 
-    const syncSize = () => {
-      const parent = canvas.parentElement;
-      const w = parent ? parent.clientWidth : canvas.clientWidth;
-      if (!w) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      width = w;
-      height = 96;
-      canvas.width = Math.floor(width * dpr);
-      canvas.height = Math.floor(height * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const handleMouseMove = (e: MouseEvent) => {
+      if (!parentEl) return;
+      const rect = parentEl.getBoundingClientRect();
+      mouse.x = e.clientX - rect.left;
+      mouse.y = e.clientY - rect.top;
     };
 
-    const drawFrame = (now: number) => {
-      if (!width) syncSize();
-      if (!width) return;
+    const handleMouseLeave = () => {
+      mouse.x = -9999;
+      mouse.y = -9999;
+    };
 
-      const t = reduceMotion ? 1.4 : (now - startTs) / 1000;
+    if (parentEl && !reduceMotion) {
+      parentEl.addEventListener("mousemove", handleMouseMove);
+      parentEl.addEventListener("mouseleave", handleMouseLeave);
+    }
+
+    const buildGrid = () => {
+      const rect = (parentEl || canvas).getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      width = rect.width;
+      height = rect.height;
+      canvas.width = Math.max(1, Math.floor(width * dpr));
+      canvas.height = Math.max(1, Math.floor(height * dpr));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const gap = 22;
+      const nextDots: GridDot[] = [];
+      let idx = 0;
+      for (let y = gap / 2; y < height; y += gap) {
+        for (let x = gap / 2; x < width; x += gap) {
+          nextDots.push({
+            bx: x,
+            by: y,
+            x,
+            y,
+            vx: 0,
+            vy: 0,
+            color: BRAND_DOT_PALETTE[idx % BRAND_DOT_PALETTE.length],
+          });
+          idx++;
+        }
+      }
+      dots = nextDots;
+    };
+
+    const drawFrame = () => {
+      if (!width || !height) buildGrid();
+      if (!width || !height) return;
+
       ctx.clearRect(0, 0, width, height);
+      const radius = 115;
 
-      const spacing = 11;
-      const cols = Math.max(1, Math.floor(width / spacing));
-      const rows = Math.max(1, Math.floor((height - 8) / spacing));
-      const offsetX = (width - (cols - 1) * spacing) / 2;
-      const offsetY = 6;
-
-      for (let r = 0; r < rows; r++) {
-        const y = offsetY + r * spacing;
-        const yNorm = y / height;
-        // Soft top-to-bottom fade into white card edge
-        const vFade = yNorm < 0.2 ? yNorm / 0.2 : yNorm > 0.85 ? (1 - yNorm) / 0.15 : 1;
-
-        for (let c = 0; c < cols; c++) {
-          const x = offsetX + c * spacing;
-          const xNorm = x / Math.max(width, 1);
-          const hFade =
-            xNorm < 0.08 ? xNorm / 0.08 : xNorm > 0.92 ? (1 - xNorm) / 0.08 : 1;
-          const edgeAlpha = Math.max(0, Math.min(1, vFade * hFade));
-          if (edgeAlpha <= 0.02) continue;
-
-          let bestWeight = 0;
-          let bestRgb = BASE_DOT_RGB;
-
-          for (const wave of SPEED_WAVES) {
-            const crestY =
-              height *
-              (wave.baseY + wave.ampY * Math.sin(x * wave.freq + t * wave.speed + wave.phase));
-            const dist = Math.abs(y - crestY);
-            const sigma = 14.5;
-            const w = Math.exp(-(dist * dist) / (2 * sigma * sigma));
-            if (w > bestWeight) {
-              bestWeight = w;
-              bestRgb = wave.rgb;
-            }
+      for (let i = 0; i < dots.length; i++) {
+        const d = dots[i];
+        let prox = 0;
+        if (!reduceMotion) {
+          const dx = d.x - mouse.x;
+          const dy = d.y - mouse.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < radius && dist > 0.1) {
+            prox = 1 - dist / radius;
+            const force = prox * 3.4;
+            d.vx += (dx / dist) * force;
+            d.vy += (dy / dist) * force;
           }
+          d.vx += (d.bx - d.x) * 0.08;
+          d.vy += (d.by - d.y) * 0.08;
+          d.vx *= 0.82;
+          d.vy *= 0.82;
+          d.x += d.vx;
+          d.y += d.vy;
+        }
 
-          const blend = Math.min(1, bestWeight * 0.72);
-          const red = Math.round(BASE_DOT_RGB[0] + (bestRgb[0] - BASE_DOT_RGB[0]) * blend);
-          const green = Math.round(BASE_DOT_RGB[1] + (bestRgb[1] - BASE_DOT_RGB[1]) * blend);
-          const blue = Math.round(BASE_DOT_RGB[2] + (bestRgb[2] - BASE_DOT_RGB[2]) * blend);
-          const alpha = (0.14 + blend * 0.28) * edgeAlpha;
-          const radius = 1.2 + blend * 1.05;
-
-          ctx.fillStyle = `rgba(${red}, ${green}, ${blue}, ${alpha.toFixed(3)})`;
+        if (prox > 0.02) {
+          const r = Math.round(148 + (d.color[0] - 148) * prox);
+          const g = Math.round(163 + (d.color[1] - 163) * prox);
+          const b = Math.round(184 + (d.color[2] - 184) * prox);
+          const alpha = 0.24 + prox * 0.52;
+          ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`;
           ctx.beginPath();
-          ctx.arc(x, y, radius, 0, Math.PI * 2);
+          ctx.arc(d.x, d.y, 1.4 + prox * 1.4, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.fillStyle = "rgba(148, 163, 184, 0.24)";
+          ctx.beginPath();
+          ctx.arc(d.x, d.y, 1.35, 0, Math.PI * 2);
           ctx.fill();
         }
       }
@@ -227,19 +253,33 @@ function DotWaveProgressCanvas() {
       }
     };
 
-    syncSize();
-    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(syncSize) : null;
-    if (ro && canvas.parentElement) ro.observe(canvas.parentElement);
+    buildGrid();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(buildGrid) : null;
+    if (ro && parentEl) ro.observe(parentEl);
 
-    rafId = window.requestAnimationFrame(drawFrame);
+    if (reduceMotion) {
+      drawFrame();
+    } else {
+      rafId = window.requestAnimationFrame(drawFrame);
+    }
 
     return () => {
       window.cancelAnimationFrame(rafId);
       ro?.disconnect();
+      if (parentEl && !reduceMotion) {
+        parentEl.removeEventListener("mousemove", handleMouseMove);
+        parentEl.removeEventListener("mouseleave", handleMouseLeave);
+      }
     };
   }, []);
 
-  return <canvas ref={canvasRef} className="w-full h-24 block" />;
+  return (
+    <canvas
+      ref={canvasRef}
+      aria-hidden="true"
+      className="absolute inset-0 w-full h-full pointer-events-none"
+    />
+  );
 }
 
 export function AnalysisProgressStage({
@@ -249,7 +289,6 @@ export function AnalysisProgressStage({
   isYoutube,
   backend,
   discoverMaxCategories,
-  sourceLabel,
 }: AnalysisProgressStageProps) {
   const [elapsedSec, setElapsedSec] = useState(0);
 
@@ -275,7 +314,7 @@ export function AnalysisProgressStage({
   const currentStepObj = steps[activeStep];
 
   return (
-    <div className="animate-stage-enter flex flex-col gap-3">
+    <div className="animate-stage-enter flex flex-col gap-3 flex-1 min-h-0">
       {/* Top Progress Header Card */}
       <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3 space-y-2">
         <div className="flex items-center justify-between gap-3 text-xs">
@@ -295,17 +334,23 @@ export function AnalysisProgressStage({
         </div>
       </div>
 
-      {/* Centered 4-Step Monochrome Pipeline Card + Chart Skeleton */}
-      <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 sm:p-8 min-h-[460px] flex flex-col items-center justify-between gap-6">
-        <div className="w-full max-w-md space-y-4">
+      {/* Centered 4-Step Monochrome Pipeline Card over Interactive DotGrid Backdrop */}
+      <section className="relative overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-6 py-8 sm:px-8 sm:py-10 flex-1 min-h-[460px] flex flex-col items-center justify-center">
+        <InteractiveDotGridBackdrop />
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 pointer-events-none"
+          style={{
+            background:
+              "radial-gradient(ellipse 430px 300px at 50% 50%, rgba(255,255,255,0.94) 0%, rgba(255,255,255,0.80) 58%, rgba(255,255,255,0) 100%)",
+          }}
+        />
+        <div className="relative z-10 w-full max-w-md space-y-4">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 space-y-1">
               <h2 className="font-display text-base sm:text-lg text-[var(--text-primary)] leading-snug">
                 {title}
               </h2>
-              {sourceLabel && (
-                <p className="text-xs text-[var(--text-muted)] truncate">{sourceLabel}</p>
-              )}
             </div>
             <span
               title={
@@ -384,14 +429,6 @@ export function AnalysisProgressStage({
               );
             })}
           </ol>
-        </div>
-
-        {/* Dynamic SPEED Color-Wave Dot-Matrix Canvas anchored at bottom */}
-        <div
-          className="w-full pt-3 border-t border-dashed border-[var(--border-hairline)]"
-          aria-hidden="true"
-        >
-          <DotWaveProgressCanvas />
         </div>
       </section>
     </div>

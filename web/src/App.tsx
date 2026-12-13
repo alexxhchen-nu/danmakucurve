@@ -1238,20 +1238,11 @@ export default function App() {
               lang={lang}
               isDiscovering={discoverLoading}
               sourceType={sourceType}
-              isYoutube={sourceType === "bilibili" && isYoutubeUrl(bilibiliUrl)}
+              isYoutube={
+                sourceType === "youtube" || (sourceType === "bilibili" && isYoutubeUrl(bilibiliUrl))
+              }
               backend={backend}
               discoverMaxCategories={discoverMaxCategories}
-              sourceLabel={
-                sourceType === "bilibili"
-                  ? bilibiliUrl.trim()
-                  : sourceType === "upload"
-                  ? uploadedFile?.name || ""
-                  : cleanSampleTitle(
-                      presets.samples.find((s) => s.id === sampleId)?.[
-                        lang === "zh" ? "title_zh" : "title_en"
-                      ] || ""
-                    )
-              }
             />
           )}
 

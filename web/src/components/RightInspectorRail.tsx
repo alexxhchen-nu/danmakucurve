@@ -1,12 +1,19 @@
+import { useState } from "react";
 import {
   AlertTriangle,
+  Check,
   Clock,
+  Database,
   Flame,
+  GitBranch,
   Info,
+  Link2,
   MessageSquare,
   PanelRightClose,
   PanelRightOpen,
   PieChart,
+  SlidersHorizontal,
+  Sparkles,
 } from "lucide-react";
 import type {
   AnalyzeResponse,
@@ -74,7 +81,25 @@ export function RightInspectorRail({
       ? (multitrack.warnings as string[]).filter((w) => typeof w === "string" && w.trim())
       : [];
 
+  const [copiedLink, setCopiedLink] = useState(false);
+
   const overviewLabel = lang === "zh" ? "概览" : "Overview";
+
+  const rawRef = (result.meta.source_ref || "").trim();
+  const copyableUrl = /^https?:\/\//i.test(rawRef)
+    ? rawRef
+    : result.meta.source_type === "bilibili" && /^BV[0-9A-Za-z]+$/i.test(rawRef)
+    ? `https://www.bilibili.com/video/${rawRef}`
+    : result.meta.source_type === "youtube" && /^[A-Za-z0-9_-]{11}$/.test(rawRef)
+    ? `https://www.youtube.com/watch?v=${rawRef}`
+    : null;
+
+  const handleCopyLink = () => {
+    if (!copyableUrl) return;
+    navigator.clipboard?.writeText(copyableUrl).catch(() => {});
+    setCopiedLink(true);
+    window.setTimeout(() => setCopiedLink(false), 1800);
+  };
 
   return (
     <aside
@@ -270,43 +295,75 @@ export function RightInspectorRail({
 
           {inspectorTab === "overview" ? (
             <div className="min-h-0 flex-1 overflow-y-auto p-3.5 space-y-3.5 text-xs">
-              <div className="space-y-1">
+              <div>
                 <div className="text-[11px] font-medium text-[var(--text-muted)]">
                   {lang === "zh" ? "完整标题" : "Title"}
                 </div>
-                <div className="text-sm font-semibold text-[var(--text-primary)] leading-snug break-words">
+                <div className="text-sm font-semibold text-[var(--text-primary)] leading-snug break-words mt-1">
                   {result.meta.title || t.chartTitle}
                 </div>
+                {copyableUrl && (
+                  <div className="mt-2 flex items-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] overflow-hidden">
+                    <span
+                      title={copyableUrl}
+                      className="flex-1 min-w-0 px-2.5 py-1.5 text-[11px] font-mono text-[var(--text-secondary)] truncate"
+                    >
+                      {copyableUrl}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleCopyLink}
+                      className={`shrink-0 border-l border-[var(--border-hairline)] px-2.5 py-1.5 text-[11px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                        copiedLink
+                          ? "bg-emerald-500/12 text-emerald-700"
+                          : "bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                      }`}
+                    >
+                      {copiedLink ? (
+                        <>
+                          <Check className="w-3 h-3" />
+                          <span>{lang === "zh" ? "已复制" : "Copied"}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Link2 className="w-3 h-3" />
+                          <span>{lang === "zh" ? "复制" : "Copy"}</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
               </div>
 
-              <div className="grid grid-cols-3 gap-2">
-                <div className="p-2.5 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-hairline)] space-y-1">
-                  <div className="flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
-                    <MessageSquare className="w-3 h-3 text-[#0069A8] shrink-0" />
-                    <span className="truncate">{unitLabels.tabName}</span>
-                  </div>
-                  <div className="font-semibold text-sm text-[var(--text-primary)] tabular-nums">
+              <div className="border-t border-[var(--border-hairline)] pt-2.5 space-y-0.5">
+                <div className="text-[11px] font-medium text-[var(--text-muted)] px-1.5 pb-1">
+                  {lang === "zh" ? "核心指标" : "Core Metrics"}
+                </div>
+                <div className="flex items-center justify-between gap-2 px-1.5 py-1.5 rounded-lg hover:bg-[var(--bg-subtle)] transition-colors">
+                  <span className="inline-flex items-center gap-2 text-[var(--text-muted)]">
+                    <MessageSquare className="w-3.5 h-3.5 text-[#0069A8] shrink-0" />
+                    <span>{unitLabels.tabName}</span>
+                  </span>
+                  <span className="font-semibold text-[var(--text-primary)] tabular-nums">
                     {Math.round(animatedTotal).toLocaleString()}
-                  </div>
+                  </span>
                 </div>
-
-                <div className="p-2.5 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-hairline)] space-y-1">
-                  <div className="flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
-                    <Clock className="w-3 h-3 text-[var(--text-secondary)] shrink-0" />
-                    <span className="truncate">{t.kpiDuration}</span>
-                  </div>
-                  <div className="font-semibold text-sm text-[var(--text-primary)] tabular-nums">
+                <div className="flex items-center justify-between gap-2 px-1.5 py-1.5 rounded-lg hover:bg-[var(--bg-subtle)] transition-colors">
+                  <span className="inline-flex items-center gap-2 text-[var(--text-muted)]">
+                    <Clock className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0" />
+                    <span>{t.kpiDuration}</span>
+                  </span>
+                  <span className="font-semibold text-[var(--text-primary)] tabular-nums">
                     {result.meta.duration_str}
-                  </div>
+                  </span>
                 </div>
-
-                <div className="p-2.5 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-hairline)] space-y-1">
-                  <div className="flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
-                    <Flame className="w-3 h-3 text-[#B34D00] shrink-0" />
-                    <span className="truncate">{t.kpiDominant}</span>
-                  </div>
-                  <div
-                    className="font-semibold text-xs leading-tight truncate tabular-nums"
+                <div className="flex items-center justify-between gap-2 px-1.5 py-1.5 rounded-lg hover:bg-[var(--bg-subtle)] transition-colors">
+                  <span className="inline-flex items-center gap-2 text-[var(--text-muted)]">
+                    <Flame className="w-3.5 h-3.5 text-[#B34D00] shrink-0" />
+                    <span>{t.kpiDominant}</span>
+                  </span>
+                  <span
+                    className="inline-flex items-center gap-1.5 font-semibold tabular-nums truncate"
                     style={{ color: dominantNonNeutral?.color || "var(--text-primary)" }}
                     title={
                       dominantNonNeutral
@@ -314,37 +371,63 @@ export function RightInspectorRail({
                         : ""
                     }
                   >
-                    {dominantNonNeutral
-                      ? `${localizeLabel(dominantNonNeutral.label, lang)} ${animatedDominantPct.toFixed(0)}%`
-                      : "—"}
-                  </div>
+                    {dominantNonNeutral ? (
+                      <>
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ backgroundColor: dominantNonNeutral.color }}
+                        />
+                        <span>
+                          {localizeLabel(dominantNonNeutral.label, lang)}{" "}
+                          {animatedDominantPct.toFixed(0)}%
+                        </span>
+                      </>
+                    ) : (
+                      "—"
+                    )}
+                  </span>
                 </div>
               </div>
 
-              <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)]/70 p-3 grid grid-cols-2 gap-x-3 gap-y-2 text-[11px]">
-                <div>
-                  <div className="text-[var(--text-muted)]">{lang === "zh" ? "来源格式" : "Source"}</div>
-                  <div className="font-medium text-[var(--text-primary)] mt-0.5">
-                    {result.meta.source_format || result.meta.source_type}
-                  </div>
+              <div className="border-t border-[var(--border-hairline)] pt-2.5 space-y-0.5">
+                <div className="text-[11px] font-medium text-[var(--text-muted)] px-1.5 pb-1">
+                  {lang === "zh" ? "运行参数" : "Run Parameters"}
                 </div>
-                <div>
-                  <div className="text-[var(--text-muted)]">{lang === "zh" ? "分箱策略" : "Binning"}</div>
-                  <div className="font-medium text-[var(--text-primary)] mt-0.5">
+                <div className="flex items-center justify-between gap-2 px-1.5 py-1.5 rounded-lg hover:bg-[var(--bg-subtle)] transition-colors">
+                  <span className="inline-flex items-center gap-2 text-[var(--text-muted)]">
+                    <Database className="w-3.5 h-3.5 shrink-0" />
+                    <span>{lang === "zh" ? "来源格式" : "Source"}</span>
+                  </span>
+                  <span className="font-mono text-[11px] font-medium px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--text-primary)]">
+                    {result.meta.source_format || result.meta.source_type}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 px-1.5 py-1.5 rounded-lg hover:bg-[var(--bg-subtle)] transition-colors">
+                  <span className="inline-flex items-center gap-2 text-[var(--text-muted)]">
+                    <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+                    <span>{lang === "zh" ? "分箱策略" : "Binning"}</span>
+                  </span>
+                  <span className="font-mono text-[11px] font-medium px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--text-primary)] tabular-nums">
                     {result.meta.relative_progress
                       ? `${result.timeline.n_bins} ${lang === "zh" ? "段进度" : "progress bins"}`
                       : `${result.meta.bin_sec}s × ${result.timeline.n_bins}`}
-                  </div>
+                  </span>
                 </div>
-                <div>
-                  <div className="text-[var(--text-muted)]">{lang === "zh" ? "计分方式" : "Scoring"}</div>
-                  <div className="font-medium text-[var(--text-primary)] mt-0.5">
+                <div className="flex items-center justify-between gap-2 px-1.5 py-1.5 rounded-lg hover:bg-[var(--bg-subtle)] transition-colors">
+                  <span className="inline-flex items-center gap-2 text-[var(--text-muted)]">
+                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                    <span>{lang === "zh" ? "计分方式" : "Scoring"}</span>
+                  </span>
+                  <span className="font-mono text-[11px] font-medium px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--text-primary)]">
                     {result.meta.backend}
-                  </div>
+                  </span>
                 </div>
-                <div>
-                  <div className="text-[var(--text-muted)]">{lang === "zh" ? "时间轴" : "Timeline"}</div>
-                  <div className="font-medium text-[var(--text-primary)] mt-0.5">
+                <div className="flex items-center justify-between gap-2 px-1.5 py-1.5 rounded-lg hover:bg-[var(--bg-subtle)] transition-colors">
+                  <span className="inline-flex items-center gap-2 text-[var(--text-muted)]">
+                    <GitBranch className="w-3.5 h-3.5 shrink-0" />
+                    <span>{lang === "zh" ? "时间轴" : "Timeline"}</span>
+                  </span>
+                  <span className="font-medium text-[var(--text-primary)] text-right">
                     {isWallclock
                       ? lang === "zh"
                         ? "发布顺序 0%–100%"
@@ -352,31 +435,58 @@ export function RightInspectorRail({
                       : lang === "zh"
                       ? "视频播放秒数"
                       : "Playback seconds"}
-                  </div>
+                  </span>
                 </div>
               </div>
 
-              {warnings.length > 0 && (
-                <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/70 p-3 space-y-1.5 text-[11px] text-[var(--text-secondary)]">
-                  {warnings.map((w, i) => (
-                    <div key={`w-${i}`} className="leading-relaxed">
-                      • {w}
+              {(hasSparsity || warnings.length > 0) && (
+                <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 space-y-2 text-[11px] text-amber-900">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 font-semibold text-amber-800">
+                      <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                      <span>
+                        {hasSparsity
+                          ? unitLabels.sparsityTitle
+                          : lang === "zh"
+                          ? "抓取说明"
+                          : "Source Notes"}
+                      </span>
                     </div>
-                  ))}
-                </div>
-              )}
-
-              {hasSparsity && (
-                <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 space-y-1 text-[11px] text-amber-900">
-                  <div className="flex items-center gap-1.5 font-semibold text-amber-800">
-                    <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                    <span>{unitLabels.sparsityTitle}</span>
+                    {hasSparsity && (
+                      <span className="font-mono text-[10.5px] font-medium text-amber-800/90 tabular-nums shrink-0">
+                        {lang === "zh"
+                          ? `均 ${result.sparsity.mean_per_bin.toFixed(1)} 条/段`
+                          : `${result.sparsity.mean_per_bin.toFixed(1)}/bin`}
+                      </span>
+                    )}
                   </div>
-                  {result.sparsity.warnings.map((w, i) => (
-                    <div key={`s-${i}`} className="leading-relaxed">
-                      {w}
+
+                  {hasSparsity && (
+                    <ul className="list-disc pl-4 space-y-1 leading-relaxed">
+                      {result.sparsity.warnings.map((w, i) => (
+                        <li key={`s-${i}`}>{w}</li>
+                      ))}
+                    </ul>
+                  )}
+
+                  {warnings.length > 0 && (
+                    <div
+                      className={`space-y-1 leading-relaxed ${
+                        hasSparsity ? "border-t border-dashed border-amber-500/30 pt-2" : ""
+                      }`}
+                    >
+                      {hasSparsity && (
+                        <div className="font-semibold text-amber-800">
+                          {lang === "zh" ? "抓取说明" : "Notes"}
+                        </div>
+                      )}
+                      <ul className="list-disc pl-4 space-y-1">
+                        {warnings.map((w, i) => (
+                          <li key={`w-${i}`}>{w}</li>
+                        ))}
+                      </ul>
                     </div>
-                  ))}
+                  )}
                 </div>
               )}
             </div>
