@@ -1,7 +1,9 @@
 import {
+  Flame,
   MessageSquare,
   PanelRightClose,
   PanelRightOpen,
+  PieChart,
 } from "lucide-react";
 import type {
   AnalyzeResponse,
@@ -47,14 +49,83 @@ export function RightInspectorRail({
 
   return (
     <aside
-      className={`rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden lg:sticky lg:top-[70px] flex flex-col ${
+      className={`rounded-xl border border-[var(--border-hairline)] overflow-hidden lg:sticky lg:top-3.5 flex flex-col ${
         inspectorCollapsed
-          ? "lg:hidden"
-          : "lg:h-full lg:min-h-0"
+          ? "bg-[var(--bg-surface)] lg:bg-[var(--bg-subtle)] lg:h-full lg:w-[56px]"
+          : "bg-[var(--bg-surface)] lg:h-full lg:min-h-0"
       }`}
     >
       {inspectorCollapsed ? (
         <>
+          {/* Desktop Collapsed 56px Recessed-Gray SPEED Rail (No text labels) */}
+          <div className="hidden lg:flex flex-col items-center gap-2 py-2.5 px-1 h-full">
+            <button
+              type="button"
+              onClick={() => onSetInspectorCollapsed(false)}
+              title={t.expandInspector}
+              aria-label={t.expandInspector}
+              className="pressable w-9 h-9 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)] cursor-pointer"
+            >
+              <PanelRightOpen className="w-4 h-4" strokeWidth={1.8} />
+            </button>
+
+            <div className="w-5 h-px bg-[var(--border-strong)]/60 my-0.5" />
+
+            <button
+              type="button"
+              onClick={() => {
+                onSetInspectorTab("comments");
+                onSetInspectorCollapsed(false);
+              }}
+              title={`${unitLabels.tabName} (${result.meta.total.toLocaleString()})`}
+              aria-label={unitLabels.tabName}
+              className={`relative pressable w-9 h-9 rounded-lg flex items-center justify-center cursor-pointer ${
+                inspectorTab === "comments"
+                  ? "bg-[#07A4F6]/18 text-[#0069A8] ring-1 ring-[#07A4F6]/45"
+                  : "text-[#0069A8]/85 hover:bg-[#07A4F6]/12 hover:text-[#0069A8]"
+              }`}
+            >
+              <MessageSquare className="w-4 h-4" strokeWidth={1.9} />
+              {selectedBin !== null && (
+                <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[#07A4F6]" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onSetInspectorTab("peaks");
+                onSetInspectorCollapsed(false);
+              }}
+              title={`${t.tabPeaks} (${result.peaks.length})`}
+              aria-label={t.tabPeaks}
+              className={`pressable w-9 h-9 rounded-lg flex items-center justify-center cursor-pointer ${
+                inspectorTab === "peaks"
+                  ? "bg-[#F17B1E]/18 text-[#B34D00] ring-1 ring-[#F17B1E]/45"
+                  : "text-[#B34D00]/85 hover:bg-[#F17B1E]/12 hover:text-[#B34D00]"
+              }`}
+            >
+              <Flame className="w-4 h-4" strokeWidth={1.9} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onSetInspectorTab("breakdown");
+                onSetInspectorCollapsed(false);
+              }}
+              title={t.tabBreakdown}
+              aria-label={t.tabBreakdown}
+              className={`pressable w-9 h-9 rounded-lg flex items-center justify-center cursor-pointer ${
+                inspectorTab === "breakdown"
+                  ? "bg-[#32B39B]/18 text-[#0E7563] ring-1 ring-[#32B39B]/45"
+                  : "text-[#0E7563]/85 hover:bg-[#32B39B]/12 hover:text-[#0E7563]"
+              }`}
+            >
+              <PieChart className="w-4 h-4" strokeWidth={1.9} />
+            </button>
+          </div>
+
           {/* Mobile / Tablet Compact Collapsed Bar */}
           <div className="flex lg:hidden items-center justify-between gap-2 px-3.5 py-2.5">
             <span className="inline-flex items-center gap-2 text-xs font-medium text-[var(--text-primary)] truncate">

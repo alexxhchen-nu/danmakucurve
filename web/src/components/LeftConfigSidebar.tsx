@@ -6,15 +6,13 @@ import {
   ChevronDown,
   Database,
   FileJson,
-  Flame,
+  Globe,
   Link2,
   Loader2,
-  MessageSquare,
   Music2,
   PanelLeftClose,
   PanelLeftOpen,
   Pencil,
-  PieChart,
   Play,
   PlugZap,
   Server,
@@ -40,11 +38,11 @@ import { getCopy, localizeLabel } from "../i18n";
 import { resolveSeriesColor } from "../lib/palette";
 import {
   cleanSampleTitle,
-  getContentUnitLabels,
   providerShortName,
   TAXONOMY_DISPLAY,
 } from "../lib/studioHelpers";
 import { downloadManifest } from "../utils/export";
+import { BrandMark } from "./BrandMark";
 
 function SampleIcon({ id, active }: { id: string; active?: boolean }) {
   const cls = `w-4 h-4 ${active ? "text-[var(--accent-primary)]" : "text-[var(--text-secondary)]"}`;
@@ -89,10 +87,10 @@ export interface LeftConfigSidebarProps {
   preflight?: PreflightReport;
   hasPendingChanges: boolean;
   stagedSourceDiffersFromResult: boolean;
-  inspectorCollapsed?: boolean;
-  inspectorTab?: "comments" | "peaks" | "breakdown";
-  selectedBin?: number | null;
-  onToggleInspectorTab?: (tab: "comments" | "peaks" | "breakdown") => void;
+  apiBase?: string;
+  latencyMs?: number | null;
+  onReturnStartHome?: () => void;
+  onToggleLang?: () => void;
   onSetSidebarCollapsed: (collapsed: boolean) => void;
   onSetSourceType: (src: SourceType) => void;
   onSelectSample: (sampleId: string) => void;
@@ -148,10 +146,10 @@ export function LeftConfigSidebar({
   preflight,
   hasPendingChanges,
   stagedSourceDiffersFromResult,
-  inspectorCollapsed = true,
-  inspectorTab = "comments",
-  selectedBin = null,
-  onToggleInspectorTab,
+  apiBase = "",
+  latencyMs = null,
+  onReturnStartHome,
+  onToggleLang,
   onSetSidebarCollapsed,
   onSetSourceType,
   onSelectSample,
@@ -174,38 +172,60 @@ export function LeftConfigSidebar({
 }: LeftConfigSidebarProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const t = getCopy(lang);
-  const unitLabels = result ? getContentUnitLabels(result, lang) : null;
+  const serviceBadgeLabel = isUniversalAiActive
+    ? providerShortName(extApiBaseUrl)
+    : connectionState === "connected"
+    ? apiBase.includes("modal.run")
+      ? "Modal"
+      : lang === "zh"
+      ? "已连服务"
+      : "Connected"
+    : lang === "zh"
+    ? "接入模型与算力"
+    : "Connect AI / GPU";
 
   return (
     <div
-      className={`space-y-4 lg:sticky lg:top-[70px] lg:max-h-[calc(100vh-88px)] overflow-x-hidden ${
+      className={`lg:sticky lg:top-3.5 lg:h-[calc(100vh-28px)] overflow-x-hidden flex flex-col ${
         sidebarCollapsed
           ? "lg:overflow-y-hidden"
           : "lg:overflow-y-auto lg:overscroll-contain"
       }`}
     >
       <aside
-        className={`rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden ${
-          sidebarCollapsed ? "px-3.5 py-2.5 lg:p-2" : "p-4"
+        className={`rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden flex-1 flex flex-col ${
+          sidebarCollapsed ? "px-3.5 py-2.5 lg:py-2.5 lg:px-1" : "p-4"
         }`}
       >
         {/* Mobile Compact Collapsed Bar */}
         {sidebarCollapsed && (
-          <div className="flex lg:hidden items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-primary)] truncate">
-              <Database className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" strokeWidth={1.8} />
-              <span className="truncate">
-                {sourceType === "sample"
-                  ? cleanSampleTitle(
-                      (presets?.samples.find((s) => s.id === sampleId)?.[
-                        lang === "zh" ? "title_zh" : "title_en"
-                      ] || t.tabSample)
-                    )
-                  : sourceType === "bilibili"
-                  ? bilibiliUrl.trim() || t.tabBilibili
-                  : uploadedFile?.name || t.tabUpload}
+          <div className="flex lg:hidden items-center justify-between gap-2 w-full">
+            <div className="flex items-center gap-2 min-w-0">
+              {onReturnStartHome && (
+                <button
+                  type="button"
+                  onClick={onReturnStartHome}
+                  title={lang === "zh" ? "DanmakuCurve · 返回首页" : "DanmakuCurve · Back to Home"}
+                  className="pressable shrink-0 rounded-lg cursor-pointer"
+                >
+                  <BrandMark className="w-7 h-7" />
+                </button>
+              )}
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-primary)] truncate">
+                <Database className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" strokeWidth={1.8} />
+                <span className="truncate">
+                  {sourceType === "sample"
+                    ? cleanSampleTitle(
+                        (presets?.samples.find((s) => s.id === sampleId)?.[
+                          lang === "zh" ? "title_zh" : "title_en"
+                        ] || t.tabSample)
+                      )
+                    : sourceType === "bilibili"
+                    ? bilibiliUrl.trim() || t.tabBilibili
+                    : uploadedFile?.name || t.tabUpload}
+                </span>
               </span>
-            </span>
+            </div>
             <button
               type="button"
               onClick={() => onSetSidebarCollapsed(false)}
@@ -219,12 +239,24 @@ export function LeftConfigSidebar({
           </div>
         )}
 
-        {/* Desktop Collapsed 56px Unified Icon Rail */}
+        {/* Desktop Collapsed 56px Pure-White Monochrome Icon Rail */}
         {sidebarCollapsed && (
-          <div className="hidden lg:flex flex-col items-center gap-2 py-1">
-            <span className="text-[10px] font-semibold tracking-wider text-[var(--text-muted)] uppercase select-none">
-              {lang === "zh" ? "输入" : "In"}
-            </span>
+          <div className="hidden lg:flex flex-col items-center gap-2 h-full w-full">
+            {onReturnStartHome && (
+              <>
+                <button
+                  type="button"
+                  onClick={onReturnStartHome}
+                  title={lang === "zh" ? "DanmakuCurve · 返回首页" : "DanmakuCurve · Back to Home"}
+                  aria-label={lang === "zh" ? "返回首页" : "Home"}
+                  className="pressable w-9 h-9 rounded-lg flex items-center justify-center cursor-pointer hover:scale-[1.03] transition-transform"
+                >
+                  <BrandMark className="w-8 h-8" />
+                </button>
+                <div className="w-5 h-px bg-[var(--border-hairline)] my-0.5" />
+              </>
+            )}
+
             <button
               type="button"
               onClick={() => onSetSidebarCollapsed(false)}
@@ -289,68 +321,74 @@ export function LeftConfigSidebar({
               )}
             </button>
 
-            {result && onToggleInspectorTab && (
-              <>
-                <div className="w-5 h-px bg-[var(--border-hairline)] my-1" />
-                <div
-                  className="w-full rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-hairline)] p-1 flex flex-col items-center gap-1.5"
-                  aria-label={t.inspectorTitle}
+            <div className="mt-auto w-full flex flex-col items-center gap-2 pt-2">
+              <div className="w-5 h-px bg-[var(--border-hairline)]" />
+              <button
+                type="button"
+                onClick={onOpenBackendModal}
+                title={
+                  latencyMs
+                    ? `${serviceBadgeLabel} (${latencyMs} ms) · ${t.backendConfigTitle}`
+                    : `${serviceBadgeLabel} · ${t.backendConfigTitle}`
+                }
+                aria-label={t.backendConfigTitle}
+                className="relative pressable w-9 h-9 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+              >
+                <PlugZap className="w-4 h-4" strokeWidth={1.8} />
+                <span
+                  className={`absolute top-1.5 right-1.5 w-2 h-2 rounded-full ring-2 ring-[var(--bg-surface)] ${
+                    connectionState === "checking"
+                      ? "bg-zinc-400 animate-pulse"
+                      : isUniversalAiActive || connectionState === "connected"
+                      ? "bg-emerald-500"
+                      : "bg-amber-400"
+                  }`}
+                />
+              </button>
+
+              {onToggleLang && (
+                <button
+                  type="button"
+                  onClick={onToggleLang}
+                  title={lang === "zh" ? "Switch to English" : "切换为中文"}
+                  aria-label={lang === "zh" ? "Switch to English" : "切换为中文"}
+                  className="pressable w-9 h-8 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] hover:bg-[var(--bg-subtle)] text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center cursor-pointer"
                 >
-                  <span className="text-[10px] font-semibold tracking-wider text-[var(--text-muted)] uppercase pt-0.5 select-none">
-                    {lang === "zh" ? "结果" : "Out"}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => onToggleInspectorTab("comments")}
-                    title={`${unitLabels?.tabName || t.tabComments} (${result.meta.total.toLocaleString()})`}
-                    aria-label={unitLabels?.tabName || t.tabComments}
-                    className={`relative pressable w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer ${
-                      !inspectorCollapsed && inspectorTab === "comments"
-                        ? "bg-[#07A4F6]/15 text-[#0069A8] ring-1 ring-[#07A4F6]/45"
-                        : "text-[#0069A8]/80 hover:bg-[#07A4F6]/10 hover:text-[#0069A8]"
-                    }`}
-                  >
-                    <MessageSquare className="w-4 h-4" strokeWidth={1.9} />
-                    {selectedBin !== null && (
-                      <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[#07A4F6]" />
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => onToggleInspectorTab("peaks")}
-                    title={`${t.tabPeaks} (${result.peaks.length})`}
-                    aria-label={t.tabPeaks}
-                    className={`pressable w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer ${
-                      !inspectorCollapsed && inspectorTab === "peaks"
-                        ? "bg-[#F17B1E]/15 text-[#B34D00] ring-1 ring-[#F17B1E]/45"
-                        : "text-[#B34D00]/80 hover:bg-[#F17B1E]/10 hover:text-[#B34D00]"
-                    }`}
-                  >
-                    <Flame className="w-4 h-4" strokeWidth={1.9} />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => onToggleInspectorTab("breakdown")}
-                    title={t.tabBreakdown}
-                    aria-label={t.tabBreakdown}
-                    className={`pressable w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer ${
-                      !inspectorCollapsed && inspectorTab === "breakdown"
-                        ? "bg-[#32B39B]/15 text-[#0E7563] ring-1 ring-[#32B39B]/45"
-                        : "text-[#0E7563]/80 hover:bg-[#32B39B]/10 hover:text-[#0E7563]"
-                    }`}
-                  >
-                    <PieChart className="w-4 h-4" strokeWidth={1.9} />
-                  </button>
-                </div>
-              </>
-            )}
+                  {lang === "zh" ? "EN" : "中"}
+                </button>
+              )}
+            </div>
           </div>
         )}
 
         {/* Full Controls Content */}
-        <div className={`space-y-4 ${sidebarCollapsed ? "hidden" : ""}`}>
+        <div className={`space-y-4 ${sidebarCollapsed ? "hidden" : "flex-1 flex flex-col"}`}>
+          {/* 0. Compact Brand Identity Header inside Expanded Sidebar */}
+          {onReturnStartHome && (
+            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[var(--border-hairline)]">
+              <button
+                type="button"
+                onClick={onReturnStartHome}
+                className="pressable flex items-center gap-2 min-w-0 text-left cursor-pointer rounded-lg"
+                title={lang === "zh" ? "返回首页" : "Back to Home"}
+              >
+                <BrandMark className="w-7 h-7 shrink-0" />
+                <span className="font-display text-sm text-[var(--text-primary)] truncate">
+                  DanmakuCurve
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onSetSidebarCollapsed(true)}
+                title={t.collapsePanel}
+                aria-label={t.collapsePanel}
+                className="pressable inline-flex items-center justify-center w-8 h-8 lg:w-7 lg:h-7 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer shrink-0"
+              >
+                <PanelLeftClose className="w-4 h-4" strokeWidth={1.8} />
+              </button>
+            </div>
+          )}
+
           {/* 1. Data Source */}
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
@@ -358,15 +396,17 @@ export function LeftConfigSidebar({
                 <Database className="w-3.5 h-3.5 text-[var(--text-muted)]" strokeWidth={1.8} />
                 <span>{t.sourceHeading}</span>
               </div>
-              <button
-                type="button"
-                onClick={() => onSetSidebarCollapsed(true)}
-                title={t.collapsePanel}
-                aria-label={t.collapsePanel}
-                className="pressable inline-flex items-center justify-center w-8 h-8 lg:w-7 lg:h-7 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
-              >
-                <PanelLeftClose className="w-4 h-4" strokeWidth={1.8} />
-              </button>
+              {!onReturnStartHome && (
+                <button
+                  type="button"
+                  onClick={() => onSetSidebarCollapsed(true)}
+                  title={t.collapsePanel}
+                  aria-label={t.collapsePanel}
+                  className="pressable inline-flex items-center justify-center w-8 h-8 lg:w-7 lg:h-7 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+                >
+                  <PanelLeftClose className="w-4 h-4" strokeWidth={1.8} />
+                </button>
+              )}
             </div>
 
             <div className="grid grid-cols-3 gap-1 rounded-lg bg-[var(--bg-subtle)] p-1 text-xs">
@@ -990,51 +1030,32 @@ export function LeftConfigSidebar({
             </button>
           </div>
 
-          {result && onToggleInspectorTab && (
-            <div className="pt-2 border-t border-[var(--border-hairline)] space-y-1.5">
-              <div className="text-[11px] font-semibold text-[var(--text-secondary)]">
-                {lang === "zh" ? "结果抽屉" : "Result Panels"}
-              </div>
-              <div className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-hairline)] p-1 text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => onToggleInspectorTab("comments")}
-                  className={`pressable py-1.5 px-1.5 rounded-lg inline-flex items-center justify-center gap-1 cursor-pointer truncate ${
-                    !inspectorCollapsed && inspectorTab === "comments"
-                      ? "bg-[#07A4F6]/15 text-[#0069A8] font-semibold"
-                      : "text-[#0069A8]/85 hover:bg-[#07A4F6]/10"
-                  }`}
-                >
-                  <MessageSquare className="w-3.5 h-3.5 shrink-0" strokeWidth={1.9} />
-                  <span className="truncate">{unitLabels?.tabName || t.tabComments}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onToggleInspectorTab("peaks")}
-                  className={`pressable py-1.5 px-1.5 rounded-lg inline-flex items-center justify-center gap-1 cursor-pointer truncate ${
-                    !inspectorCollapsed && inspectorTab === "peaks"
-                      ? "bg-[#F17B1E]/15 text-[#B34D00] font-semibold"
-                      : "text-[#B34D00]/85 hover:bg-[#F17B1E]/10"
-                  }`}
-                >
-                  <Flame className="w-3.5 h-3.5 shrink-0" strokeWidth={1.9} />
-                  <span className="truncate">{t.tabPeaks}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onToggleInspectorTab("breakdown")}
-                  className={`pressable py-1.5 px-1.5 rounded-lg inline-flex items-center justify-center gap-1 cursor-pointer truncate ${
-                    !inspectorCollapsed && inspectorTab === "breakdown"
-                      ? "bg-[#32B39B]/15 text-[#0E7563] font-semibold"
-                      : "text-[#0E7563]/85 hover:bg-[#32B39B]/10"
-                  }`}
-                >
-                  <PieChart className="w-3.5 h-3.5 shrink-0" strokeWidth={1.9} />
-                  <span className="truncate">{t.tabBreakdown}</span>
-                </button>
-              </div>
-            </div>
-          )}
+          <div className="mt-auto pt-3 border-t border-[var(--border-hairline)] flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={onOpenBackendModal}
+              className="pressable inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] hover:border-[var(--border-strong)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer truncate"
+            >
+              <span
+                className={`w-2 h-2 rounded-full shrink-0 ${
+                  isUniversalAiActive || connectionState === "connected"
+                    ? "bg-emerald-500"
+                    : "bg-amber-400"
+                }`}
+              />
+              <span className="truncate">{serviceBadgeLabel}</span>
+            </button>
+            {onToggleLang && (
+              <button
+                type="button"
+                onClick={onToggleLang}
+                className="pressable inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer shrink-0"
+              >
+                <Globe className="w-3.5 h-3.5" />
+                <span>{lang === "zh" ? "EN" : "中文"}</span>
+              </button>
+            )}
+          </div>
 
           <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
             {t.nonPoliticalNote}

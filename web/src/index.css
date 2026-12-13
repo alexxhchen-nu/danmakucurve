@@ -264,7 +264,7 @@ p {
   }
 
   .desk-grid[data-inspector-collapsed="true"] {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) 56px;
     transition: grid-template-columns 220ms var(--ease-out);
   }
 }
@@ -275,7 +275,7 @@ p {
   }
 
   .desk-grid[data-inspector-collapsed="true"] {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) 56px;
   }
 }
 

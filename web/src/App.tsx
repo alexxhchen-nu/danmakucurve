@@ -947,18 +947,6 @@ export default function App() {
     }
   };
 
-  const handleToggleInspectorTab = useCallback(
-    (tab: "comments" | "peaks" | "breakdown") => {
-      if (!inspectorCollapsed && inspectorTab === tab) {
-        setInspectorCollapsed(true);
-      } else {
-        setInspectorTab(tab);
-        setInspectorCollapsed(false);
-      }
-    },
-    [inspectorCollapsed, inspectorTab]
-  );
-
   const handleLaunchSampleFromStart = (id: string, mode: "emotion" | "topic") => {
     setSourceType("sample");
     setSampleId(id);
@@ -1058,21 +1046,23 @@ export default function App() {
           />
         )}
       </AnimatePresence>
-      {/* Top Studio Header */}
-      <StudioHeader
-        lang={lang}
-        loading={loading}
-        discoverLoading={discoverLoading}
-        hasResult={Boolean(result)}
-        connectionState={connectionState}
-        latencyMs={latencyMs}
-        apiBase={apiBase}
-        extApiBaseUrl={extApiBaseUrl}
-        isUniversalAiActive={isUniversalAiActive}
-        onReturnStartHome={handleReturnStartHome}
-        onOpenBackendModal={() => openConfigModal("universal")}
-        onToggleLang={() => setLang((l) => (l === "zh" ? "en" : "zh"))}
-      />
+      {/* Top Studio Header (Start Home only — Desk moves Brand/Modal/EN into the full-height left rail) */}
+      {isStartHome && (
+        <StudioHeader
+          lang={lang}
+          loading={loading}
+          discoverLoading={discoverLoading}
+          hasResult={Boolean(result)}
+          connectionState={connectionState}
+          latencyMs={latencyMs}
+          apiBase={apiBase}
+          extApiBaseUrl={extApiBaseUrl}
+          isUniversalAiActive={isUniversalAiActive}
+          onReturnStartHome={handleReturnStartHome}
+          onOpenBackendModal={() => openConfigModal("universal")}
+          onToggleLang={() => setLang((l) => (l === "zh" ? "en" : "zh"))}
+        />
+      )}
 
       {/* Start-Only Launchpad (Intercom x Midjourney) vs Full Studio Workspace */}
       {isStartHome ? (
@@ -1132,7 +1122,7 @@ export default function App() {
       ) : (
       <div
         data-collapsed={sidebarCollapsed ? "true" : "false"}
-        className="studio-grid flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-4 lg:py-3.5 grid grid-cols-1 gap-5 items-start"
+        className="studio-grid flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-3.5 grid grid-cols-1 gap-5 items-start"
       >
         {/* Left Controls Column */}
         <LeftConfigSidebar
@@ -1170,10 +1160,10 @@ export default function App() {
           preflight={preflight}
           hasPendingChanges={hasPendingChanges}
           stagedSourceDiffersFromResult={stagedSourceDiffersFromResult}
-          inspectorCollapsed={inspectorCollapsed}
-          inspectorTab={inspectorTab}
-          selectedBin={selectedBin}
-          onToggleInspectorTab={handleToggleInspectorTab}
+          apiBase={apiBase}
+          latencyMs={latencyMs}
+          onReturnStartHome={handleReturnStartHome}
+          onToggleLang={() => setLang((l) => (l === "zh" ? "en" : "zh"))}
           onSetSidebarCollapsed={setSidebarCollapsed}
           onSetSourceType={setSourceType}
           onSelectSample={handleSelectSidebarSample}
@@ -1199,7 +1189,7 @@ export default function App() {
         />
 
         {/* Main Analytical Stage */}
-        <main className={`flex flex-col gap-3 min-w-0 ${result ? "lg:h-[calc(100vh-88px)]" : ""}`}>
+        <main className={`flex flex-col gap-3 min-w-0 ${result ? "lg:h-[calc(100vh-28px)]" : ""}`}>
           {/* Inline Loading Status Bar (when updating an active chart) */}
           {(loading || discoverLoading) && result && (
             <div className="animate-stage-enter rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3 space-y-2">
@@ -1272,9 +1262,9 @@ export default function App() {
               data-inspector-collapsed={inspectorCollapsed ? "true" : "false"}
               className="desk-grid animate-stage-enter grid grid-cols-1 gap-4 items-start lg:flex-1 lg:min-h-0 lg:items-stretch"
             >
-              {/* Left Primary Analytical Column */}
-              <div className="min-w-0 flex flex-col gap-2.5 lg:h-full lg:min-h-0">
-                {/* Compact Desk Header: Title + Inline Metrics + Unified Export Dropdown */}
+              {/* Center Unified Flush Full-Height Analytical Card */}
+              <div className="min-w-0 flex flex-col lg:h-full lg:min-h-0 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
+                {/* Compact Video Overview Header Band + Overview Popover */}
                 <DeskHeader
                   result={result}
                   lang={lang}
@@ -1291,10 +1281,10 @@ export default function App() {
                   onCloseExportMenu={() => setExportMenuOpen(false)}
                 />
 
-                {/* Interactive ECharts Timeline (Async Lazy Chunk, Viewport-Locked on xl+) */}
+                {/* Interactive ECharts Timeline (Async Lazy Chunk, Embedded Flush in Center Card) */}
                 <Suspense
                   fallback={
-                    <section className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 h-[420px] lg:flex-1 lg:min-h-0 flex items-center justify-center">
+                    <section className="p-5 flex-1 min-h-0 flex items-center justify-center">
                       <Loader2 className="w-6 h-6 animate-spin text-[var(--accent-primary)]" />
                     </section>
                   }
@@ -1302,6 +1292,7 @@ export default function App() {
                   <EmotionChart
                     compactHeader
                     fillHeight
+                    embedded
                     exportTriggerRef={chartExportRef}
                     result={result}
                     lang={lang}

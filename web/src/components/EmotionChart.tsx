@@ -18,7 +18,7 @@ import {
   type TooltipComponentOption,
 } from "echarts/components";
 import { CanvasRenderer } from "echarts/renderers";
-import { Download, RotateCcw } from "lucide-react";
+import { ChevronDown, Download, RotateCcw, SlidersHorizontal } from "lucide-react";
 import type { AnalyzeResponse, Lang } from "../types";
 import { getCopy, localizeLabel } from "../i18n";
 import { getContrastInk, resolveSeriesColor } from "../lib/palette";
@@ -62,6 +62,7 @@ interface EmotionChartProps {
   onToggleShowNeutral: (val: boolean) => void;
   compactHeader?: boolean;
   fillHeight?: boolean;
+  embedded?: boolean;
   exportTriggerRef?: MutableRefObject<(() => void) | null>;
 }
 
@@ -85,6 +86,7 @@ export function EmotionChart({
   onToggleShowNeutral,
   compactHeader = false,
   fillHeight = false,
+  embedded = false,
   exportTriggerRef,
 }: EmotionChartProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -101,12 +103,33 @@ export function EmotionChart({
   );
   const [showCompareTrack, setShowCompareTrack] = useState<boolean>(true);
   const [showChapters, setShowChapters] = useState<boolean>(true);
+  const [optionsOpen, setOptionsOpen] = useState<boolean>(false);
+  const optionsMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setUseHeatmapBars(result.heatmap?.active_backdrop === "heatmap");
     setShowCompareTrack(true);
     setShowChapters(true);
+    setOptionsOpen(false);
   }, [result]);
+
+  useEffect(() => {
+    if (!optionsOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (optionsMenuRef.current && !optionsMenuRef.current.contains(e.target as Node)) {
+        setOptionsOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOptionsOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [optionsOpen]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -558,11 +581,21 @@ export function EmotionChart({
     };
   }, [exportTriggerRef, handleExportPng]);
 
+  const activeOptionsCount =
+    (showNeutral ? 1 : 0) +
+    (hasHeatmap && useHeatmapBars ? 1 : 0) +
+    (hasComparison && showCompareTrack ? 1 : 0) +
+    (hasChapters && showChapters ? 1 : 0);
+
   return (
     <section
-      className={`rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] ${
-        compactHeader ? "p-3.5 sm:p-4" : "p-4 sm:p-5"
-      } ${fillHeight ? "lg:flex-1 lg:min-h-0 flex flex-col" : ""}`}
+      className={`${
+        embedded
+          ? "px-4 py-3 rounded-b-xl flex-1 min-h-0 flex flex-col bg-[var(--bg-surface)]"
+          : `rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] ${
+              compactHeader ? "p-3.5 sm:p-4" : "p-4 sm:p-5"
+            } ${fillHeight ? "lg:flex-1 lg:min-h-0 flex flex-col" : ""}`
+      }`}
     >
       <div
         className={`shrink-0 flex flex-wrap justify-between gap-2.5 ${
@@ -607,57 +640,86 @@ export function EmotionChart({
             </button>
           </div>
 
-          <label className="pressable inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={showNeutral}
-              onChange={(e) => onToggleShowNeutral(e.target.checked)}
-              className="accent-[var(--accent-primary)] rounded"
-            />
-            <span>{unitLabels.showNeutral}</span>
-          </label>
-
-          {hasHeatmap && (
+          {/* Consolidated Display & Overlay Options Dropdown */}
+          <div className="relative" ref={optionsMenuRef}>
             <button
               type="button"
-              onClick={() => setUseHeatmapBars((v) => !v)}
-              className={`pressable inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg border cursor-pointer ${
-                useHeatmapBars
-                  ? "border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-primary)] font-medium"
-                  : "border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              aria-haspopup="menu"
+              aria-expanded={optionsOpen}
+              onClick={() => setOptionsOpen((v) => !v)}
+              className={`pressable inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg border cursor-pointer ${
+                optionsOpen || activeOptionsCount > 0
+                  ? "border-[var(--border-strong)] bg-[var(--bg-subtle)] text-[var(--text-primary)] font-medium"
+                  : "border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
               }`}
             >
-              <span>{useHeatmapBars ? t.backdropHeatmapLabel : t.backdropCountLabel}</span>
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>{lang === "zh" ? "显示选项" : "Display"}</span>
+              {activeOptionsCount > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-[var(--accent-primary)] text-[var(--accent-ink)] text-[10px] font-semibold tabular-nums">
+                  {activeOptionsCount}
+                </span>
+              )}
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-[var(--text-muted)] transition-transform duration-150 ${
+                  optionsOpen ? "rotate-180" : ""
+                }`}
+              />
             </button>
-          )}
 
-          {hasComparison && (
-            <button
-              type="button"
-              onClick={() => setShowCompareTrack((v) => !v)}
-              className={`pressable inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg border cursor-pointer ${
-                showCompareTrack
-                  ? "border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-primary)] font-medium"
-                  : "border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              <span>{t.compareTrackLabel}</span>
-            </button>
-          )}
+            {optionsOpen && (
+              <div
+                role="menu"
+                className="animate-stage-enter absolute right-0 mt-1.5 w-60 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-lg p-2 z-30 space-y-1 text-xs"
+              >
+                <label className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-[var(--bg-subtle)] cursor-pointer select-none text-[var(--text-primary)]">
+                  <input
+                    type="checkbox"
+                    checked={showNeutral}
+                    onChange={(e) => onToggleShowNeutral(e.target.checked)}
+                    className="accent-[var(--accent-primary)] rounded"
+                  />
+                  <span>{unitLabels.showNeutral}</span>
+                </label>
 
-          {hasChapters && (
-            <button
-              type="button"
-              onClick={() => setShowChapters((v) => !v)}
-              className={`pressable inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg border cursor-pointer ${
-                showChapters
-                  ? "border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-primary)] font-medium"
-                  : "border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              <span>{t.chaptersLabel}</span>
-            </button>
-          )}
+                {hasHeatmap && (
+                  <label className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-[var(--bg-subtle)] cursor-pointer select-none text-[var(--text-primary)]">
+                    <input
+                      type="checkbox"
+                      checked={useHeatmapBars}
+                      onChange={(e) => setUseHeatmapBars(e.target.checked)}
+                      className="accent-[var(--accent-primary)] rounded"
+                    />
+                    <span>{t.backdropHeatmapLabel}</span>
+                  </label>
+                )}
+
+                {hasComparison && (
+                  <label className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-[var(--bg-subtle)] cursor-pointer select-none text-[var(--text-primary)]">
+                    <input
+                      type="checkbox"
+                      checked={showCompareTrack}
+                      onChange={(e) => setShowCompareTrack(e.target.checked)}
+                      className="accent-[var(--accent-primary)] rounded"
+                    />
+                    <span>{t.compareTrackLabel}</span>
+                  </label>
+                )}
+
+                {hasChapters && (
+                  <label className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-[var(--bg-subtle)] cursor-pointer select-none text-[var(--text-primary)]">
+                    <input
+                      type="checkbox"
+                      checked={showChapters}
+                      onChange={(e) => setShowChapters(e.target.checked)}
+                      className="accent-[var(--accent-primary)] rounded"
+                    />
+                    <span>{t.chaptersLabel}</span>
+                  </label>
+                )}
+              </div>
+            )}
+          </div>
 
           <button
             type="button"
