@@ -44,6 +44,7 @@ import {
   DEFAULT_CUSTOM_ROWS,
   buildConfigKey,
   buildSourceKey,
+  cleanSampleTitle,
   evaluatePreflight,
   isYoutubeUrl,
   providerShortName,
@@ -1255,7 +1256,11 @@ export default function App() {
                   ? bilibiliUrl.trim()
                   : sourceType === "upload"
                   ? uploadedFile?.name || ""
-                  : sampleId
+                  : cleanSampleTitle(
+                      presets.samples.find((s) => s.id === sampleId)?.[
+                        lang === "zh" ? "title_zh" : "title_en"
+                      ] || ""
+                    )
               }
             />
           )}

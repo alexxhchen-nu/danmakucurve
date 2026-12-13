@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Check, Loader2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Check, Clock, Loader2 } from "lucide-react";
 import type { BackendType, Lang, SourceType } from "../types";
 
 export interface AnalysisProgressStageProps {
@@ -119,7 +119,128 @@ function formatElapsed(sec: number): string {
 }
 
 const PROGRESS_BY_STEP = [20, 52, 78, 92];
-const SKELETON_HEIGHTS = [28, 52, 86, 42, 24, 62, 92, 48, 32, 58, 76, 36];
+
+const SPEED_WAVES: ReadonlyArray<{
+  rgb: readonly [number, number, number];
+  freq: number;
+  speed: number;
+  phase: number;
+  ampY: number;
+  baseY: number;
+}> = [
+  { rgb: [241, 123, 30], freq: 0.022, speed: 0.72, phase: 0.0, ampY: 0.28, baseY: 0.56 },
+  { rgb: [7, 164, 246], freq: 0.028, speed: -0.58, phase: 2.1, ampY: 0.24, baseY: 0.44 },
+  { rgb: [50, 179, 155], freq: 0.019, speed: 0.46, phase: 4.0, ampY: 0.22, baseY: 0.62 },
+];
+
+const BASE_DOT_RGB: readonly [number, number, number] = [212, 212, 216];
+
+function DotWaveProgressCanvas() {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const reduceMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
+    let rafId = 0;
+    let width = 0;
+    let height = 96;
+    const startTs = performance.now();
+
+    const syncSize = () => {
+      const parent = canvas.parentElement;
+      const w = parent ? parent.clientWidth : canvas.clientWidth;
+      if (!w) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      width = w;
+      height = 96;
+      canvas.width = Math.floor(width * dpr);
+      canvas.height = Math.floor(height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+
+    const drawFrame = (now: number) => {
+      if (!width) syncSize();
+      if (!width) return;
+
+      const t = reduceMotion ? 1.4 : (now - startTs) / 1000;
+      ctx.clearRect(0, 0, width, height);
+
+      const spacing = 11;
+      const cols = Math.max(1, Math.floor(width / spacing));
+      const rows = Math.max(1, Math.floor((height - 8) / spacing));
+      const offsetX = (width - (cols - 1) * spacing) / 2;
+      const offsetY = 6;
+
+      for (let r = 0; r < rows; r++) {
+        const y = offsetY + r * spacing;
+        const yNorm = y / height;
+        // Soft top-to-bottom fade into white card edge
+        const vFade = yNorm < 0.2 ? yNorm / 0.2 : yNorm > 0.85 ? (1 - yNorm) / 0.15 : 1;
+
+        for (let c = 0; c < cols; c++) {
+          const x = offsetX + c * spacing;
+          const xNorm = x / Math.max(width, 1);
+          const hFade =
+            xNorm < 0.08 ? xNorm / 0.08 : xNorm > 0.92 ? (1 - xNorm) / 0.08 : 1;
+          const edgeAlpha = Math.max(0, Math.min(1, vFade * hFade));
+          if (edgeAlpha <= 0.02) continue;
+
+          let bestWeight = 0;
+          let bestRgb = BASE_DOT_RGB;
+
+          for (const wave of SPEED_WAVES) {
+            const crestY =
+              height *
+              (wave.baseY + wave.ampY * Math.sin(x * wave.freq + t * wave.speed + wave.phase));
+            const dist = Math.abs(y - crestY);
+            const sigma = 14.5;
+            const w = Math.exp(-(dist * dist) / (2 * sigma * sigma));
+            if (w > bestWeight) {
+              bestWeight = w;
+              bestRgb = wave.rgb;
+            }
+          }
+
+          const blend = Math.min(1, bestWeight * 0.92);
+          const red = Math.round(BASE_DOT_RGB[0] + (bestRgb[0] - BASE_DOT_RGB[0]) * blend);
+          const green = Math.round(BASE_DOT_RGB[1] + (bestRgb[1] - BASE_DOT_RGB[1]) * blend);
+          const blue = Math.round(BASE_DOT_RGB[2] + (bestRgb[2] - BASE_DOT_RGB[2]) * blend);
+          const alpha = (0.32 + blend * 0.56) * edgeAlpha;
+          const radius = 1.45 + blend * 1.45;
+
+          ctx.fillStyle = `rgba(${red}, ${green}, ${blue}, ${alpha.toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(x, y, radius, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      if (!reduceMotion) {
+        rafId = window.requestAnimationFrame(drawFrame);
+      }
+    };
+
+    syncSize();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(syncSize) : null;
+    if (ro && canvas.parentElement) ro.observe(canvas.parentElement);
+
+    rafId = window.requestAnimationFrame(drawFrame);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      ro?.disconnect();
+    };
+  }, []);
+
+  return <canvas ref={canvasRef} className="w-full h-24 block" />;
+}
 
 export function AnalysisProgressStage({
   lang,
@@ -186,8 +307,18 @@ export function AnalysisProgressStage({
                 <p className="text-xs text-[var(--text-muted)] truncate">{sourceLabel}</p>
               )}
             </div>
-            <span className="font-mono-num shrink-0 px-2.5 py-1 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-hairline)] text-[11px] font-semibold text-[var(--text-secondary)]">
-              {formatElapsed(elapsedSec)}
+            <span
+              title={
+                lang === "zh"
+                  ? "本次分析已耗时（首次启动冷缓存约 5–15 秒）"
+                  : "Elapsed processing time"
+              }
+              className="font-mono-num shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-hairline)] text-[11px] font-semibold text-[var(--text-secondary)]"
+            >
+              <Clock className="w-3 h-3 text-[var(--text-muted)]" />
+              <span>
+                {lang === "zh" ? "已用" : "Elapsed"} {formatElapsed(elapsedSec)}
+              </span>
             </span>
           </div>
 
@@ -249,7 +380,7 @@ export function AnalysisProgressStage({
           </ol>
         </div>
 
-        {/* Quiet Waveform Skeleton anchored at bottom */}
+        {/* Dynamic SPEED Color-Wave Dot-Matrix Canvas anchored at bottom */}
         <div
           className="w-full pt-4 border-t border-dashed border-[var(--border-hairline)] space-y-2"
           aria-hidden="true"
@@ -258,15 +389,7 @@ export function AnalysisProgressStage({
             <span>{lang === "zh" ? "图表画布预热中..." : "Preparing chart canvas..."}</span>
             <span>{lang === "zh" ? "情绪时间轴" : "Emotion timeline"}</span>
           </div>
-          <div className="h-20 flex items-end gap-2 px-1">
-            {SKELETON_HEIGHTS.map((h, i) => (
-              <div
-                key={i}
-                className="flex-1 rounded-t bg-[var(--bg-subtle)] animate-pulse"
-                style={{ height: `${h}%` }}
-              />
-            ))}
-          </div>
+          <DotWaveProgressCanvas />
         </div>
       </section>
     </div>
