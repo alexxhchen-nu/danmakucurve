@@ -1,21 +1,23 @@
 # HANDOFF.md — Live Session Handoff
 
-- **Last Updated**: `2026-12-12T10:15:00-06:00`
-- **Branch / Sync**: `main` (release `v1.4.1` @ `bd4c9cd`, Editing Desk redesign `efdb668` / `f04fc46`, Modal CPU-snapshot connection `dd6018e`, plus Modal Category Popup & Zero-Scroll 3-Tab Editing Desk)
-- **Latest Live Release**: `v1.4.1` (tag `v1.4.1` @ `bd4c9cd`)
+- **Last Updated**: `2026-12-12T19:30:00-06:00`
+- **Branch / Sync**: `main` (release `v1.4.2` @ `c7e65aa`, tag `v1.4.2`)
+- **Latest Live Release**: `v1.4.2` (tag `v1.4.2` @ `c7e65aa`)
   - Online Studio: https://danmakucurve-studio.pages.dev
   - Default Live Cloud Backend (Modal): https://alexxhchen-nu--danmakucurve-api-danmakuapiservice-serve.us-east.modal.run
-  - PyPI: https://pypi.org/project/danmakucurve/1.4.1/
-  - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.4.1
+  - PyPI: https://pypi.org/project/danmakucurve/1.4.2/
+  - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.4.2
   - User Tutorial & Specs: `docs/tutorial.md`, `docs/web-deploy.md`, `DESIGN.md`, `docs/specs/0001-dynamic-category-discovery.md`, `docs/dynamic-discovery-flow.html`
 - **Verification Baseline**:
   - Offline tests: **154 / 154 passed** (`.venv\Scripts\python.exe -m pytest tests -q`)
   - Design Spec Lint: `npx @google/design.md lint DESIGN.md` **passed (exit 0)**
-  - Frontend build & audit: `web/` (`tsc -b && vite build` on Vite `8.4.2` / TS `7.0.2`) zero errors (`index.js` `135.89 kB` gzip + async `echarts.js` `195.16 kB` gzip); `npm audit --omit=dev` **0 vulnerabilities** (`echarts` `6.1.0`); Lighthouse **Accessibility 100 / Best Practices 100 / SEO 100 / Agentic Browsing 100** on both Desktop (`1440x900`) and Mobile (`390x844`, `0` undersized `<48x48` controls)
+  - Frontend build & audit: `web/` (`tsc -b && vite build` on Vite `8.4.2` / TS `7.0.2`) zero errors (`index.js` `138.74 kB` gzip + async `echarts.js` `195.16 kB` gzip); `npm audit --omit=dev` **0 vulnerabilities** (`echarts` `6.1.0`); Lighthouse **Accessibility 100 / Best Practices 100 / SEO 100 / Agentic Browsing 100** on both Desktop (`1440x900`) and Mobile (`390x844`, `0` undersized `<48x48` controls)
   - OpenSpec: **12 / 12 main specs passed** (`openspec validate --all --strict`)
-  - GitHub Actions CI: Python 3.10, 3.11, 3.12 passing; PyPI OIDC Trusted Publisher (`pypi` environment) verified live across `v1.1.0`, `v1.1.1`, `v1.1.2`, `v1.2.0`, `v1.3.0`, `v1.4.0`, `v1.4.1`
+  - GitHub Actions CI: Python 3.10, 3.11, 3.12 passing (`49051080614`); PyPI OIDC Trusted Publisher (`pypi` environment) verified live across `v1.1.0`, `v1.1.1`, `v1.1.2`, `v1.2.0`, `v1.3.0`, `v1.4.0`, `v1.4.1`, `v1.4.2` (`49051181594`)
 
 ## 1. What Is Complete & Shipped
+
+- **v1.4.2 (`c7e65aa`, tag `v1.4.2`)**: Bundled and released all post-`v1.4.1` updates to PyPI (`1.4.2`, wheel + sdist via OIDC) and GitHub Releases (`docs/releases/v1.4.2.md`), synced 3-way version + `web/package.json` + `web/package-lock.json`, rebuilt `DanmakuCurve.ipynb`, and verified wheel packaging (`taxonomies/*.yaml` + `data/*.xml`).
 
 - **Zero-Scroll Editing Desk & Modal Category Config Popup (`web/`)**: Converted `DiscoveryReviewCard` into a centered modal dialog (sticky header/footer, Escape & backdrop-click close, shared across both auto-discovered and manual `__custom__` editing so configuring emotions never pushes the timeline downward); relocated full `PeakCards` into a 3rd tab (`高光` / `Peaks`) inside the sticky right inspector rail (plus `Flame` quick-open icon in the collapsed `56px` rail), added a 1-line Peak Quick-Jump Strip above `EmotionChart`, and locked desktop (`xl+`) workspace height so the timeline stays fixed with zero vertical page scroll on `1366x768` (`scrollH === 768`) and `1440x900` (`scrollH === 900`).
 - **Live Modal Cloud Backend & FastEmbed Fix (`dd6018e`)**: Fixed `modal_app.py` memory-snapshot embedder key (`"BAAI/bge-small-zh-v1.5"` -> `"zh"`) with AST regression test in `tests/test_discover.py`; updated multilingual FastEmbed spec from dropped `intfloat/multilingual-e5-small` to `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` across `discover.py`, `modal_app.py`, `Dockerfile`, `README.md`, and `DanmakuCurve.ipynb`; deployed `danmakucurve-api` to Modal (`https://alexxhchen-nu--danmakucurve-api-danmakuapiservice-serve.us-east.modal.run`), verified `/api/health`, `/api/presets`, CORS, `semantic` `/api/discover`, and live Bilibili `BV1614y197xJ` (`1200` comments), and wired it as `DEFAULT_PUBLIC_API_BASE` in `web/src/apiClient.ts`.

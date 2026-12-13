@@ -4,6 +4,24 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-12T19:30:00-06:00` — Release `v1.4.2` Live on PyPI (OIDC) & GitHub Releases
+
+- **Release Commit & Tag**: `c7e65aa` / annotated tag `v1.4.2` (includes `efdb668`, `f04fc46`, `dd6018e`, `634e735`)
+- **Live URLs**:
+  - PyPI: https://pypi.org/project/danmakucurve/1.4.2/ (`HTTP 200` on `/pypi/danmakucurve/1.4.2/json`, 2 distributions: wheel + sdist, GitHub Actions run `49051181594`)
+  - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.4.2
+  - Online Studio: https://danmakucurve-studio.pages.dev (backed by Modal `https://alexxhchen-nu--danmakucurve-api-danmakuapiservice-serve.us-east.modal.run`)
+- **Files / Scope**: `pyproject.toml`, `CITATION.cff`, `manifest.py`, `web/package.json`, `web/package-lock.json`, `DanmakuCurve.ipynb`, `docs/releases/v1.4.2.md`, `AGENTS.md`, `HANDOFF.md`, `docs/WORKLOG.md`.
+- **Verification**:
+  - Offline suite: **154 / 154 passed** (`.venv\Scripts\python.exe -m pytest tests -q --tb=short --no-header`).
+  - OpenSpec strict validation: **12 / 12 passed** (`openspec validate --all --strict`).
+  - Frontend build: `web/` `tsc.cmd -b && vite.cmd build` -> **0 errors** (`index.js` `138.74 kB` gzip + `echarts.js` `195.16 kB` gzip).
+  - Wheel build (`uv build --wheel`): `danmakucurve-1.4.2-py3-none-any.whl` verified to include all `taxonomies/*.yaml` and `data/*.xml` bundled assets.
+  - GitHub Actions CI (`49051080614`): Python 3.10 / 3.11 / 3.12 passed on `c7e65aa`.
+  - PyPI Trusted Publisher OIDC (`49051181594`): completed in 59s (`https://pypi.org/pypi/danmakucurve/1.4.2/json` -> `HTTP 200`).
+
+---
+
 ## `2026-12-12T10:15:00-06:00` — Category Config Modal Popup & Zero-Scroll 3-Tab Editing Desk
 
 - **Files / Scope**: `web/src/App.tsx`, `web/src/components/DiscoveryReviewCard.tsx`, `web/src/components/PeakCards.tsx`, `web/src/components/EmotionChart.tsx`, `web/src/components/CommentInspector.tsx`, `web/src/i18n.ts`, `docs/studio_preview.png`, `HANDOFF.md`, `docs/WORKLOG.md`.
