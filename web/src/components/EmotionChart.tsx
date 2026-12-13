@@ -55,7 +55,6 @@ import {
 import { getContrastInk, resolveSeriesColor } from "../lib/palette";
 import { getContentUnitLabels } from "../lib/studioHelpers";
 import { downloadDataUrl, sanitizeStem } from "../utils/export";
-import { RugTimelineView } from "./RugTimelineView";
 
 echarts.use([
   LineChart,
@@ -183,11 +182,8 @@ export function EmotionChart({
     };
   }, [optionsOpen]);
 
-  const isRugMode = viewMode === "rug";
-
-  // Initialize ECharts whenever non-rug canvas container is mounted
+  // Initialize ECharts instance on mount (all 3 views use ECharts)
   useEffect(() => {
-    if (isRugMode) return;
     const el = containerRef.current;
     if (!el) return;
     const instance = echarts.init(el);
@@ -211,10 +207,9 @@ export function EmotionChart({
       instance.dispose();
       chartRef.current = null;
     };
-  }, [isRugMode]);
+  }, []);
 
   useEffect(() => {
-    if (isRugMode) return;
     const chart = chartRef.current;
     if (!chart) return;
 
@@ -619,86 +614,6 @@ export function EmotionChart({
       const lineColor = resolveSeriesColor(colors[lab], dark, isDefault);
       const displayLab = localizeLabel(lab, lang);
 
-      if (viewMode === "lollipop") {
-        const stemData = rawData.map((v) => (v > 0 ? v : null));
-        const peakPins = peaks
-          .filter((p) => p.dominant_label === lab && p.bin_index < rawData.length && rawData[p.bin_index] > 0)
-          .map((p) => ({
-            name: p.time_label,
-            coord: [timeline.axis_labels[p.bin_index], rawData[p.bin_index]],
-            value: displayLab,
-          }));
-
-        series.push({
-          name: displayLab,
-          type: "bar",
-          yAxisIndex: 0,
-          barWidth: 3,
-          barGap: "35%",
-          silent: true,
-          tooltip: { show: false },
-          itemStyle: {
-            color: lineColor,
-            opacity: 0.72,
-            borderRadius: [2, 2, 0, 0],
-          },
-          data: stemData,
-          z: 3,
-        });
-
-        series.push({
-          name: displayLab,
-          type: "scatter",
-          yAxisIndex: 0,
-          symbolSize: (val: any) => (val !== null && val !== undefined ? 11 : 0),
-          itemStyle: {
-            color: lineColor,
-            borderColor: dark ? "#18181b" : "#ffffff",
-            borderWidth: 2,
-          },
-          markPoint:
-            peakPins.length > 0
-              ? {
-                  symbol: "pin",
-                  symbolSize: 32,
-                  label: {
-                    show: true,
-                    fontSize: 10,
-                    color: getContrastInk(lineColor),
-                    formatter: () => "★",
-                  },
-                  itemStyle: { color: lineColor },
-                  data: peakPins,
-                }
-              : undefined,
-          markArea:
-            idx === 0 && markAreaData.length > 0 ? { silent: true, data: markAreaData } : undefined,
-          markLine:
-            idx === 0 && chapterMarkLines.length > 0
-              ? {
-                  silent: true,
-                  symbol: ["none", "none"],
-                  lineStyle: {
-                    color: dark ? "rgba(255,255,255,0.28)" : "rgba(9,9,11,0.24)",
-                    type: "dashed",
-                    width: 1,
-                  },
-                  label: {
-                    show: true,
-                    position: "insideEndTop",
-                    color: mutedColor,
-                    fontSize: 10,
-                    formatter: (p: any) => String(p?.name || ""),
-                  },
-                  data: chapterMarkLines,
-                }
-              : undefined,
-          data: stemData,
-          z: 5,
-        });
-        return;
-      }
-
       // KDE Smooth Hills (replaces sharp jagged line)
       const hillData = result.sparsity.is_sparse ? smoothSeriesGaussian(rawData, 1.25) : rawData;
       const peakPins = peaks
@@ -824,14 +739,14 @@ export function EmotionChart({
       animationEasingUpdate: "cubicOut",
       grid: {
         left: 48,
-        right: viewMode === "kde" ? 52 : 28,
+        right: 52,
         top: 52,
         bottom: 64,
       },
       legend: {
         top: 6,
         left: 0,
-        icon: viewMode === "lollipop" ? "circle" : "roundRect",
+        icon: "roundRect",
         itemWidth: 12,
         itemHeight: 8,
         textStyle: {
@@ -920,51 +835,34 @@ export function EmotionChart({
           hideOverlap: true,
         },
       },
-      yAxis:
-        viewMode === "kde"
-          ? [
-              {
-                type: "value",
-                name: proportion ? "%" : "",
-                max: primaryHeadroomMax,
-                minInterval: proportion ? undefined : 1,
-                nameTextStyle: { color: mutedColor, fontSize: 11 },
-                axisLabel: {
-                  color: mutedColor,
-                  fontSize: 11,
-                  formatter: proportion ? "{value}%" : "{value}",
-                },
-                splitLine: { lineStyle: { color: splitLineColor } },
-              },
-              {
-                type: "value",
-                name: secondaryAxisName,
-                max: secondaryHeadroomMax,
-                minInterval: activeHeatmap ? undefined : 1,
-                nameTextStyle: { color: mutedColor, fontSize: 10 },
-                axisLabel: {
-                  color: mutedColor,
-                  fontSize: 10,
-                  formatter: activeHeatmap ? "{value}%" : "{value}",
-                },
-                splitLine: { show: false },
-              },
-            ]
-          : [
-              {
-                type: "value",
-                name: proportion ? "%" : "",
-                max: primaryHeadroomMax,
-                minInterval: proportion ? undefined : 1,
-                nameTextStyle: { color: mutedColor, fontSize: 11 },
-                axisLabel: {
-                  color: mutedColor,
-                  fontSize: 11,
-                  formatter: proportion ? "{value}%" : "{value}",
-                },
-                splitLine: { lineStyle: { color: splitLineColor } },
-              },
-            ],
+      yAxis: [
+        {
+          type: "value",
+          name: proportion ? "%" : "",
+          max: primaryHeadroomMax,
+          minInterval: proportion ? undefined : 1,
+          nameTextStyle: { color: mutedColor, fontSize: 11 },
+          axisLabel: {
+            color: mutedColor,
+            fontSize: 11,
+            formatter: proportion ? "{value}%" : "{value}",
+          },
+          splitLine: { lineStyle: { color: splitLineColor } },
+        },
+        {
+          type: "value",
+          name: secondaryAxisName,
+          max: secondaryHeadroomMax,
+          minInterval: activeHeatmap ? undefined : 1,
+          nameTextStyle: { color: mutedColor, fontSize: 10 },
+          axisLabel: {
+            color: mutedColor,
+            fontSize: 10,
+            formatter: activeHeatmap ? "{value}%" : "{value}",
+          },
+          splitLine: { show: false },
+        },
+      ],
       dataZoom: [
         {
           type: "inside",
@@ -995,7 +893,6 @@ export function EmotionChart({
       }
     });
   }, [
-    isRugMode,
     viewMode,
     result,
     lang,
@@ -1157,9 +1054,7 @@ export function EmotionChart({
   const modeOptions: ReadonlyArray<{ id: ChartViewMode; labelZh: string; labelEn: string }> = [
     { id: "kde", labelZh: "山丘", labelEn: "Hills" },
     { id: "swimlane", labelZh: "泳道", labelEn: "Lanes" },
-    { id: "lollipop", labelZh: "棒棒糖", labelEn: "Stems" },
     { id: "beeswarm", labelZh: "气泡", labelEn: "Bubbles" },
-    { id: "rug", labelZh: "地毯", labelEn: "Rug" },
   ];
 
   const heightPresetOptions: ReadonlyArray<{
@@ -1172,11 +1067,6 @@ export function EmotionChart({
     { id: "standard", labelZh: "标准", labelEn: "Medium" },
     { id: "tall", labelZh: "铺满", labelEn: "Tall" },
   ];
-
-  const visibleLabels = useMemo(() => {
-    const { labels, default_label } = result.meta.taxonomy;
-    return showNeutral ? labels : labels.filter((l) => l !== default_label);
-  }, [result.meta.taxonomy, showNeutral]);
 
   return (
     <section
@@ -1219,7 +1109,7 @@ export function EmotionChart({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* 5-Mode Smart Chart Switcher (replaces spiky line chart) */}
+          {/* 3-Mode Smart Chart Switcher: 山丘 | 泳道 | 气泡 */}
           <div
             role="tablist"
             aria-label={lang === "zh" ? "图表视图切换" : "Chart view modes"}
@@ -1235,7 +1125,7 @@ export function EmotionChart({
                   setViewMode(opt.id);
                   setUserOverrodeMode(opt.id !== recommendation.mode);
                 }}
-                className={`pressable px-2 py-1 rounded-md cursor-pointer ${
+                className={`pressable px-2.5 py-1 rounded-md cursor-pointer ${
                   viewMode === opt.id
                     ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold shadow-xs"
                     : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -1246,8 +1136,8 @@ export function EmotionChart({
             ))}
           </div>
 
-          {/* Count vs Proportion segmented switch (for KDE Hills & Lollipop Stems) */}
-          {(viewMode === "kde" || viewMode === "lollipop") && (
+          {/* Count vs Proportion segmented switch (for KDE Hills) */}
+          {viewMode === "kde" && (
             <div className="inline-flex rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-0.5 text-xs">
               <button
                 type="button"
@@ -1385,19 +1275,17 @@ export function EmotionChart({
             )}
           </div>
 
-          {!isRugMode && (
-            <button
-              type="button"
-              onClick={handleResetZoom}
-              className="pressable inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
-              title={t.resetZoom}
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{t.resetZoom}</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={handleResetZoom}
+            className="pressable inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+            title={t.resetZoom}
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">{t.resetZoom}</span>
+          </button>
 
-          {!compactHeader && !isRugMode && (
+          {!compactHeader && (
             <button
               type="button"
               onClick={handleExportPng}
@@ -1410,7 +1298,7 @@ export function EmotionChart({
         </div>
       </div>
 
-      {/* Chart Canvas or Rug Timeline Stage */}
+      {/* Resizable Chart Canvas Stage */}
       <div
         ref={stageRef}
         style={effectiveHeightPx !== null ? { height: `${effectiveHeightPx}px` } : undefined}
@@ -1424,19 +1312,7 @@ export function EmotionChart({
             : "h-[380px] sm:h-[430px]"
         }`}
       >
-        {isRugMode ? (
-          <RugTimelineView
-            result={result}
-            lang={lang}
-            dark={dark}
-            visibleLabels={visibleLabels}
-            colorMap={result.meta.taxonomy.colors}
-            selectedBin={selectedBin}
-            onSelectBin={onSelectBin}
-          />
-        ) : (
-          <div ref={containerRef} className="w-full h-full" />
-        )}
+        <div ref={containerRef} className="w-full h-full" />
       </div>
 
       {/* Intuitive Tactile Bottom Height-Adjustment Handle */}

@@ -1,6 +1,6 @@
 import type { AnalyzeResponse } from "../types";
 
-export type ChartViewMode = "kde" | "swimlane" | "lollipop" | "beeswarm" | "rug";
+export type ChartViewMode = "kde" | "swimlane" | "beeswarm";
 export type ChartHeightPreset = "auto" | "compact" | "standard" | "tall";
 
 export interface SmartChartRecommendation {
@@ -17,10 +17,10 @@ export function recommendChartMode(result: AnalyzeResponse): SmartChartRecommend
 
   if (total <= 12 || nonEmpty < 0.2) {
     return {
-      mode: "rug",
-      autoHeightPx: 340,
-      reasonZh: `仅 ${total} 条，已自动切换色带地毯`,
-      reasonEn: `${total} items — auto Rug view`,
+      mode: "beeswarm",
+      autoHeightPx: 320,
+      reasonZh: `仅 ${total} 条，已自动切换气泡时间轴`,
+      reasonEn: `${total} items — auto Bubbles view`,
     };
   }
 
