@@ -19,17 +19,30 @@
 
 ---
 
-## 2. 普通 YouTube 视频的 4 层文本与信号模型
+## 2. YouTube 统一多轨文本模型（自动探测：直播回放 + 点播）
 
-与 B 站“全时段高密度伴随弹幕”不同，普通 YouTube 点播视频的受众反馈与内容刺激分散在 4 个结构化信号层中：
+普通 YouTube 点播视频与**直播回放（Archived Livestream）/ 首映视频（Premiere）**并不需要割裂成两套工具。系统可统一采用 **「有啥用啥、按轨自动探测（Auto-Detect Multi-Track）」** 模型，将同步弹幕流、口播字幕与事后评论组织在同一坐标体系内：
 
-| 信号层 | 数据形态与时间锚点 | 典型占比 / 粒度 | 在 DanmakuCurve 中的角色 |
+| 轨道 / 信号层 | 数据形态与时间锚点 | 典型覆盖与粒度 | 在 DanmakuCurve 中的角色 |
 |---|---|---|---|
+| **Track 0: 直播回放 / 首映实时聊天（Live Chat Replay）** | `yt-dlp --write-subs --sub-langs live_chat --skip-download` 导出的 `.live_chat.json`（含 `videoOffsetTimeMsec` 与 `liveChatTextMessageRenderer`），已由 [adapters.py](../../adapters.py) 中 `parse_youtube_chat` 原生支持 | 直播与首映专属，通常高密度实时滚动 | **同步群体即时情绪轨**，与 B 站弹幕同构；注：正在进行中的直播须待下播归档后 `yt-dlp` 才可导出回放（实时流需外部 `chat-downloader` 持续监听），`v2.0` 优先覆盖已归档直播回放与首映 |
 | **Layer 1: 视频字幕 / 口播转录（Transcript / Captions）** | 官方字幕或 ASR 生成，每段自带 `start`、`duration` 与 `text` | 100% 覆盖全片（通常每 2 至 6 秒一条） | **创作者刺激源轨（Stimulus Track）**，天然满足 `(video_sec, text)` 契约，可直接画出口播/叙事情绪曲线 |
-| **Layer 2: 带时间戳评论（Timestamped Comments）** | 正文包含 `MM:SS`、`HH:MM:SS` 等时间锚点的评论，正则提取首个或全部时间戳换算为 `video_sec` | 通常占点播评论的 5% 至 15% | **高精度受众时刻反应轨**，噪声远低于全量评论区，可结合点赞数 `likeCount` 做共鸣权重参考 |
-| **Layer 3a: 无时间戳评论，按真实发布时间聚合（Wall-clock Timeline）** | 取评论发布时间 `publishedAt`，映射为“视频发布后经过的小时 / 天数” | 占点播评论的 85% 至 95% | **舆论生命周期与争议发酵曲线**，回答发布后数天内受众评价如何转向（不再锚定视频播放秒数） |
-| **Layer 3b: 无时间戳评论，语义锚定回视频时间轴（Semantic Alignment）** | 复用多语句向量对比编码器，将评论与 30 至 60 秒字幕切片计算余弦相似度 | 占点播评论的 85% 至 95% | **潜在时间轴重映射**，结合拒绝阈值 `theta` 筛除全片泛评（例如 `"Great video!"`），把针对具体桥段的讨论自动钉回视频秒数 |
-| **Layer 4: 章节与最常重播热力图（Chapters + Most Replayed Heatmap）** | `yt-dlp --write-info-json` 输出中的 `chapters` 与 `heatmap` 数组（含 `start_time`、`end_time`、`value`） | 约 100 个归一化热点区间（`0.0` 至 `1.0`） | **注意力密度底柱替代层**，在无弹幕视频上替代 B 站总弹幕柱状图作为底层热力参考 |
+| **Layer 2: 带时间戳评论（Timestamped Comments）** | 正文包含 `MM:SS`、`HH:MM:SS` 等时间锚点的评论，正则提取首个或全部时间戳换算为 `video_sec` | 通常占点播或回放后评论区的 5% 至 15% | **高精度异步时刻反应轨**，噪声远低于全量评论区，可结合点赞数 `likeCount` 做共鸣权重参考 |
+| **Layer 3a: 无时间戳评论，按真实发布时间聚合（Wall-clock Timeline）** | 取评论发布时间 `publishedAt`，映射为“视频发布或直播结束后经过的小时 / 天数” | 占点播或回放后评论区的 85% 至 95% | **舆论生命周期与争议发酵曲线**，回答发布或下播后数天内受众评价如何转向（不再锚定视频播放秒数） |
+| **Layer 3b: 无时间戳评论，语义锚定回视频时间轴（Semantic Alignment）** | 复用多语句向量对比编码器，将评论与 30 至 60 秒字幕切片计算余弦相似度 | 占点播或回放后评论区的 85% 至 95% | **潜在时间轴重映射**，结合拒绝阈值 `theta` 筛除全片泛评（例如 `"Great video!"`），把针对具体桥段的讨论自动钉回视频秒数 |
+| **Layer 4: 章节与最常重播热力图（Chapters + Most Replayed Heatmap）** | `yt-dlp --write-info-json` 输出中的 `chapters` 与 `heatmap` 数组（含 `start_time`、`end_time`、`value`） | 约 100 个归一化热点区间（`0.0` 至 `1.0`） | **注意力密度底柱替代层**，在纯点播视频上替代 B 站总弹幕柱状图，或在直播回放中对照直播爆发点与回放重播峰值的重合度 |
+
+### 同步直播即时情绪 vs 异步回放复盘对照（CSS 研究新切面）
+
+在直播回放与首映视频上，把 **Track 0（同步实时聊天）** 与 **Layer 2 / Layer 3b（事后评论区）**、**Layer 4（`heatmap` 重播热力图）** 叠加到同一视频时间轴，可支持一组此前纯弹幕或纯评论各自无法回答的方法学比较：
+
+1. **情绪即时爆发 vs 事后态度反转**：同一时间段（例如主播突发观点或争议瞬间），直播实时聊天呈现的即时兴奋或震惊，在回放后的时间戳评论与点赞高赞评论中是被进一步放大，还是出现了冷静批判与认知重估？
+2. **注意力和谐与偏移验证**：对照 Track 0 的聊天刷屏峰、Layer 2 的时间戳打卡峰与 Layer 4 的 `heatmap` 重播峰值，可检验“直播时最多人刷屏的时刻”是否等于“回放观众反复拉条重看的时刻”。
+3. **一条命令拉齐多轨本地数据包**：`yt-dlp` 把直播聊天视为一种字幕流，研究者在本地仅需单次命令即可零配额拉齐全部静态文本与热力资产：
+
+```bash
+yt-dlp --write-subs --write-auto-sub --sub-langs "live_chat,en.*,zh.*" --write-comments --write-info-json --skip-download --sleep-requests 1.0 "https://www.youtube.com/watch?v=VIDEO_ID"
+```
 
 ### 语义对齐（Layer 3b）方法学要点
 
@@ -56,8 +69,8 @@
    - 在 `BackendModal` 增设可选 **YouTube Data API v3 Key**（支持用户自带免费 Key，仅内存透传不落盘），安全抓取全量或千条级评论区（自动解析时间戳评论 `Layer 2` 与发布时间流 `Layer 3a`）。
    - 若部署需要服务端无浏览器直拉字幕，须避免高频并发，或由客户端本地辅助提取后上传至后端打分。
 2. **本地零配额与文件导入轨（Local / File Import Track，适配 CLI / 本机后端 / Studio 上传）**：
-   - 本机（住宅 IP）运行 `danmakucurve` 或用户自行执行 `yt-dlp --write-comments --write-auto-sub --write-info-json --no-download --sleep-requests 1.0`（可选 `--cookies-from-browser`）即可零 API 配额同时拿齐 **字幕 + 评论 + 热力图**。
-   - 拓展 `importers.py` 与 Studio 拖放框，原生支持直接拖入 `.srt` / `.vtt` 字幕文件及 `yt-dlp` 导出的 `.info.json`（含 `comments`、`heatmap` 与 `chapters`），让云端静态版在完全不触发外网风控的前提下跑通全流程。
+   - 本机（住宅 IP）运行 `danmakucurve` 或用户自行执行 `yt-dlp --write-subs --write-auto-sub --sub-langs "live_chat,en.*,zh.*" --write-comments --write-info-json --skip-download --sleep-requests 1.0`（可选 `--cookies-from-browser`）即可零 API 配额同时拿齐 **直播回放聊天 + 字幕 + 评论 + 热力图**（正在直播的实时流如需即时采集，可由外部 `chat-downloader` 导出后再导入）。
+   - 拓展 `importers.py` 与 Studio 拖放框，原生支持直接拖入 `.srt` / `.vtt` 字幕文件、`.live_chat.json` 与 `yt-dlp` 导出的 `.info.json`（含 `comments`、`heatmap` 与 `chapters`），让云端静态版在完全不触发外网风控的前提下跑通全流程。
 
 ---
 
@@ -94,8 +107,8 @@
 
 ### 决策结论与准入条件
 
-- **若优先落地“视频时间轴双轨（字幕刺激源 + 评论反应 + 热力图）”**：推荐 **留在当前仓库以 `v2.0` 推进**，最大化复用现有曲线分箱、语义对齐原型与 Studio 工作台。
-- **若明确转向“无时间轴社媒评论/讨论生态分析”**：推荐 **另起新仓库**，通过 `pip install danmakucurve` 复用底层语义发现、校准软概率与双盐脱敏模块。
+- **若优先落地“视频时间轴多轨对比（直播聊天回放 + 字幕刺激源 + 事后评论 + 热力图）”**：推荐 **留在当前仓库以 `v2.0` 推进**。由于 YouTube 直播回放与首映同时具备同步弹幕流（Track 0）和异步评论区（Layers 2–3b），把两类轨道放在同一时间轴做叠图对照，既保全了 B 站/YouTube Live Chat/Twitch/Niconico 弹幕研究老本行，又自然生长出点播与直播双轨研究能力，且可 100% 复用现有曲线分箱、语义对齐原型与 Studio 工作台。
+- **若明确转向“脱离视频进度条的纯社媒评论 / 舆论生态分析”**：推荐 **另起新仓库**，通过 `pip install danmakucurve` 复用底层语义发现、校准软概率与双盐脱敏模块。
 
 ---
 
