@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   ArrowRight,
+  Check,
   Cpu,
   Download,
   Plus,
@@ -21,6 +22,7 @@ interface DiscoveryReviewCardProps {
   rows: CustomTaxonomyRow[];
   lang: Lang;
   loading: boolean;
+  willReanalyze?: boolean;
   onChangeRows: (next: CustomTaxonomyRow[]) => void;
   onConfirm: () => void;
   onResetDefault: () => void;
@@ -43,6 +45,7 @@ export function DiscoveryReviewCard({
   rows,
   lang,
   loading,
+  willReanalyze = true,
   onChangeRows,
   onConfirm,
   onResetDefault,
@@ -150,7 +153,9 @@ export function DiscoveryReviewCard({
             <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
               {discovery
                 ? t.discoverSubtitle(discovery.sample_size, discovery.total_comments)
-                : t.manualTaxonomySubtitle}
+                : willReanalyze
+                ? t.manualTaxonomySubtitle
+                : t.manualTaxonomyStageSubtitle}
             </p>
           </div>
 
@@ -332,8 +337,12 @@ export function DiscoveryReviewCard({
               onClick={onConfirm}
               className="pressable inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-50 text-white text-sm font-medium cursor-pointer disabled:cursor-not-allowed"
             >
-              <span>{t.discoverConfirmBtn}</span>
-              <ArrowRight className="w-4 h-4" />
+              <span>{willReanalyze ? t.discoverConfirmBtn : t.saveCategoriesOnlyBtn}</span>
+              {willReanalyze ? (
+                <ArrowRight className="w-4 h-4" />
+              ) : (
+                <Check className="w-4 h-4" />
+              )}
             </button>
           </div>
         </div>

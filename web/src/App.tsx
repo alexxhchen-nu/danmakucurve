@@ -138,6 +138,53 @@ function cleanSampleTitle(raw: string): string {
   return parts.length > 1 ? parts.slice(1).join("·").trim() : raw;
 }
 
+function buildSourceKey(
+  sourceType: SourceType,
+  sampleId: string,
+  bilibiliUrl: string,
+  uploadedFile: File | null
+): string {
+  if (sourceType === "sample") return `sample:${sampleId}`;
+  if (sourceType === "bilibili") return `bilibili:${bilibiliUrl.trim()}`;
+  return `upload:${uploadedFile ? `${uploadedFile.name}:${uploadedFile.size}` : ""}`;
+}
+
+function buildConfigKey(params: {
+  sourceKey: string;
+  taxonomyId: string;
+  discoverMaxCategories: number;
+  binMode: "auto" | "custom";
+  binSecInput: string;
+  relativeProgress: boolean;
+  backend: BackendType;
+  modelName: string;
+  extApiBaseUrl: string;
+  extModelName: string;
+  titleOverride: string;
+  customRows: CustomTaxonomyRow[];
+}): string {
+  const customPart =
+    params.taxonomyId === "__custom__"
+      ? JSON.stringify(
+          params.customRows.map((r) => [r.label, r.description, r.examples, r.color])
+        )
+      : "";
+  return JSON.stringify([
+    params.sourceKey,
+    params.taxonomyId,
+    params.taxonomyId === "__auto__" ? params.discoverMaxCategories : 0,
+    params.binMode,
+    params.binMode === "custom" ? params.binSecInput : "auto",
+    params.relativeProgress,
+    params.backend,
+    params.modelName,
+    params.extApiBaseUrl.trim(),
+    params.extModelName.trim(),
+    params.titleOverride.trim(),
+    customPart,
+  ]);
+}
+
 function SampleIcon({ id, active }: { id: string; active?: boolean }) {
   const cls = `w-4 h-4 ${active ? "text-[var(--accent-primary)]" : "text-[var(--text-secondary)]"}`;
   if (id === "sample_hajimi") return <Music2 className={cls} strokeWidth={1.8} />;
@@ -220,6 +267,8 @@ export default function App() {
   const [discoverMaxCategories, setDiscoverMaxCategories] = useState<number>(5);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<AnalyzeResponse | null>(null);
+  const [lastAnalyzedKey, setLastAnalyzedKey] = useState<string | null>(null);
+  const [lastAnalyzedSourceKey, setLastAnalyzedSourceKey] = useState<string | null>(null);
   const [proportion, setProportion] = useState<boolean>(false);
   const [showNeutral, setShowNeutral] = useState<boolean>(false);
   const [selectedBin, setSelectedBin] = useState<number | null>(null);
@@ -354,6 +403,26 @@ export default function App() {
       const activeFile = override?.file !== undefined ? override.file : uploadedFile;
       const activeTaxonomy = override?.taxonomyId ?? taxonomyId;
       const activeCustomRows = override?.customRows ?? customRows;
+      const activeSourceKey = buildSourceKey(activeSource, activeSample, bilibiliUrl, activeFile);
+      const recordAnalyzedSnapshot = (effTaxonomy: string, effRows: CustomTaxonomyRow[]) => {
+        setLastAnalyzedSourceKey(activeSourceKey);
+        setLastAnalyzedKey(
+          buildConfigKey({
+            sourceKey: activeSourceKey,
+            taxonomyId: effTaxonomy,
+            discoverMaxCategories,
+            binMode,
+            binSecInput,
+            relativeProgress,
+            backend,
+            modelName,
+            extApiBaseUrl,
+            extModelName,
+            titleOverride,
+            customRows: effRows,
+          })
+        );
+      };
 
       // When user picked "__auto__" (Dynamic Topic Detection), automatically run discover + score in one step!
       if (activeTaxonomy === "__auto__") {
@@ -391,6 +460,7 @@ export default function App() {
               setDiscoveryResult(disc);
               setDiscoveryReviewOpen(false);
               setResult(rescoreDemoSnapshot(baseData, mappedRows));
+              recordAnalyzedSnapshot(activeTaxonomy, mappedRows);
             } else {
               let rawItems;
               let baseShell: AnalyzeResponse;
@@ -447,11 +517,13 @@ export default function App() {
                   uniOpts
                 );
                 setResult(scored);
+                recordAnalyzedSnapshot(activeTaxonomy, mappedRows);
               } else {
                 const fallbackPreset = presets.taxonomies[0];
                 const fallbackRows = fallbackPreset ? presetToCustomRows(fallbackPreset) : DEFAULT_CUSTOM_ROWS;
                 setCustomRows(fallbackRows);
                 setResult(rescoreDemoSnapshot(baseShell, fallbackRows));
+                recordAnalyzedSnapshot(activeTaxonomy, fallbackRows);
               }
             }
           } catch (err) {
@@ -530,6 +602,7 @@ export default function App() {
 
           const res = await runAnalyze(apiBase, anaFd);
           setResult(res);
+          recordAnalyzedSnapshot(activeTaxonomy, mappedRows);
         } catch (err) {
           setError(err instanceof Error ? err.message : String(err));
         } finally {
@@ -592,6 +665,7 @@ export default function App() {
           } else {
             setResult(rescoreDemoSnapshot(baseData, targetRows));
           }
+          recordAnalyzedSnapshot(activeTaxonomy, activeCustomRows);
         } catch (err) {
           setError(err instanceof Error ? err.message : String(err));
         } finally {
@@ -649,6 +723,7 @@ export default function App() {
       try {
         const res = await runAnalyze(apiBase, fd);
         setResult(res);
+        recordAnalyzedSnapshot(activeTaxonomy, activeCustomRows);
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
       } finally {
@@ -855,18 +930,44 @@ export default function App() {
     ]
   );
 
+  const currentSourceKey = buildSourceKey(sourceType, sampleId, bilibiliUrl, uploadedFile);
+  const currentConfigKey = buildConfigKey({
+    sourceKey: currentSourceKey,
+    taxonomyId,
+    discoverMaxCategories,
+    binMode,
+    binSecInput,
+    relativeProgress,
+    backend,
+    modelName,
+    extApiBaseUrl,
+    extModelName,
+    titleOverride,
+    customRows,
+  });
+  const canAnalyze =
+    sourceType === "sample" ||
+    (sourceType === "bilibili" && Boolean(bilibiliUrl.trim())) ||
+    (sourceType === "upload" && Boolean(uploadedFile));
+  const stagedSourceDiffersFromResult =
+    Boolean(result) && currentSourceKey !== lastAnalyzedSourceKey;
+  const hasPendingChanges = !result || currentConfigKey !== lastAnalyzedKey;
+  const modalWillReanalyze = Boolean(result) && !stagedSourceDiffersFromResult;
+
   const handleConfirmDiscovered = () => {
     setTaxonomyId("__custom__");
     setDiscoveryReviewOpen(false);
-    executeAnalyze({ taxonomyId: "__custom__", customRows });
+    if (modalWillReanalyze) {
+      void executeAnalyze({ taxonomyId: "__custom__", customRows });
+    }
   };
 
   const handleResetDefaultTaxonomy = () => {
     setTaxonomyId("zh_danmaku_5");
     setDiscoveryReviewOpen(false);
     setDiscoveryResult(null);
-    if (result) {
-      executeAnalyze({ taxonomyId: "zh_danmaku_5" });
+    if (modalWillReanalyze) {
+      void executeAnalyze({ taxonomyId: "zh_danmaku_5" });
     }
   };
 
@@ -899,6 +1000,8 @@ export default function App() {
     }
     runWithViewTransition(() => {
       setResult(null);
+      setLastAnalyzedKey(null);
+      setLastAnalyzedSourceKey(null);
       setDiscoveryReviewOpen(false);
       setError(null);
       setSelectedBin(null);
@@ -1069,7 +1172,6 @@ export default function App() {
               setUploadedFile(f);
               if (f) {
                 setSourceType("upload");
-                void executeAnalyze({ sourceType: "upload", file: f });
               }
             }}
             onChangeTaxonomyId={setTaxonomyId}
@@ -1077,7 +1179,10 @@ export default function App() {
             onChangeBinMode={setBinMode}
             onChangeBinSecInput={setBinSecInput}
             onChangeRelativeProgress={setRelativeProgress}
-            onChangeCustomRows={setCustomRows}
+            onOpenCustomModal={() => {
+              setTaxonomyId("__custom__");
+              setDiscoveryReviewOpen(true);
+            }}
             onOpenEngineModal={() => openConfigModal("universal")}
             onSubmitStart={() => {
               if (uploadedFile) {
@@ -1184,16 +1289,25 @@ export default function App() {
 
                 <button
                   type="button"
-                  disabled={loading}
+                  disabled={loading || !canAnalyze}
                   onClick={() => executeAnalyze()}
-                  title={t.runBtn}
+                  title={
+                    !result || stagedSourceDiffersFromResult
+                      ? t.runBtn
+                      : hasPendingChanges
+                      ? t.reanalyzeChangedBtn
+                      : t.reanalyzeBtn
+                  }
                   aria-label={t.runBtn}
-                  className="pressable w-9 h-9 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-50 text-white flex items-center justify-center cursor-pointer disabled:cursor-not-allowed"
+                  className="relative pressable w-9 h-9 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-50 text-white flex items-center justify-center cursor-pointer disabled:cursor-not-allowed"
                 >
                   {loading ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : (
                     <Play className="w-4 h-4 fill-current" />
+                  )}
+                  {hasPendingChanges && canAnalyze && !loading && (
+                    <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-[var(--bg-surface)]" />
                   )}
                 </button>
               </div>
@@ -1316,9 +1430,13 @@ export default function App() {
                       value={bilibiliUrl}
                       onChange={(e) => setBilibiliUrl(e.target.value)}
                       onKeyDown={(e) => {
-                        if (e.key === "Enter" && bilibiliUrl.trim() && !loading) {
+                        if (e.key === "Enter") {
                           e.preventDefault();
-                          void executeAnalyze({ sourceType: "bilibili" });
+                          if ((e.ctrlKey || e.metaKey) && bilibiliUrl.trim() && !loading) {
+                            void executeAnalyze({ sourceType: "bilibili" });
+                          } else {
+                            e.currentTarget.blur();
+                          }
                         }
                       }}
                       placeholder={t.bilibiliPlaceholder}
@@ -1339,9 +1457,6 @@ export default function App() {
                       onChange={(e) => {
                         const f = e.target.files?.[0] || null;
                         setUploadedFile(f);
-                        if (f) {
-                          void executeAnalyze({ sourceType: "upload", file: f });
-                        }
                       }}
                       className="hidden"
                     />
@@ -1354,7 +1469,6 @@ export default function App() {
                         const f = e.dataTransfer.files?.[0];
                         if (f) {
                           setUploadedFile(f);
-                          void executeAnalyze({ sourceType: "upload", file: f });
                         }
                       }}
                       className="pressable w-full rounded-lg border border-dashed border-[var(--border-strong)] bg-[var(--bg-subtle)]/60 hover:bg-[var(--bg-subtle)] hover:border-[var(--accent-primary)] px-3 py-5 text-center cursor-pointer"
@@ -1385,9 +1499,6 @@ export default function App() {
                     onClick={() => {
                       setTaxonomyId("zh_danmaku_5");
                       setDiscoveryReviewOpen(false);
-                      if (result) {
-                        void executeAnalyze({ taxonomyId: "zh_danmaku_5" });
-                      }
                     }}
                     className={`pressable py-1.5 px-1.5 rounded-md cursor-pointer ${
                       taxonomyId !== "__auto__" && taxonomyId !== "__custom__"
@@ -1403,9 +1514,6 @@ export default function App() {
                     onClick={() => {
                       setTaxonomyId("__auto__");
                       setDiscoveryReviewOpen(false);
-                      if (result || sourceType === "sample") {
-                        void executeAnalyze({ taxonomyId: "__auto__" });
-                      }
                     }}
                     className={`pressable inline-flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-md cursor-pointer ${
                       taxonomyId === "__auto__"
@@ -1532,11 +1640,7 @@ export default function App() {
                             : "zh_danmaku_5"
                         }
                         onChange={(e) => {
-                          const nextTax = e.target.value;
-                          setTaxonomyId(nextTax);
-                          if (result && nextTax !== "__custom__") {
-                            void executeAnalyze({ taxonomyId: nextTax });
-                          }
+                          setTaxonomyId(e.target.value);
                         }}
                         className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
                       >
@@ -1744,13 +1848,31 @@ export default function App() {
                 )}
               </div>
 
-              {/* Primary CTA (shown when needed — clicking samples or dropping files already runs automatically!) */}
-              {(sourceType === "bilibili" || (sourceType === "sample" && !result) || settingsOpen) && (
+              {/* Explicit Staged Config Status & Primary CTA (always visible) */}
+              <div className="space-y-2 pt-1">
+                {hasPendingChanges && canAnalyze && !loading && (
+                  <div
+                    data-testid="sidebar-pending-banner"
+                    className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[var(--accent-soft)]/70 border border-[var(--accent-primary)]/25 text-[11px] text-[var(--text-primary)] leading-snug"
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent-primary)] shrink-0" />
+                    <span>
+                      {!result || stagedSourceDiffersFromResult
+                        ? t.readyToAnalyzeHint
+                        : t.pendingChangesHint}
+                    </span>
+                  </div>
+                )}
                 <button
                   type="button"
-                  disabled={loading}
+                  data-testid="sidebar-analyze-btn"
+                  disabled={loading || !canAnalyze}
                   onClick={() => executeAnalyze()}
-                  className="pressable w-full py-2.5 px-4 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-50 text-white text-sm font-medium flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+                  className={`pressable w-full py-2.5 px-4 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-45 text-white text-sm font-medium flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed ${
+                    hasPendingChanges && canAnalyze && !loading
+                      ? "ring-2 ring-[var(--accent-primary)]/30 shadow-sm"
+                      : ""
+                  }`}
                 >
                   {loading ? (
                     <>
@@ -1758,10 +1880,19 @@ export default function App() {
                       <span>{t.runningBtn}</span>
                     </>
                   ) : (
-                    <span>{t.runBtn}</span>
+                    <>
+                      <Play className="w-3.5 h-3.5 fill-current shrink-0" />
+                      <span>
+                        {!result || stagedSourceDiffersFromResult
+                          ? t.runBtn
+                          : hasPendingChanges
+                          ? t.reanalyzeChangedBtn
+                          : t.reanalyzeBtn}
+                      </span>
+                    </>
                   )}
                 </button>
-              )}
+              </div>
 
               <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
                 {t.nonPoliticalNote}
@@ -2270,6 +2401,7 @@ export default function App() {
         rows={customRows}
         lang={lang}
         loading={loading}
+        willReanalyze={modalWillReanalyze}
         onChangeRows={setCustomRows}
         onConfirm={handleConfirmDiscovered}
         onResetDefault={handleResetDefaultTaxonomy}

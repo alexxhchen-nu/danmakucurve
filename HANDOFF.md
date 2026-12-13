@@ -1,7 +1,7 @@
 # HANDOFF.md — Live Session Handoff
 
-- **Last Updated**: `2026-12-12T19:30:00-06:00`
-- **Branch / Sync**: `main` (release `v1.4.2` @ `c7e65aa`, tag `v1.4.2`)
+- **Last Updated**: `2026-12-12T20:00:00-06:00`
+- **Branch / Sync**: `main` (release `v1.4.2` @ `c7e65aa`, tag `v1.4.2`, Modal `v1.4.2` live, plus Explicit Configure -> Start Analysis UX upgrade)
 - **Latest Live Release**: `v1.4.2` (tag `v1.4.2` @ `c7e65aa`)
   - Online Studio: https://danmakucurve-studio.pages.dev
   - Default Live Cloud Backend (Modal): https://alexxhchen-nu--danmakucurve-api-danmakuapiservice-serve.us-east.modal.run
@@ -17,7 +17,8 @@
 
 ## 1. What Is Complete & Shipped
 
-- **v1.4.2 (`c7e65aa`, tag `v1.4.2`)**: Bundled and released all post-`v1.4.1` updates to PyPI (`1.4.2`, wheel + sdist via OIDC) and GitHub Releases (`docs/releases/v1.4.2.md`), synced 3-way version + `web/package.json` + `web/package-lock.json`, rebuilt `DanmakuCurve.ipynb`, and verified wheel packaging (`taxonomies/*.yaml` + `data/*.xml`).
+- **Explicit Configure -> Start Analysis UX (`web/`)**: Eliminated all premature auto-starts on Start Home (`StartHomeStage.tsx`) and left sidebar (`App.tsx`) when pasting links, pressing plain `Enter` (`Ctrl+Enter` now acts as explicit shortcut), attaching files, or toggling emotion modes (`默认情绪` / `自动识别` / `手动`) and options. Added staged readiness strip + labeled `▶ 开始分析` CTA on Start Home, tracked staged config snapshots (`lastAnalyzedKey` / `lastAnalyzedSourceKey`) for an always-visible sidebar pending banner + adaptive CTA (`开始分析` / `按新配置重新分析` / `重新分析`), and context-aware `DiscoveryReviewCard` save behavior (`保存词表配置` when staging vs `保存并更新曲线` on the active result). Verified via headless Chrome CDP (`1440x900` & `1366x768`, zero scroll & zero runtime errors).
+- **v1.4.2 (`c7e65aa`, tag `v1.4.2`)**: Bundled and released all post-`v1.4.1` updates to PyPI (`1.4.2`, wheel + sdist via OIDC) and GitHub Releases (`docs/releases/v1.4.2.md`), synced 3-way version + `web/package.json` + `web/package-lock.json`, rebuilt `DanmakuCurve.ipynb`, and verified wheel packaging (`taxonomies/*.yaml` + `data/*.xml`). Modal backend synced to `v1.4.2` (`/api/health` -> HTTP `200`).
 
 - **Zero-Scroll Editing Desk & Modal Category Config Popup (`web/`)**: Converted `DiscoveryReviewCard` into a centered modal dialog (sticky header/footer, Escape & backdrop-click close, shared across both auto-discovered and manual `__custom__` editing so configuring emotions never pushes the timeline downward); relocated full `PeakCards` into a 3rd tab (`高光` / `Peaks`) inside the sticky right inspector rail (plus `Flame` quick-open icon in the collapsed `56px` rail), added a 1-line Peak Quick-Jump Strip above `EmotionChart`, and locked desktop (`xl+`) workspace height so the timeline stays fixed with zero vertical page scroll on `1366x768` (`scrollH === 768`) and `1440x900` (`scrollH === 900`).
 - **Live Modal Cloud Backend & FastEmbed Fix (`dd6018e`)**: Fixed `modal_app.py` memory-snapshot embedder key (`"BAAI/bge-small-zh-v1.5"` -> `"zh"`) with AST regression test in `tests/test_discover.py`; updated multilingual FastEmbed spec from dropped `intfloat/multilingual-e5-small` to `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` across `discover.py`, `modal_app.py`, `Dockerfile`, `README.md`, and `DanmakuCurve.ipynb`; deployed `danmakucurve-api` to Modal (`https://alexxhchen-nu--danmakucurve-api-danmakuapiservice-serve.us-east.modal.run`), verified `/api/health`, `/api/presets`, CORS, `semantic` `/api/discover`, and live Bilibili `BV1614y197xJ` (`1200` comments), and wired it as `DEFAULT_PUBLIC_API_BASE` in `web/src/apiClient.ts`.

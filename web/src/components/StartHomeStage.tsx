@@ -1,14 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  ArrowUp,
   Flame,
   Paperclip,
   Pencil,
+  Play,
   PlugZap,
-  Plus,
   SlidersHorizontal,
   Sparkles,
-  Trash2,
   Wand2,
   X,
 } from "lucide-react";
@@ -42,7 +40,7 @@ interface StartHomeStageProps {
   onChangeBinMode: (mode: "auto" | "custom") => void;
   onChangeBinSecInput: (val: string) => void;
   onChangeRelativeProgress: (val: boolean) => void;
-  onChangeCustomRows: (rows: CustomTaxonomyRow[]) => void;
+  onOpenCustomModal: () => void;
   onOpenEngineModal: () => void;
   onSubmitStart: () => void;
   onLaunchSample: (sampleId: string, mode: "emotion" | "topic") => void;
@@ -236,7 +234,7 @@ export function StartHomeStage({
   onChangeBinMode,
   onChangeBinSecInput,
   onChangeRelativeProgress,
-  onChangeCustomRows,
+  onOpenCustomModal,
   onOpenEngineModal,
   onSubmitStart,
   onLaunchSample,
@@ -285,6 +283,16 @@ export function StartHomeStage({
 
   const canSubmit = Boolean(bilibiliUrl.trim() || uploadedFile);
   const isAutoTopic = taxonomyId === "__auto__";
+  const stagedSourceLabel = uploadedFile ? uploadedFile.name : bilibiliUrl.trim();
+  const stagedValidCount = customRows.filter((r) => r.label.trim().length > 0).length;
+  const stagedModeLabel =
+    taxonomyId === "__auto__"
+      ? `${isZh ? "自动识别" : "Auto-Detect"} (${discoverMaxCategories}${isZh ? " 类" : ""})`
+      : taxonomyId === "__custom__"
+      ? `${isZh ? "手动词表" : "Manual"} (${stagedValidCount}${isZh ? " 类" : ""})`
+      : isZh
+      ? "默认五情绪"
+      : "Default (5)";
 
   return (
     <div className="w-full max-w-[1080px] mx-auto px-4 sm:px-6 pt-8 pb-14 sm:pt-14 sm:pb-20 space-y-10 sm:space-y-12">
@@ -360,18 +368,56 @@ export function StartHomeStage({
             value={bilibiliUrl}
             onChange={(e) => onChangeBilibiliUrl(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && canSubmit) {
+              if (e.key === "Enter") {
                 e.preventDefault();
-                onSubmitStart();
+                if ((e.ctrlKey || e.metaKey) && canSubmit) {
+                  onSubmitStart();
+                } else {
+                  e.currentTarget.blur();
+                }
               }
             }}
             placeholder={
               isZh
-                ? "粘贴 B 站视频链接或 BV 号，也可直接把 XML / CSV / JSON 弹幕文件拖到这里..."
-                : "Paste a Bilibili URL or BV ID, or drag & drop an XML / CSV / JSON file here..."
+                ? "粘贴 B 站视频链接或 BV 号，也可拖入 XML / CSV / JSON 弹幕文件..."
+                : "Paste a Bilibili URL or BV ID, or drag & drop an XML / CSV / JSON file..."
             }
             className="w-full min-h-[48px] sm:min-h-[42px] px-2 py-2.5 text-sm bg-transparent text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
           />
+
+          {/* Explicit Readiness Status Strip */}
+          {canSubmit ? (
+            <div
+              data-testid="start-ready-strip"
+              className="mb-1.5 mx-1 px-2.5 py-1.5 rounded-lg bg-[var(--accent-soft)]/55 border border-[var(--accent-primary)]/25 flex items-center justify-between gap-2 text-xs text-[var(--text-primary)]"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-2 h-2 rounded-full bg-[var(--accent-primary)] shrink-0" />
+                <span className="font-semibold shrink-0">{t.startReadyPrefix}：</span>
+                <span className="font-mono-num truncate max-w-[180px] sm:max-w-[240px] text-[var(--text-primary)]">
+                  {stagedSourceLabel}
+                </span>
+                <span className="text-[var(--text-muted)] shrink-0">·</span>
+                <span className="text-[var(--accent-primary)] font-medium shrink-0">
+                  {stagedModeLabel}
+                </span>
+                <span className="hidden sm:inline text-[var(--text-secondary)] truncate">
+                  · {t.startReadySuffix}
+                </span>
+              </div>
+              {taxonomyId === "__custom__" && (
+                <button
+                  type="button"
+                  onClick={onOpenCustomModal}
+                  className="shrink-0 text-[11px] font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
+                >
+                  {t.discoverEditAgain}
+                </button>
+              )}
+            </div>
+          ) : (
+            <p className="px-2 pb-1 text-[12px] text-[var(--text-muted)]">{t.startEmptyHint}</p>
+          )}
 
           {/* Bottom Inline Toolbar (Intercom attachment/submit + Midjourney mode/sliders) */}
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 mt-1 border-t border-[var(--border-hairline)]/70">
@@ -423,10 +469,7 @@ export function StartHomeStage({
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    onChangeTaxonomyId("__custom__");
-                    setOptionsOpen(true);
-                  }}
+                  onClick={onOpenCustomModal}
                   className={`pressable min-h-[48px] sm:min-h-[34px] inline-flex items-center gap-1 px-2.5 sm:px-3 py-1 rounded-md cursor-pointer ${
                     taxonomyId === "__custom__"
                       ? "bg-[var(--bg-surface)] text-[var(--accent-primary)] font-medium shadow-xs"
@@ -456,16 +499,18 @@ export function StartHomeStage({
                 <span className="sr-only sm:not-sr-only">{isZh ? "选项" : "Options"}</span>
               </button>
 
-              {/* Intercom-style Circular Submit Button */}
+              {/* Explicit Labeled Start Analysis CTA */}
               <button
                 type="button"
+                data-testid="start-analyze-btn"
                 disabled={!canSubmit}
                 onClick={onSubmitStart}
                 aria-label={t.runBtn}
-                title={t.runBtn}
-                className="pressable w-12 h-12 sm:w-10 sm:h-10 rounded-full bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-35 text-white flex items-center justify-center cursor-pointer disabled:cursor-not-allowed shrink-0"
+                title={canSubmit ? `${t.runBtn} (${t.ctrlEnterTip})` : t.runBtn}
+                className="pressable min-h-[48px] sm:min-h-[38px] px-4 py-2 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-35 text-white text-[13px] font-semibold inline-flex items-center gap-1.5 shadow-xs cursor-pointer disabled:cursor-not-allowed shrink-0"
               >
-                <ArrowUp className="w-4 h-4 stroke-[2.4]" />
+                <Play className="w-3.5 h-3.5 fill-current shrink-0" />
+                <span>{t.runBtn}</span>
               </button>
             </div>
           </div>
@@ -583,76 +628,28 @@ export function StartHomeStage({
               </div>
 
               {taxonomyId === "__custom__" && (
-                <div className="sm:col-span-3 space-y-1.5 pt-2 border-t border-[var(--border-hairline)]">
-                  {customRows.map((row, idx) => (
-                    <div key={idx} className="grid grid-cols-[140px_1fr_32px_28px] gap-1.5 items-center">
-                      <input
-                        type="text"
-                        value={row.label}
-                        aria-label={t.colLabel}
-                        onChange={(e) => {
-                          const next = [...customRows];
-                          next[idx] = { ...next[idx], label: e.target.value };
-                          onChangeCustomRows(next);
-                        }}
-                        placeholder={t.colLabel}
-                        className="px-2.5 py-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)]"
-                      />
-                      <input
-                        type="text"
-                        value={row.examples}
-                        aria-label={t.colExamples}
-                        onChange={(e) => {
-                          const next = [...customRows];
-                          next[idx] = { ...next[idx], examples: e.target.value };
-                          onChangeCustomRows(next);
-                        }}
-                        placeholder={t.colExamples}
-                        className="px-2.5 py-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)]"
-                      />
-                      <input
-                        type="color"
-                        value={row.color || "#7c3aed"}
-                        aria-label={t.colColor}
-                        onChange={(e) => {
-                          const next = [...customRows];
-                          next[idx] = { ...next[idx], color: e.target.value };
-                          onChangeCustomRows(next);
-                        }}
-                        className="w-7 h-7 rounded border-0 bg-transparent cursor-pointer"
-                      />
-                      <button
-                        type="button"
-                        disabled={customRows.length <= 2}
-                        aria-label={isZh ? "删除该分类" : "Delete category"}
-                        onClick={() =>
-                          onChangeCustomRows(customRows.filter((_, rIdx) => rIdx !== idx))
-                        }
-                        className="p-1 text-[var(--text-muted)] hover:text-rose-500 disabled:opacity-30 cursor-pointer"
+                <div className="sm:col-span-3 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-hairline)] px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap gap-1.5 min-w-0">
+                    {customRows.map((row, idx) => (
+                      <span
+                        key={idx}
+                        className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)]"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  ))}
+                        <span
+                          className="w-1.5 h-1.5 rounded-full shrink-0"
+                          style={{ backgroundColor: row.color || "#7c3aed" }}
+                        />
+                        <span>{row.label || t.colLabel}</span>
+                      </span>
+                    ))}
+                  </div>
                   <button
                     type="button"
-                    onClick={() =>
-                      onChangeCustomRows([
-                        ...customRows.slice(0, Math.max(0, customRows.length - 1)),
-                        { label: "", description: "", examples: "", color: "#2563eb" },
-                        customRows[customRows.length - 1] || {
-                          label: isZh ? "无感" : "Neutral",
-                          description: "",
-                          examples: "",
-                          color: "#94a3b8",
-                          is_default: true,
-                        },
-                      ])
-                    }
-                    className="inline-flex items-center gap-1 text-xs font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
+                    onClick={onOpenCustomModal}
+                    className="pressable shrink-0 inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:border-[var(--accent-primary)] text-[var(--accent-primary)] cursor-pointer"
                   >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>{t.addRow}</span>
+                    <Pencil className="w-3.5 h-3.5" />
+                    <span>{t.editCustomRowsBtn}</span>
                   </button>
                 </div>
               )}

@@ -4,6 +4,20 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-12T20:00:00-06:00` — Explicit Configure -> Start Analysis Flow & Staged Config Tracking
+
+- **Files / Scope**: `web/src/i18n.ts`, `web/src/components/DiscoveryReviewCard.tsx`, `web/src/components/StartHomeStage.tsx`, `web/src/App.tsx`, `HANDOFF.md`, `docs/WORKLOG.md`.
+- **Key Changes & Decisions**:
+  1. Stopped all premature analysis auto-triggers on Start Home (`StartHomeStage.tsx`) and Editing Desk sidebar (`App.tsx`): plain `Enter` in URL inputs now blurs cleanly (`Ctrl+Enter` submits explicitly), file selection/drop stages the file without auto-running, and switching emotion modes (`默认情绪` / `自动识别` / `手动`) or dropdown options never auto-runs prematurely.
+  2. Added an explicit staged readiness strip (`data-testid="start-ready-strip"`) and labeled `▶ 开始分析` (`data-testid="start-analyze-btn"`) button on Start Home, and tracked analyzed snapshots (`lastAnalyzedKey`, `lastAnalyzedSourceKey`) in `App.tsx` so the always-visible sidebar CTA (`data-testid="sidebar-analyze-btn"`) displays a pending banner (`data-testid="sidebar-pending-banner"`) and adapts between `开始分析`, `按新配置重新分析`, and `重新分析`.
+  3. Added `willReanalyze` support to `DiscoveryReviewCard.tsx`: shows `保存词表配置` (closing without running) when staging a new source or configuring on Start Home, and `保存并更新曲线` only when editing categories on the active displayed result.
+- **Verification**:
+  - Frontend build: `web/` `.\node_modules\.bin\tsc.cmd -b && .\node_modules\.bin\vite.cmd build` (`vite v8.4.2`, `index.js` `139.94 kB` gzip + `echarts.js` `195.16 kB` gzip) -> **0 errors**.
+  - Offline suite & OpenSpec: **154 / 154 passed** (`pytest tests -q`), **12 / 12 passed** (`openspec validate --all --strict`).
+  - Headless Chrome CDP (`1440x900` & `1366x768`): Start Home plain-`Enter` & modal save keep user on Start Home with readiness strip + `开始分析` CTA; Editing Desk preserves zero scroll (`900/900`, `768/768`); staging new Bilibili URL or switching emotion mode displays pending banner + contextual CTA (`开始分析` / `按新配置重新分析`); `0` console/page errors.
+
+---
+
 ## `2026-12-12T19:30:00-06:00` — Release `v1.4.2` Live on PyPI (OIDC) & GitHub Releases
 
 - **Release Commit & Tag**: `c7e65aa` / annotated tag `v1.4.2` (includes `efdb668`, `f04fc46`, `dd6018e`, `634e735`)
