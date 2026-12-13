@@ -89,7 +89,7 @@ export function downloadTaxonomyYaml(rows: CustomTaxonomyRow[], title = "discove
     lines.push(`  - name: ${yamlQuote(r.label.trim())}`);
     lines.push(`    description: ${yamlQuote(r.description.trim())}`);
     lines.push(`    examples: [${exList.map(yamlQuote).join(", ")}]`);
-    lines.push(`    color: ${yamlQuote(r.color || "#94a3b8")}`);
+    lines.push(`    color: ${yamlQuote(r.color || "#878580")}`);
   }
   lines.push(`keyword_rules:`);
   for (const r of valid) {

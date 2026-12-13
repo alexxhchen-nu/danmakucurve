@@ -71,16 +71,17 @@ import { DiscoveryReviewCard } from "./components/DiscoveryReviewCard";
 import { StartHomeStage } from "./components/StartHomeStage";
 import { BrandIdentIntro } from "./components/BrandIdentIntro";
 import { runWithViewTransition } from "./lib/motion";
+import { resolveSeriesColor } from "./lib/palette";
 import { useAnimatedNumber } from "./hooks/useAnimatedNumber";
 import { DEFAULT_PRESETS } from "./defaultPresets";
 
 const EmotionChart = lazy(() => import("./components/EmotionChart"));
 
 const DEFAULT_CUSTOM_ROWS: CustomTaxonomyRow[] = [
-  { label: "开心", description: "笑声、玩梗、赞美", examples: "哈哈,笑死,太强了", color: "#7c3aed" },
-  { label: "惊讶", description: "震惊、不可思议", examples: "卧槽,离谱,惊呆", color: "#0891b2" },
-  { label: "感动", description: "温暖、致敬、泪目", examples: "泪目,好暖,破防", color: "#db2777" },
-  { label: "无感", description: "中性或日常打卡", examples: "打卡,路过", color: "#94a3b8" },
+  { label: "开心", description: "笑声、玩梗、赞美", examples: "哈哈,笑死,太强了", color: "#8e6a00" },
+  { label: "惊讶", description: "震惊、不可思议", examples: "卧槽,离谱,惊呆", color: "#1d7870" },
+  { label: "感动", description: "温暖、致敬、泪目", examples: "泪目,好暖,破防", color: "#205ea6" },
+  { label: "无感", description: "中性或日常打卡", examples: "打卡,路过", color: "#878580" },
 ];
 
 const TAXONOMY_DISPLAY: Record<
@@ -1156,6 +1157,7 @@ export default function App() {
         <main className="flex-1 w-full">
           <StartHomeStage
             lang={lang}
+            dark={dark}
             presets={presets}
             bilibiliUrl={bilibiliUrl}
             uploadedFile={uploadedFile}
@@ -1685,7 +1687,11 @@ export default function App() {
                               </p>
                                 <div className="flex flex-wrap gap-1.5">
                                 {activeTax.labels.map((lab) => {
-                                  const color = activeTax.colors[lab] || "#94a3b8";
+                                  const color = resolveSeriesColor(
+                                    activeTax.colors[lab],
+                                    dark,
+                                    lab === activeTax.default_label
+                                  );
                                   const isFocused = focusedTaxLabel === lab;
                                   return (
                                     <button
@@ -1726,8 +1732,11 @@ export default function App() {
                                       <span
                                         className="w-2 h-2 rounded-full shrink-0"
                                         style={{
-                                          backgroundColor:
-                                            activeTax.colors[targetLab] || "#94a3b8",
+                                          backgroundColor: resolveSeriesColor(
+                                            activeTax.colors[targetLab],
+                                            dark,
+                                            targetLab === activeTax.default_label
+                                          ),
                                         }}
                                       />
                                       <span>{localizeLabel(targetLab, lang)}</span>
@@ -1767,7 +1776,13 @@ export default function App() {
                               >
                                 <span
                                   className="w-1.5 h-1.5 rounded-full shrink-0"
-                                  style={{ backgroundColor: row.color || "#7c3aed" }}
+                                  style={{
+                                    backgroundColor: resolveSeriesColor(
+                                      row.color,
+                                      dark,
+                                      Boolean(row.is_default)
+                                    ),
+                                  }}
                                 />
                                 <span>{row.label || t.colLabel}</span>
                               </span>
@@ -2099,8 +2114,11 @@ export default function App() {
                       </span>
                       {result.peaks.slice(0, 3).map((peak, idx) => {
                         const isSelected = selectedBin === peak.bin_index;
-                        const dotColor =
-                          result.meta.taxonomy.colors[peak.dominant_label] || "#7c3aed";
+                        const dotColor = resolveSeriesColor(
+                          result.meta.taxonomy.colors[peak.dominant_label],
+                          dark,
+                          peak.dominant_label === result.meta.taxonomy.default_label
+                        );
                         const startTime = peak.time_label.split(/[–-]/)[0].trim();
                         const localized = localizeLabel(peak.dominant_label, lang);
                         return (
@@ -2351,6 +2369,7 @@ export default function App() {
                           docked
                           result={result}
                           lang={lang}
+                          dark={dark}
                           selectedBin={selectedBin}
                           onClearBin={() => setSelectedBin(null)}
                         />
@@ -2362,6 +2381,7 @@ export default function App() {
                           hideSparsity
                           result={result}
                           lang={lang}
+                          dark={dark}
                           selectedBin={selectedBin}
                           onSelectBin={(idx) => {
                             const next = idx === selectedBin ? null : idx;
@@ -2379,6 +2399,7 @@ export default function App() {
                           embedded
                           result={result}
                           lang={lang}
+                          dark={dark}
                           presets={presets}
                           customRows={customRows}
                         />

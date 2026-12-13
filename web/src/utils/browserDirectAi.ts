@@ -6,21 +6,14 @@ import type {
   TaxonomyPreset,
 } from "../types";
 import { rescoreDemoSnapshot } from "./clientCustomScore";
+import { FLEXOKI_NEUTRAL_LIGHT, FLEXOKI_SERIES_LIGHT } from "../lib/palette";
 
 export interface RawDanmakuItem {
   video_sec: number;
   text: string;
 }
 
-const PALETTE = [
-  "#7c3aed",
-  "#0891b2",
-  "#db2777",
-  "#ea580c",
-  "#16a34a",
-  "#2563eb",
-  "#94a3b8",
-];
+const PALETTE = [...FLEXOKI_SERIES_LIGHT, FLEXOKI_NEUTRAL_LIGHT];
 
 function formatMmSs(sec: number): string {
   const s = Math.max(0, Math.floor(sec));
@@ -184,11 +177,11 @@ export function buildBaseAnalyzeShell(
         labels: ["开心", "惊讶", "感动", "愤怒", "无感"],
         default_label: "无感",
         colors: {
-          开心: "#7c3aed",
-          惊讶: "#0891b2",
-          感动: "#db2777",
-          愤怒: "#dc2626",
-          无感: "#94a3b8",
+          开心: "#8e6a00",
+          惊讶: "#1d7870",
+          感动: "#205ea6",
+          愤怒: "#af3029",
+          无感: "#878580",
         },
       },
     },
@@ -222,7 +215,7 @@ export function presetToCustomRows(preset: TaxonomyPreset): CustomTaxonomyRow[] 
     label: lab,
     description: preset.descriptions[lab] || "",
     examples: (preset.examples[lab] || []).join(", "),
-    color: preset.colors[lab] || "#94a3b8",
+    color: preset.colors[lab] || FLEXOKI_NEUTRAL_LIGHT,
     is_default: lab === preset.default_label,
   }));
 }
@@ -600,7 +593,7 @@ ${sampled.join("\n")}`;
       label: cleanedLabel || (isZh ? `情绪${idx + 1}` : `Emotion ${idx + 1}`),
       description: String(obj.description || "").trim(),
       examples: exArr.join(", "),
-      color: isDef ? "#94a3b8" : PALETTE[idx % (PALETTE.length - 1)],
+      color: isDef ? FLEXOKI_NEUTRAL_LIGHT : PALETTE[idx % (PALETTE.length - 1)],
       is_default: isDef,
     };
   });
@@ -711,7 +704,7 @@ export async function scoreCommentsDirectAi(
   // Rebuild timeline counts with AI labels
   const nBins = baseline.timeline.n_bins;
   const colors: Record<string, string> = {};
-  for (const r of rows) colors[r.label] = r.color || "#7c3aed";
+  for (const r of rows) colors[r.label] = r.color || FLEXOKI_SERIES_LIGHT[0];
 
   const counts: Record<string, number[]> = {};
   const distMap: Record<string, number> = {};
@@ -778,7 +771,7 @@ export async function scoreCommentsDirectAi(
     label: lab,
     count: distMap[lab] || 0,
     ratio: totalCount > 0 ? Number(((distMap[lab] || 0) / totalCount).toFixed(4)) : 0,
-    color: colors[lab] || "#94a3b8",
+    color: colors[lab] || FLEXOKI_NEUTRAL_LIGHT,
     is_default: lab === defaultLabel,
   }));
 

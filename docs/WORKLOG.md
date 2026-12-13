@@ -4,6 +4,20 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-12T23:01:00-06:00` — Flexoki Dual-Mode Print Ink Data-Viz Palette (`agy-ANKS`)
+
+- **Files / Scope**: `taxonomies/zh_danmaku_5.yaml`, `taxonomies/en_stream_emotions.yaml`, `taxonomies/classroom_feedback.yaml`, `taxonomy.py`, `curve.py`, `api.py`, `app.py`, `DanmakuCurve.ipynb`, `web/src/lib/palette.ts`, `web/src/defaultPresets.ts`, `web/public/demo/*.json`, `web/src/utils/browserDirectAi.ts`, `web/src/utils/clientCustomScore.ts`, `web/src/utils/export.ts`, `web/src/components/EmotionChart.tsx`, `web/src/components/PeakCards.tsx`, `web/src/components/CommentInspector.tsx`, `web/src/components/EmotionDonutCard.tsx`, `web/src/components/DiscoveryReviewCard.tsx`, `web/src/components/StartHomeStage.tsx`, `web/src/components/BrandIdentIntro.tsx`, `web/src/App.tsx`, `DESIGN.md`, `docs/studio_preview.png`, `HANDOFF.md`, `docs/WORKLOG.md`.
+- **Key Changes & Decisions**:
+  1. Preserved the Monochrome Black & White UI chrome (`#f8f8f8`/`#ffffff`/`#09090b`/`#121215`/`#fafafa`) and upgraded all data visualization series from Tailwind violet/neon (`#7c3aed`/`#0891b2`/`#db2777`/`#d97706`) to the `agy-ANKS` Flexoki Dual-Mode Print Ink system (`#8e6a00` Ochre, `#1d7870` Teal, `#205ea6` Cobalt, `#af3029` Crimson, `#878580` Neutral in light/YAML/Matplotlib; auto-mapped to Dark 400 `#d0a215`, `#3aa99f`, `#4e92cc`, `#da594e`, `#9f9d96` in Dark Studio). Also neutralized Matplotlib `BAR` (`#ede9fe` -> `#e4e4e7`).
+  2. Added `web/src/lib/palette.ts` (`resolveSeriesColor`, `getContrastInk`) so solid colored peak badges, active emotion filter pills, and ECharts peak pins compute WCAG luminance ink (`#09090b` vs `#ffffff`) while keeping custom user-picked colors untouched.
+  3. Updated `BrandIdentIntro` light streaks & wave gradients, all 6 static `web/public/demo/*.json` snapshots, `DanmakuCurve.ipynb` (`make_notebook.py`), `DESIGN.md`, and `docs/studio_preview.png`.
+- **Verification**:
+  - Offline suite & OpenSpec: **154 / 154 passed** (`pytest tests -q`), **12 / 12 passed** (`openspec validate --all --strict`, including `test_r5_docs_and_notebook_sync`).
+  - Frontend build: `web/` `.\node_modules\.bin\tsc.cmd -b && .\node_modules\.bin\vite.cmd build` (`vite v8.4.2`, `index.js` `140.44 kB` gzip + `echarts.js` `195.16 kB` gzip) -> **0 errors**.
+  - Headless Chrome CDP Flexoki & Contrast Audit (`1440x900` & `1366x768`): `0` legacy `#7c3aed` occurrences; Light Joy pill `rgb(255, 255, 255)` on `rgb(142, 106, 0)`; Dark Joy pill `rgb(9, 9, 11)` on `rgb(208, 162, 21)`; Dark Peak badges `rgb(9, 9, 11)` on `rgb(58, 169, 159)` & `rgb(78, 146, 204)`; monochrome CTAs intact (`17,17,17` / `250,250,250`); `0` scroll overflow and `0` console/page errors.
+
+---
+
 ## `2026-12-12T20:15:00-06:00` — High-Contrast Monochrome Black & White Chrome Theme
 
 - **Files / Scope**: `web/src/index.css`, `web/index.html`, `web/src/App.tsx`, `web/src/components/StartHomeStage.tsx`, `web/src/components/DiscoveryReviewCard.tsx`, `web/src/components/BackendModal.tsx`, `web/src/components/EmotionChart.tsx`, `web/src/components/BrandIdentIntro.tsx`, `DESIGN.md`, `docs/studio_preview.png`, `HANDOFF.md`, `docs/WORKLOG.md`.

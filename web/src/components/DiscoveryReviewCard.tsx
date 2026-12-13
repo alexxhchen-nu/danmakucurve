@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import type { CustomTaxonomyRow, DiscoverResponse, Lang } from "../types";
 import { getCopy } from "../i18n";
+import { FLEXOKI_SERIES_LIGHT } from "../lib/palette";
 import { downloadTaxonomyYaml } from "../utils/export";
 
 interface DiscoveryReviewCardProps {
@@ -28,15 +29,7 @@ interface DiscoveryReviewCardProps {
   onResetDefault: () => void;
 }
 
-const PALETTE_CYCLE = [
-  "#7c3aed",
-  "#0891b2",
-  "#db2777",
-  "#d97706",
-  "#2563eb",
-  "#16a34a",
-  "#dc2626",
-];
+const PALETTE_CYCLE = FLEXOKI_SERIES_LIGHT;
 
 export function DiscoveryReviewCard({
   open,
@@ -217,7 +210,7 @@ export function DiscoveryReviewCard({
               <div className="grid grid-cols-1 sm:grid-cols-[28px_136px_1fr_1.2fr_28px] gap-2 items-center">
                 <input
                   type="color"
-                  value={row.color || "#7c3aed"}
+                  value={row.color || FLEXOKI_SERIES_LIGHT[0]}
                   aria-label={t.colColor}
                   onChange={(e) => {
                     const next = [...rows];

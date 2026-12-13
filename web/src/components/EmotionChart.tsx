@@ -19,6 +19,7 @@ import { CanvasRenderer } from "echarts/renderers";
 import { Download, RotateCcw } from "lucide-react";
 import type { AnalyzeResponse, Lang } from "../types";
 import { getCopy, localizeLabel } from "../i18n";
+import { getContrastInk, resolveSeriesColor } from "../lib/palette";
 import { downloadDataUrl, sanitizeStem } from "../utils/export";
 
 echarts.use([
@@ -169,8 +170,8 @@ export function EmotionChart({
         ? (timeline.proportions[lab] || []).map((v) => Number((v * 100).toFixed(1)))
         : timeline.counts[lab] || [];
 
-      const lineColor = colors[lab] || "#7c3aed";
       const isDefault = lab === default_label;
+      const lineColor = resolveSeriesColor(colors[lab], dark, isDefault);
 
       const displayLab = localizeLabel(lab, lang);
       // Attach peak pins to the matching dominant label series
@@ -214,7 +215,7 @@ export function EmotionChart({
                 label: {
                   show: true,
                   fontSize: 10,
-                  color: "#ffffff",
+                  color: getContrastInk(lineColor),
                   formatter: () => "★",
                 },
                 itemStyle: {

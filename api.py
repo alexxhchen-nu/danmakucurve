@@ -827,7 +827,7 @@ def create_app() -> FastAPI:
                 "label": lab,
                 "count": dist_counter.get(lab, 0),
                 "ratio": round(dist_counter.get(lab, 0) / total_count, 4) if total_count > 0 else 0.0,
-                "color": taxonomy.colors.get(lab, "#94a3b8"),
+                "color": taxonomy.colors.get(lab, "#878580"),
                 "is_default": lab == taxonomy.default_label,
             }
             for lab in labels_list

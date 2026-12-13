@@ -6,23 +6,23 @@ labels:
   - name: Confused
     description: 没听懂、跟不上、卡壳、请求再讲一遍
     examples: [没听懂, 听不懂, confused, lost, wait what, 再讲一遍]
-    color: "#d97706"
+    color: "#af3029"
   - name: Insight
     description: 恍然大悟、理解通透、觉得讲得很清楚
     examples: [懂了, 明白了, 原来如此, makes sense, aha, clear]
-    color: "#7c3aed"
+    color: "#8e6a00"
   - name: Question
     description: 提出具体问题、追问边界条件或例子
     examples: [请问, 为什么, 怎么, why, how does, question]
-    color: "#0891b2"
+    color: "#1d7870"
   - name: Engagement
     description: 积极回应、附和、鼓励、点赞互动
     examples: [太棒了, 讲得好, 感谢老师, great point, agree, thanks]
-    color: "#db2777"
+    color: "#205ea6"
   - name: Neutral
     description: 签到、测试麦、无明确学习反馈的常规发言
     examples: [打卡, 签到, 来了, ok, here]
-    color: "#a1a1aa"
+    color: "#878580"
 priority: [Confused, Question, Insight, Engagement]
 spam_pattern: '^(打卡|签到|来了|here|present|1|111)$'
 system_prompt: |

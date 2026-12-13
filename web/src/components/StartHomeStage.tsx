@@ -19,9 +19,11 @@ import type {
   SamplePreset,
 } from "../types";
 import { getCopy, localizeLabel } from "../i18n";
+import { resolveSeriesColor } from "../lib/palette";
 
 interface StartHomeStageProps {
   lang: Lang;
+  dark?: boolean;
   presets: PresetsResponse;
   bilibiliUrl: string;
   uploadedFile: File | null;
@@ -64,10 +66,12 @@ function MiniCurvePreview({
   preview,
   galleryMode,
   lang,
+  dark,
 }: {
   preview?: SamplePreviewData;
   galleryMode: "emotion" | "topic";
   lang: Lang;
+  dark: boolean;
 }) {
   if (!preview) {
     return <div className="w-full h-full bg-[var(--bg-subtle)]/60" />;
@@ -94,7 +98,12 @@ function MiniCurvePreview({
     .map((lab) => {
       const arr = timeline.counts[lab] || [];
       const sum = arr.reduce((a, b) => a + b, 0);
-      return { lab, arr, sum, color: meta.taxonomy.colors[lab] || "#7c3aed" };
+      return {
+        lab,
+        arr,
+        sum,
+        color: resolveSeriesColor(meta.taxonomy.colors[lab], dark, lab === meta.taxonomy.default_label),
+      };
     })
     .sort((a, b) => b.sum - a.sum)
     .slice(0, 3);
@@ -188,7 +197,7 @@ function MiniCurvePreview({
             >
               <span
                 className="w-1.5 h-1.5 rounded-full shrink-0"
-                style={{ backgroundColor: c.color }}
+                style={{ backgroundColor: resolveSeriesColor(c.color, dark) }}
               />
               <span>{localizeLabel(c.label, lang)}</span>
             </span>
@@ -216,6 +225,7 @@ function MiniCurvePreview({
 
 export function StartHomeStage({
   lang,
+  dark = false,
   presets,
   bilibiliUrl,
   uploadedFile,
@@ -637,7 +647,7 @@ export function StartHomeStage({
                       >
                         <span
                           className="w-1.5 h-1.5 rounded-full shrink-0"
-                          style={{ backgroundColor: row.color || "#7c3aed" }}
+                          style={{ backgroundColor: resolveSeriesColor(row.color, dark, Boolean(row.is_default)) }}
                         />
                         <span>{row.label || t.colLabel}</span>
                       </span>
@@ -715,7 +725,7 @@ export function StartHomeStage({
               >
                 {/* Live Waveform Canvas */}
                 <div className="h-[136px] w-full border-b border-[var(--border-hairline)]">
-                  <MiniCurvePreview preview={pv} galleryMode={galleryMode} lang={lang} />
+                  <MiniCurvePreview preview={pv} galleryMode={galleryMode} lang={lang} dark={dark} />
                 </div>
 
                 {/* Editorial Card Footer */}

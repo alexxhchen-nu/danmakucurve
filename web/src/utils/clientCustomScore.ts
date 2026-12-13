@@ -1,4 +1,5 @@
 import type { AnalyzeResponse, CustomTaxonomyRow, PeakItem } from "../types";
+import { FLEXOKI_NEUTRAL_LIGHT, FLEXOKI_SERIES_LIGHT } from "../lib/palette";
 
 const SHARED_SPAM_RE =
   /藩茄|富豪股神|全款购|^(?:正在看|正在刷弹幕|弹幕飞过|学到了|打卡|前排|路过|来了|第一|沙发|入站必刷|first|here|watching|[\s_.!?,;:'"~…·。，！？、；：\-]+)$/i;
@@ -20,7 +21,7 @@ export function rescoreDemoSnapshot(
         .split(/[,，、;；]+/)
         .map((s) => s.trim().toLowerCase())
         .filter(Boolean),
-      color: r.color || "#7c3aed",
+      color: r.color || FLEXOKI_SERIES_LIGHT[0],
       is_default: Boolean(r.is_default),
     }))
     .filter((r) => r.label.length > 0);
@@ -146,7 +147,7 @@ export function rescoreDemoSnapshot(
     label: lab,
     count: distMap[lab] || 0,
     ratio: totalCount > 0 ? Number(((distMap[lab] || 0) / totalCount).toFixed(4)) : 0,
-    color: colors[lab] || "#94a3b8",
+    color: colors[lab] || FLEXOKI_NEUTRAL_LIGHT,
     is_default: lab === defaultLabel,
   }));
 

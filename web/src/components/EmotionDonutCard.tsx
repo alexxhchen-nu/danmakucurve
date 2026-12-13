@@ -2,10 +2,12 @@ import { useMemo, useState } from "react";
 import { BarChart3, ChevronDown, Info, PieChart } from "lucide-react";
 import type { AnalyzeResponse, CustomTaxonomyRow, Lang, PresetsResponse } from "../types";
 import { getCopy, localizeLabel } from "../i18n";
+import { resolveSeriesColor } from "../lib/palette";
 
 interface EmotionDonutCardProps {
   result: AnalyzeResponse;
   lang: Lang;
+  dark?: boolean;
   presets: PresetsResponse;
   customRows: CustomTaxonomyRow[];
   embedded?: boolean;
@@ -14,6 +16,7 @@ interface EmotionDonutCardProps {
 export function EmotionDonutCard({
   result,
   lang,
+  dark = false,
   presets,
   customRows,
   embedded = false,
@@ -35,10 +38,11 @@ export function EmotionDonutCard({
       total,
       items: list.map((item) => ({
         ...item,
+        color: resolveSeriesColor(item.color, dark, item.is_default),
         share: total > 0 ? item.count / total : 0,
       })),
     };
-  }, [result.distribution, excludeNeutral]);
+  }, [result.distribution, excludeNeutral, dark]);
 
   // SVG donut geometry (144x144, crisp 17px ring with subtle segment gap)
   const size = 144;
@@ -357,7 +361,11 @@ export function EmotionDonutCard({
                 {t.methodCategoriesLabel}
               </div>
               {result.meta.taxonomy.labels.map((lab) => {
-                const color = result.meta.taxonomy.colors[lab] || "#94a3b8";
+                const color = resolveSeriesColor(
+                  result.meta.taxonomy.colors[lab],
+                  dark,
+                  lab === result.meta.taxonomy.default_label
+                );
                 const matchedTax = presets.taxonomies.find(
                   (tx) => tx.id === result.meta.taxonomy.id
                 );

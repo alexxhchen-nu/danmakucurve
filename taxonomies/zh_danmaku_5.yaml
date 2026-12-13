@@ -6,23 +6,23 @@ labels:
   - name: 开心
     description: 好笑、玩梗、可爱、喜欢、调侃
     examples: [哈哈哈, 笑死, 2333, 没绷住, 可爱]
-    color: "#7c3aed"
+    color: "#8e6a00"
   - name: 惊讶
     description: 意外、震惊、佩服、没想到
     examples: [卧槽, 居然, 牛, 666, 离谱]
-    color: "#0891b2"
+    color: "#1d7870"
   - name: 感动
     description: 泪目、暖心、感谢、致敬、心疼
     examples: [泪目, 破防, 暖心, 致敬, 好心人]
-    color: "#db2777"
+    color: "#205ea6"
   - name: 愤怒
     description: 生气、嫌弃、骂人、数落
     examples: [气死, 无语, 恶心, 缺德, 浪费]
-    color: "#d97706"
+    color: "#af3029"
   - name: 无感
     description: 陈述、提问、刷屏，看不出明显情绪
     examples: [今天下雨了, 前排, 打卡]
-    color: "#a1a1aa"
+    color: "#878580"
 priority: [感动, 愤怒, 惊讶, 开心]
 spam_pattern: '藩茄|富豪股神|全款购|^(正在看|正在刷弹幕|弹幕飞过|学到了|打卡|前排)$'
 fixed_rules:

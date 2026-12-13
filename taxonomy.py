@@ -11,16 +11,16 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 BUILTIN_DIR = os.path.join(HERE, "taxonomies")
 
 DEFAULT_PALETTE = [
-    "#7c3aed",  # violet
-    "#0891b2",  # cyan
-    "#db2777",  # pink
-    "#d97706",  # amber
-    "#2563eb",  # blue
-    "#16a34a",  # green
-    "#dc2626",  # red
-    "#9333ea",  # purple
+    "#8e6a00",  # warm ochre
+    "#1d7870",  # ink teal
+    "#205ea6",  # cobalt blue
+    "#af3029",  # ink crimson
+    "#a02f6f",  # editorial magenta
+    "#bc5215",  # burnt terracotta
+    "#5e7508",  # moss green
+    "#5e409d",  # deep plum
 ]
-DEFAULT_NEUTRAL_COLOR = "#a1a1aa"
+DEFAULT_NEUTRAL_COLOR = "#878580"
 
 BUILTIN_NAMES = (
     "zh_danmaku_5",

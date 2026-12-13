@@ -201,7 +201,7 @@ def taxonomy_to_table_rows(taxonomy_choice=None):
             lab,
             tax.descriptions.get(lab, ""),
             ", ".join(tax.examples.get(lab, ())),
-            tax.colors.get(lab, "#a1a1aa"),
+            tax.colors.get(lab, "#878580"),
         ]
         for lab in tax.labels
     ]

@@ -9,10 +9,10 @@ from matplotlib import font_manager
 
 from label import LABELS
 
-# 紫色为主色（开心），其余三色用来区分；已检查色盲可分辨
-COLORS = {"开心": "#7c3aed", "惊讶": "#0891b2", "感动": "#db2777",
-          "愤怒": "#d97706", "无感": "#a1a1aa"}
-BAR = "#ede9fe"  # 每段弹幕总数的底色（浅紫）
+# Flexoki 印刷油墨主色（OKLab 色距与色盲可分辨校验）
+COLORS = {"开心": "#8e6a00", "惊讶": "#1d7870", "感动": "#205ea6",
+          "愤怒": "#af3029", "无感": "#878580"}
+BAR = "#e4e4e7"  # 每段弹幕总数的底色（中性发丝灰）
 
 _CJK = ["WenQuanYi Zen Hei", "Noto Sans CJK SC", "Noto Sans CJK JP", "Noto Sans SC", "PingFang SC",
         "Microsoft YaHei", "SimHei", "Heiti SC", "Source Han Sans SC"]
@@ -442,7 +442,7 @@ def plot(
                     ci_lo_map, ci_hi_map = ci_bounds[0], ci_bounds[1]
 
             for lab in labs:
-                col = colors.get(lab, "#6b7280")
+                col = colors.get(lab, "#878580")
                 ax.plot(starts, props[lab], marker="o", ms=3, lw=2, color=col, label=lab)
                 if ci_lo_map is not None and ci_hi_map is not None and lab in ci_lo_map and lab in ci_hi_map:
                     raw_lo = ci_lo_map[lab]
@@ -468,7 +468,7 @@ def plot(
             ax.legend(h1 + h2, l1 + l2, ncol=min(len(labs) + 1, 6), loc="upper right", frameon=False, fontsize=9)
         else:
             for lab in labs:
-                ax.plot(starts, counts[lab], marker="o", ms=3, lw=2, color=colors.get(lab, "#6b7280"), label=lab)
+                ax.plot(starts, counts[lab], marker="o", ms=3, lw=2, color=colors.get(lab, "#878580"), label=lab)
             ax.bar(starts, total, width=bar_width, align="edge", color=BAR,
                    label="全部弹幕", zorder=0)
             ax.set_ylabel("弹幕条数")

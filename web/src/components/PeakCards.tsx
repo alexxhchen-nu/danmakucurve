@@ -1,10 +1,12 @@
 import { AlertTriangle, Flame, MessageSquareQuote } from "lucide-react";
 import type { AnalyzeResponse, Lang } from "../types";
 import { getCopy, localizeLabel } from "../i18n";
+import { getContrastInk, resolveSeriesColor } from "../lib/palette";
 
 interface PeakCardsProps {
   result: AnalyzeResponse;
   lang: Lang;
+  dark?: boolean;
   selectedBin: number | null;
   onSelectBin: (binIndex: number) => void;
   compact?: boolean;
@@ -15,6 +17,7 @@ interface PeakCardsProps {
 export function PeakCards({
   result,
   lang,
+  dark = false,
   selectedBin,
   onSelectBin,
   compact = false,
@@ -61,7 +64,11 @@ export function PeakCards({
       >
         {result.peaks.map((peak, idx) => {
           const isSelected = selectedBin === peak.bin_index;
-          const badgeColor = colors[peak.dominant_label] || "#7c3aed";
+          const badgeColor = resolveSeriesColor(
+            colors[peak.dominant_label],
+            dark,
+            peak.dominant_label === result.meta.taxonomy.default_label
+          );
           const pct =
             peak.total_count > 0 ? Math.round((peak.dominant_count / peak.total_count) * 100) : 0;
 
@@ -83,8 +90,11 @@ export function PeakCards({
                   #{idx + 1} · {peak.time_label}
                 </span>
                 <span
-                  className="text-xs font-medium px-2 py-0.5 rounded-full text-white"
-                  style={{ backgroundColor: badgeColor }}
+                  className="text-xs font-medium px-2 py-0.5 rounded-full"
+                  style={{
+                    backgroundColor: badgeColor,
+                    color: getContrastInk(badgeColor),
+                  }}
                 >
                   {localizeLabel(peak.dominant_label, lang)}
                 </span>

@@ -2,10 +2,12 @@ import { useEffect, useMemo, useState } from "react";
 import { Search, X, Clock } from "lucide-react";
 import type { AnalyzeResponse, Lang } from "../types";
 import { getCopy, localizeLabel } from "../i18n";
+import { getContrastInk, resolveSeriesColor } from "../lib/palette";
 
 interface CommentInspectorProps {
   result: AnalyzeResponse;
   lang: Lang;
+  dark?: boolean;
   selectedBin: number | null;
   onClearBin: () => void;
   docked?: boolean;
@@ -14,6 +16,7 @@ interface CommentInspectorProps {
 export function CommentInspector({
   result,
   lang,
+  dark = false,
   selectedBin,
   onClearBin,
   docked = false,
@@ -33,10 +36,15 @@ export function CommentInspector({
 
   const moodSlices = useMemo(() => {
     const raw = result.distribution.filter((d) => !d.is_default && d.count > 0);
-    const list = raw.length > 0 ? raw : result.distribution.filter((d) => d.count > 0);
+    const list = (raw.length > 0 ? raw : result.distribution.filter((d) => d.count > 0)).map(
+      (d) => ({
+        ...d,
+        color: resolveSeriesColor(d.color, dark, d.is_default),
+      })
+    );
     const total = list.reduce((sum, item) => sum + item.count, 0);
     return { total, items: list };
-  }, [result.distribution]);
+  }, [result.distribution, dark]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -152,7 +160,11 @@ export function CommentInspector({
           </button>
           {labels.map((lab) => {
             const active = selectedLabel === lab;
-            const color = colors[lab] || "#94a3b8";
+            const color = resolveSeriesColor(
+              colors[lab],
+              dark,
+              lab === result.meta.taxonomy.default_label
+            );
             return (
               <button
                 key={lab}
@@ -163,10 +175,14 @@ export function CommentInspector({
                 }}
                 className={`pressable min-h-[36px] sm:min-h-[28px] inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full border cursor-pointer ${
                   active
-                    ? "border-transparent text-white font-medium"
+                    ? "border-transparent font-medium"
                     : "border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
                 }`}
-                style={active ? { backgroundColor: color } : undefined}
+                style={
+                  active
+                    ? { backgroundColor: color, color: getContrastInk(color) }
+                    : undefined
+                }
               >
                 {!active && (
                   <span
@@ -188,7 +204,11 @@ export function CommentInspector({
         ) : (
           <div className="flex-1 min-h-0 overflow-y-auto max-h-[420px] xl:max-h-none divide-y divide-[var(--border-hairline)] rounded-lg border border-[var(--border-hairline)]">
             {pageItems.map((c) => {
-              const color = colors[c.label] || "#94a3b8";
+              const color = resolveSeriesColor(
+                colors[c.label],
+                dark,
+                c.label === result.meta.taxonomy.default_label
+              );
               return (
                 <div
                   key={c.index}
@@ -318,7 +338,11 @@ export function CommentInspector({
         </button>
         {labels.map((lab) => {
           const active = selectedLabel === lab;
-          const color = colors[lab] || "#94a3b8";
+          const color = resolveSeriesColor(
+            colors[lab],
+            dark,
+            lab === result.meta.taxonomy.default_label
+          );
           return (
             <button
               key={lab}
@@ -329,10 +353,14 @@ export function CommentInspector({
               }}
               className={`pressable inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full border cursor-pointer ${
                 active
-                  ? "border-transparent text-white font-medium"
+                  ? "border-transparent font-medium"
                   : "border-[var(--border-hairline)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
               }`}
-              style={active ? { backgroundColor: color } : undefined}
+              style={
+                active
+                  ? { backgroundColor: color, color: getContrastInk(color) }
+                  : undefined
+              }
             >
               {!active && (
                 <span
@@ -363,7 +391,11 @@ export function CommentInspector({
             </thead>
             <tbody className="divide-y divide-[var(--border-hairline)]">
               {pageItems.map((c) => {
-                const color = colors[c.label] || "#94a3b8";
+                const color = resolveSeriesColor(
+                  colors[c.label],
+                  dark,
+                  c.label === result.meta.taxonomy.default_label
+                );
                 return (
                   <tr
                     key={c.index}
