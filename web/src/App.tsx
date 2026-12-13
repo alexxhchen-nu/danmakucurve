@@ -1135,7 +1135,7 @@ export default function App() {
       ) : (
       <div
         data-collapsed={sidebarCollapsed ? "true" : "false"}
-        className="studio-grid flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-4 xl:py-3.5 grid grid-cols-1 gap-5 items-start"
+        className="studio-grid flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-4 lg:py-3.5 grid grid-cols-1 gap-5 items-start"
       >
         {/* Left Controls Column */}
         <LeftConfigSidebar
@@ -1198,7 +1198,7 @@ export default function App() {
         />
 
         {/* Main Analytical Stage */}
-        <main className={`flex flex-col gap-3 min-w-0 ${result ? "xl:h-[calc(100vh-88px)]" : ""}`}>
+        <main className={`flex flex-col gap-3 min-w-0 ${result ? "lg:h-[calc(100vh-88px)]" : ""}`}>
           {/* Inline Loading Status Bar */}
           {(loading || discoverLoading) && (
             <div className="animate-stage-enter rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3 space-y-2">
@@ -1250,10 +1250,10 @@ export default function App() {
             <div
               key={`${result.meta.source_ref}-${result.meta.elapsed_sec}`}
               data-inspector-collapsed={inspectorCollapsed ? "true" : "false"}
-              className="desk-grid animate-stage-enter grid grid-cols-1 gap-4 items-start xl:flex-1 xl:min-h-0 xl:items-stretch"
+              className="desk-grid animate-stage-enter grid grid-cols-1 gap-4 items-start lg:flex-1 lg:min-h-0 lg:items-stretch"
             >
               {/* Left Primary Analytical Column */}
-              <div className="min-w-0 flex flex-col gap-2.5 xl:h-full xl:min-h-0">
+              <div className="min-w-0 flex flex-col gap-2.5 lg:h-full lg:min-h-0">
                 {/* Compact Desk Header: Title + Inline Metrics + Unified Export Dropdown */}
                 <DeskHeader
                   result={result}
@@ -1283,7 +1283,7 @@ export default function App() {
                 {/* Interactive ECharts Timeline (Async Lazy Chunk, Viewport-Locked on xl+) */}
                 <Suspense
                   fallback={
-                    <section className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 h-[420px] xl:flex-1 xl:min-h-0 flex items-center justify-center">
+                    <section className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 h-[420px] lg:flex-1 lg:min-h-0 flex items-center justify-center">
                       <Loader2 className="w-6 h-6 animate-spin text-[var(--accent-primary)]" />
                     </section>
                   }

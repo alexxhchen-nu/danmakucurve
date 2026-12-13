@@ -562,7 +562,7 @@ export function EmotionChart({
     <section
       className={`rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] ${
         compactHeader ? "p-3.5 sm:p-4" : "p-4 sm:p-5"
-      } ${fillHeight ? "xl:flex-1 xl:min-h-0 flex flex-col" : ""}`}
+      } ${fillHeight ? "lg:flex-1 lg:min-h-0 flex flex-col" : ""}`}
     >
       <div
         className={`shrink-0 flex flex-wrap justify-between gap-2.5 ${
@@ -686,7 +686,7 @@ export function EmotionChart({
         ref={containerRef}
         className={`w-full ${
           fillHeight
-            ? "h-[340px] sm:h-[390px] xl:h-auto xl:flex-1 xl:min-h-0"
+            ? "h-[340px] sm:h-[390px] lg:h-auto lg:flex-1 lg:min-h-0"
             : compactHeader
             ? "h-[330px] sm:h-[385px]"
             : "h-[380px] sm:h-[430px]"

@@ -51,16 +51,16 @@ export function RightInspectorRail({
 
   return (
     <aside
-      className={`rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden xl:sticky xl:top-[70px] flex flex-col ${
+      className={`rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden lg:sticky lg:top-[70px] flex flex-col ${
         inspectorCollapsed
-          ? "xl:overflow-y-hidden xl:h-auto xl:self-start"
-          : "xl:h-full xl:min-h-0"
+          ? "lg:overflow-y-hidden lg:h-auto lg:self-start"
+          : "lg:h-full lg:min-h-0"
       }`}
     >
       {inspectorCollapsed ? (
         <>
           {/* Desktop Collapsed 56px Right Icon Rail */}
-          <div className="hidden xl:flex flex-col items-center gap-2 py-2.5 px-1">
+          <div className="hidden lg:flex flex-col items-center gap-2 py-2.5 px-1">
             <button
               type="button"
               onClick={() => onSetInspectorCollapsed(false)}
@@ -129,7 +129,7 @@ export function RightInspectorRail({
           </div>
 
           {/* Mobile / Tablet Compact Collapsed Bar */}
-          <div className="flex xl:hidden items-center justify-between gap-2 px-3.5 py-2.5">
+          <div className="flex lg:hidden items-center justify-between gap-2 px-3.5 py-2.5">
             <span className="inline-flex items-center gap-2 text-xs font-medium text-[var(--text-primary)] truncate">
               <MessageSquare className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" strokeWidth={1.8} />
               <span className="truncate">

@@ -255,17 +255,27 @@ p {
   }
 }
 
-/* Collapsible right-hand inspector desk grid on xl+ desktop */
-@media (min-width: 1280px) {
+/* Collapsible right-hand inspector desk grid aligned with studio-grid (lg: 1024px+) */
+@media (min-width: 1024px) {
   .desk-grid {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 360px;
+    grid-template-columns: minmax(0, 1fr) 320px;
     transition: grid-template-columns var(--spring-glide-duration) var(--spring-glide);
   }
 
   .desk-grid[data-inspector-collapsed="true"] {
     grid-template-columns: minmax(0, 1fr) 56px;
     transition: grid-template-columns 220ms var(--ease-out);
+  }
+}
+
+@media (min-width: 1280px) {
+  .desk-grid {
+    grid-template-columns: minmax(0, 1fr) 360px;
+  }
+
+  .desk-grid[data-inspector-collapsed="true"] {
+    grid-template-columns: minmax(0, 1fr) 56px;
   }
 }
 
