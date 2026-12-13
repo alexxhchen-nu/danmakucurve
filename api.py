@@ -691,6 +691,10 @@ def create_app() -> FastAPI:
                 )
             )
             bundle.video_id = api_res["video_id"]
+            if api_res.get("title") and not bundle.title:
+                bundle.title = api_res["title"]
+            if api_res.get("duration_sec") is not None:
+                bundle.duration_sec = max(bundle.duration_sec or 0.0, float(api_res["duration_sec"]))
             if api_res["timestamped_rows"]:
                 bundle.timestamped_comments.extend(api_res["timestamped_rows"])
                 bundle.timestamped_comments.sort(key=lambda r: r[0])

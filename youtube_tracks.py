@@ -36,8 +36,10 @@ from discover import (
 from importers import detect_format, load_corpus
 
 YOUTUBE_COMMENT_THREADS_URL = "https://www.googleapis.com/youtube/v3/commentThreads"
+YOUTUBE_VIDEOS_URL = "https://www.googleapis.com/youtube/v3/videos"
 _ALLOWED_YOUTUBE_API_HOST = "www.googleapis.com"
 _YT_VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
+_ISO8601_DURATION_RE = re.compile(r"^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$")
 
 
 @dataclass
@@ -468,6 +470,21 @@ def _redact_secret(msg: str, secret: str) -> str:
     return msg.replace(secret, "***REDACTED***")
 
 
+def _parse_iso8601_duration(raw: str | None) -> float | None:
+    """将 YouTube Data API contentDetails.duration (如 PT12M34S) 解析为秒数。"""
+    s = (raw or "").strip().upper()
+    if not s:
+        return None
+    m = _ISO8601_DURATION_RE.match(s)
+    if not m:
+        return None
+    hours = int(m.group(1) or 0)
+    minutes = int(m.group(2) or 0)
+    seconds = int(m.group(3) or 0)
+    total = float(hours * 3600 + minutes * 60 + seconds)
+    return total if total > 0 else None
+
+
 def fetch_youtube_api_comments(
     video_url_or_id: str,
     api_key: str,
@@ -487,6 +504,29 @@ def fetch_youtube_api_comments(
     cap = max(1, min(int(max_comments), 2000))
 
     http = session if session is not None else requests
+    video_title: str | None = None
+    eff_duration_sec: float | None = duration_sec
+    if safe_url == YOUTUBE_COMMENT_THREADS_URL and session is None:
+        try:
+            meta_resp = http.get(
+                YOUTUBE_VIDEOS_URL,
+                params={"part": "snippet,contentDetails", "id": video_id, "key": clean_key},
+                timeout=timeout,
+            )
+            if getattr(meta_resp, "status_code", 200) < 400:
+                meta_items = (meta_resp.json() or {}).get("items") or []
+                if meta_items and isinstance(meta_items[0], dict):
+                    sn = meta_items[0].get("snippet") or {}
+                    cd = meta_items[0].get("contentDetails") or {}
+                    t_raw = str(sn.get("title") or "").strip()
+                    if t_raw:
+                        video_title = t_raw
+                    parsed_dur = _parse_iso8601_duration(cd.get("duration"))
+                    if parsed_dur is not None and eff_duration_sec is None:
+                        eff_duration_sec = parsed_dur
+        except Exception:
+            pass
+
     timestamped_rows: list[tuple[float, str]] = []
     timestamped_comments: list[dict] = []
     untimestamped_comments: list[dict] = []
@@ -526,7 +566,7 @@ def fetch_youtube_api_comments(
             raw_likes = snippet.get("likeCount", 0)
             like_count = 0 if isinstance(raw_likes, bool) else int(raw_likes or 0)
             published_at = snippet.get("publishedAt")
-            sec = extract_comment_timestamp_sec(text, duration=duration_sec)
+            sec = extract_comment_timestamp_sec(text, duration=eff_duration_sec)
             if sec is not None:
                 timestamped_rows.append((sec, text))
                 timestamped_comments.append(
@@ -557,6 +597,8 @@ def fetch_youtube_api_comments(
     timestamped_comments.sort(key=lambda r: r["video_sec"])
     return {
         "video_id": video_id,
+        "title": video_title,
+        "duration_sec": eff_duration_sec,
         "timestamped_rows": timestamped_rows,
         "timestamped_comments": timestamped_comments,
         "untimestamped_comments": untimestamped_comments,

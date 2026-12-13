@@ -91,6 +91,15 @@ if MODAL_GPU:
         f'AutoModelForCausalLM.from_pretrained(\'Qwen/Qwen2.5-1.5B-Instruct\')"'
     )
 
+# 将部署时的条件开关同步写入镜像环境，保证远端容器加载 modal_app.py 时与本地依赖数完全一致
+_img = _img.env(
+    {
+        "MODAL_SECRET_NAME": MODAL_SECRET_NAME,
+        "MODAL_GPU": MODAL_GPU or "",
+        "MODAL_REQUIRE_PROXY_AUTH": "1" if MODAL_REQUIRE_PROXY_AUTH else "0",
+    }
+)
+
 image = _img.add_local_dir(
     ".",
     remote_path=REMOTE_APP_DIR,

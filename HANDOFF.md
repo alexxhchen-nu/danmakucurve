@@ -1,21 +1,26 @@
 # HANDOFF.md — Live Session Handoff
 
-- **Last Updated**: `2026-12-13T06:20:46-06:00`
-- **Branch / Sync**: `main` (pushed wallclock chapter/heatmap guard, real video duration preservation, context-aware `评论`/`字幕`/`弹幕` terminology, curly-apostrophe error normalization, plus Modal v11 live deployment on top of `842805a`; live PyPI release remains `v1.4.3` @ `fe16d52`, tag `v1.4.3`)
+- **Last Updated**: `2026-12-13T06:40:55-06:00`
+- **Branch / Sync**: `main` (pushed YouTube Data API v3 title/duration enrichment + Modal Secret `danmakucurve-youtube` hydration fix on top of `dac4793`; live PyPI release remains `v1.4.3` @ `fe16d52`, tag `v1.4.3`)
 - **Latest Live Release**: `v1.4.3` (tag `v1.4.3` @ `fe16d52`)
   - Online Studio: https://danmakucurve-studio.pages.dev
-  - Default Live Cloud Backend (Modal): https://alexxhchen-nu--danmakucurve-api-danmakuapiservice-serve.us-east.modal.run (`version: "1.4.3"`, Modal v11 live with `capabilities: {multitrack: true, youtube_keyless: true, youtube_server_key: false, youtube_api: true}`)
+  - Default Live Cloud Backend (Modal): https://alexxhchen-nu--danmakucurve-api-danmakuapiservice-serve.us-east.modal.run (`version: "1.4.3"`, deployed with `$env:MODAL_SECRET_NAME="danmakucurve-youtube"`, `capabilities: {multitrack: true, youtube_keyless: true, youtube_server_key: true, youtube_api: true}`)
   - PyPI: https://pypi.org/project/danmakucurve/1.4.3/
   - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.4.3
   - User Tutorial & Specs: `docs/tutorial.md`, `docs/web-deploy.md`, `docs/README.md`, `DESIGN.md`, `docs/releases/v1.4.3.md`, `docs/specs/0001-dynamic-category-discovery.md`, `docs/specs/0002-youtube-text-alignment-rfc.md`, `docs/dynamic-discovery-flow.html`
 - **Verification Baseline**:
-  - Offline tests: **177 / 177 passed** (`.venv\Scripts\python.exe -m pytest tests -q --tb=short --no-header`, plus `43 / 43` targeted `test_alignment` + `test_api` + `test_css_improvements` after curly-apostrophe update)
+  - Offline tests: **177 / 177 passed** (`.venv\Scripts\python.exe -m pytest tests -q --tb=short --no-header`, plus `43 / 43` targeted `test_alignment` + `test_api` + `test_css_improvements` and `11 / 11` `test_discover` after final edits)
   - Design Spec Lint: `npx @google/design.md lint DESIGN.md` **passed (exit 0)**
   - Frontend build & audit: `web/` (`tsc -b && vite build` on Vite `8.4.2` / TS `7.0.2`) zero errors (`index.js` `147.74 kB` gzip + async `echarts.js` `199.03 kB` gzip + `EmotionChart.js` `4.34 kB` gzip); `npm audit --omit=dev` **0 vulnerabilities** (`echarts` `6.1.0`); Lighthouse **Accessibility 100 / Best Practices 100 / SEO 100 / Agentic Browsing 100** on both Desktop (`1440x900`) and Mobile (`390x844`, `0` undersized `<48x48` controls)
   - OpenSpec: **13 / 13 main specs passed** (`openspec validate --all --strict`, with `2026-12-13-youtube-multitrack-text` archived and `youtube-multitrack-overlay` merged)
   - GitHub Actions CI: Python 3.10, 3.11, 3.12 passing (`49075479120`); PyPI OIDC Trusted Publisher (`pypi` environment) verified live across `v1.1.0`..`v1.4.3` (`49075583852`)
 
 ## 1. What Is Complete & Shipped
+
+- **YouTube Data API v3 Server Fallback & Modal Secret Hydration Fix (`danmakucurve-youtube` live)**:
+  - **Title & Duration Metadata Enrichment (`youtube_tracks.py`, `api.py`)**: Added `YOUTUBE_VIDEOS_URL` and `_parse_iso8601_duration` inside `fetch_youtube_api_comments(...)` (guarded on default endpoint & `session is None` so offline unit mocks remain clean) and wired `title` + `duration_sec` into `_merge_api_key` in `api.py` so fallback Data API v3 responses preserve real video titles and playback durations (e.g., `69:36` instead of `01:40`).
+  - **Modal Remote Hydration Fix (`modal_app.py`)**: Baked `MODAL_SECRET_NAME`, `MODAL_GPU`, and `MODAL_REQUIRE_PROXY_AUTH` into `_img.env(...)` after the FastEmbed cache layer so remote container hydration evaluates `if MODAL_SECRET_NAME:` identically to local deploy without `Function has 1 dependencies but container got 2 object ids` crash loops. Attached Modal Secret `danmakucurve-youtube` (`DANMAKUCURVE_YOUTUBE_API_KEY`) cleanly with zero plaintext output and deployed with `$env:MODAL_SECRET_NAME="danmakucurve-youtube"`.
+  - **Verification**: Offline `43 / 43` targeted + `11 / 11` `test_discover` passed; live Modal `/api/health` returned HTTP `200` with `"youtube_server_key": true`; live `POST /api/analyze` on `4QO1Io4IrOE` (no client key passed, `backend=semantic`) returned HTTP `200` (`total: 299`, `duration_str: "69:36"`, `n_bins: 20`, `peaks_count: 3`, `has_chapters: false`, `primary_track: "comments_wallclock"`, `KEY_LEAKED: False`).
 
 - **Wall-Clock Chapter/Duration Fix, Context-Aware Labels (`评论`/`字幕`/`弹幕`) & Error Normalization (Modal v11 live)**:
   - **Wall-Clock Duration & Playback Overlay Guard (`api.py`, `web/src/components/EmotionChart.tsx`)**: Separated `bin_duration` (`100.0` for `comments_wallclock` percentage binning) from `display_duration_sec` (real video `duration_sec`, or `"0%–100%"` when unavailable) so `meta.duration_str` no longer renders a synthetic `01:40`. Excluded playback-second `heatmap` and `chapters` overlays from `comments_wallclock` responses to prevent clamping all chapters into the `95%–100%` bin, and deduplicated adjacent chapter labels within 2 bins in `EmotionChart.tsx`.

@@ -4,6 +4,20 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-13T06:40:55-06:00` — YouTube Data API v3 Metadata Enrichment & Modal Secret Hydration Fix (`danmakucurve-youtube` Live)
+
+- **Base Pushed Commit**: `dac4793` pushed to `origin/main` (`842805a..dac4793`).
+- **Files / Scope**: `youtube_tracks.py`, `api.py`, `modal_app.py`, `DanmakuCurve.ipynb`, `HANDOFF.md`, `docs/WORKLOG.md`.
+- **Key Changes & Decisions**:
+  1. **Video Title & ISO-8601 Duration Enrichment (`youtube_tracks.py`, `api.py`)**: Added `YOUTUBE_VIDEOS_URL` and `_parse_iso8601_duration` inside `fetch_youtube_api_comments` (when `session is None` and using the default comment endpoint) and merged `title` + `duration_sec` inside `_merge_api_key`, ensuring YouTube Data API v3 fallback preserves real titles and real playback durations (`69:36` instead of `01:40`).
+  2. **Modal Secret & Container Hydration (`modal_app.py`)**: Created Modal Secret `danmakucurve-youtube` blindly from `$env:YOUTUBE_API_KEY` (`DANMAKUCURVE_YOUTUBE_API_KEY`) with zero plaintext output; baked `MODAL_SECRET_NAME`, `MODAL_GPU`, and `MODAL_REQUIRE_PROXY_AUTH` into `_img.env(...)` so remote container hydration evaluates top-level conditionals identically to local deploy (fixing `Function has 1 dependencies but container got 2 object ids`).
+- **Verification**:
+  - Offline targeted checks: `43 / 43` (`test_alignment.py`, `test_api.py`, `test_css_improvements.py`) and `11 / 11` (`test_discover.py`) passed.
+  - Live Modal `/api/health`: HTTP `200` with `capabilities.youtube_server_key: true`.
+  - Live Modal `POST /api/analyze` (`source_type=youtube`, `url=https://www.youtube.com/watch?v=4QO1Io4IrOE`, `backend=semantic`, no client API key): HTTP `200`, `duration_str: "69:36"`, `total: 299`, `n_bins: 20`, `peaks_count: 3`, `has_chapters: false`, `primary_track: "comments_wallclock"`, `KEY_LEAKED: False`.
+
+---
+
 ## `2026-12-13T06:20:46-06:00` — Wall-Clock Chapter/Duration Fix, Context-Aware Labels & Error Normalization (Modal v11 Live)
 
 - **Base Pushed Commit**: `842805a` pushed to `origin/main` (`d13351b..842805a`).
