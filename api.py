@@ -1057,7 +1057,8 @@ def create_app() -> FastAPI:
         max_primary_t = max((float(r[0]) for r in labeled), default=0.0)
         max_sec_t = max((float(r[0]) for r in secondary_labeled), default=0.0)
         bundle_dur = float(bundle.duration_sec) if (bundle and bundle.duration_sec is not None) else 0.0
-        duration_sec = 100.0 if is_wallclock else max(max_primary_t, max_sec_t, bundle_dur)
+        bin_duration = 100.0 if is_wallclock else max(max_primary_t, max_sec_t, bundle_dur)
+        display_duration_sec = bundle_dur if (is_wallclock and bundle_dur > 0) else bin_duration
 
         if is_wallclock and bundle is not None:
             bundle.warnings.append(
@@ -1065,18 +1066,18 @@ def create_app() -> FastAPI:
             )
 
         try:
-            actual_bin_sec, is_auto_bin = resolve_bin_sec(labeled, bin_sec=bin_sec, duration=duration_sec)
+            actual_bin_sec, is_auto_bin = resolve_bin_sec(labeled, bin_sec=bin_sec, duration=bin_duration)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
         n_bins_rel = 20
         if effective_relative_progress:
-            starts, counts = bin_relative_progress(labeled, n_bins=n_bins_rel, taxonomy=taxonomy, duration=duration_sec)
+            starts, counts = bin_relative_progress(labeled, n_bins=n_bins_rel, taxonomy=taxonomy, duration=bin_duration)
             n_bins = len(starts)
             step = 100.0 / n_bins_rel
             axis_labels = [f"{int(round(s))}%–{int(round(min(100.0, s + step)))}%" for s in starts]
         else:
-            starts, counts = bin_counts(labeled, bin_sec=actual_bin_sec, duration=duration_sec, taxonomy=taxonomy)
+            starts, counts = bin_counts(labeled, bin_sec=actual_bin_sec, duration=bin_duration, taxonomy=taxonomy)
             n_bins = len(starts)
             axis_labels = [_fmt_mmss(s) for s in starts]
 
@@ -1099,7 +1100,7 @@ def create_app() -> FastAPI:
             text = str(row[1])
             lab = str(row[2])
             if effective_relative_progress:
-                b_idx = 0 if duration_sec <= 0 else min(int((sec / duration_sec) * n_bins_rel), n_bins - 1)
+                b_idx = 0 if bin_duration <= 0 else min(int((sec / bin_duration) * n_bins_rel), n_bins - 1)
             else:
                 b_idx = min(int(sec // actual_bin_sec), n_bins - 1)
             entry = {
@@ -1172,12 +1173,17 @@ def create_app() -> FastAPI:
             n_bins=n_bins_rel,
             total_records=total_count,
             label_counts=dict(dist_counter),
-            duration_sec=duration_sec,
+            duration_sec=display_duration_sec,
             sparsity=peak_summary["sparsity"],
             elapsed_sec=elapsed_sec,
             multitrack=(bundle.to_summary_dict() if bundle is not None else None),
         )
 
+        duration_str_out = (
+            "0%–100%"
+            if (is_wallclock and bundle_dur <= 0)
+            else _fmt_mmss(display_duration_sec)
+        )
         response_payload = {
             "meta": {
                 "title": resolved_title,
@@ -1185,8 +1191,8 @@ def create_app() -> FastAPI:
                 "source_ref": source_ref,
                 "source_format": source_format,
                 "total": total_count,
-                "duration_sec": round(duration_sec, 2),
-                "duration_str": _fmt_mmss(duration_sec),
+                "duration_sec": round(display_duration_sec, 2),
+                "duration_str": duration_str_out,
                 "bin_sec": actual_bin_sec,
                 "auto_bin": is_auto_bin,
                 "relative_progress": bool(effective_relative_progress),
@@ -1221,11 +1227,11 @@ def create_app() -> FastAPI:
         if secondary_labeled and secondary_track_name:
             if effective_relative_progress:
                 _, sec_counts = bin_relative_progress(
-                    secondary_labeled, n_bins=n_bins_rel, taxonomy=taxonomy, duration=duration_sec
+                    secondary_labeled, n_bins=n_bins_rel, taxonomy=taxonomy, duration=bin_duration
                 )
             else:
                 _, sec_counts = bin_counts(
-                    secondary_labeled, bin_sec=actual_bin_sec, duration=duration_sec, taxonomy=taxonomy
+                    secondary_labeled, bin_sec=actual_bin_sec, duration=bin_duration, taxonomy=taxonomy
                 )
             sec_totals = [sum(sec_counts.get(lab, [0] * n_bins)[i] for lab in labels_list) for i in range(n_bins)]
             sec_props = {
@@ -1243,12 +1249,12 @@ def create_app() -> FastAPI:
                 "proportions": sec_props,
             }
 
-        if bundle is not None and bundle.heatmap:
+        if bundle is not None and bundle.heatmap and not is_wallclock:
             bin_heat = project_heatmap_to_bins(
                 bundle.heatmap,
                 starts,
                 bin_sec=actual_bin_sec,
-                duration_sec=duration_sec,
+                duration_sec=bin_duration,
                 relative_progress=effective_relative_progress,
                 n_bins=n_bins_rel,
             )
@@ -1259,11 +1265,11 @@ def create_app() -> FastAPI:
             }
             response_payload["backdrop_mode"] = backdrop_clean
 
-        if bundle is not None and bundle.chapters:
+        if bundle is not None and bundle.chapters and not is_wallclock:
             response_payload["chapters"] = project_chapters_to_bins(
                 bundle.chapters,
                 bin_sec=actual_bin_sec,
-                duration_sec=duration_sec,
+                duration_sec=bin_duration,
                 relative_progress=effective_relative_progress,
                 n_bins=n_bins_rel,
                 total_bins=n_bins,

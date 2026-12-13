@@ -1,4 +1,5 @@
 import type {
+  AnalyzeResponse,
   BackendType,
   CustomTaxonomyRow,
   HealthResponse,
@@ -316,4 +317,106 @@ export function buildConfigKey(params: {
     Boolean(params.alignComments),
     customPart,
   ]);
+}
+
+export interface ContentUnitLabels {
+  tabName: string;
+  countUnit: string;
+  totalBarName: string;
+  chartHint: string;
+  showNeutral: string;
+  searchPlaceholder: string;
+  sparsityTitle: string;
+  primaryTrack: string | null;
+}
+
+export function getContentUnitLabels(
+  result: AnalyzeResponse,
+  lang: Lang
+): ContentUnitLabels {
+  const multitrack =
+    result.manifest &&
+    typeof result.manifest === "object" &&
+    "multitrack" in result.manifest &&
+    result.manifest.multitrack &&
+    typeof result.manifest.multitrack === "object"
+      ? (result.manifest.multitrack as Record<string, unknown>)
+      : null;
+  const primaryTrack =
+    multitrack && typeof multitrack.primary_track === "string"
+      ? multitrack.primary_track
+      : null;
+
+  const sourceType = result.meta.source_type;
+  const sourceFormat = (result.meta.source_format || "").toLowerCase();
+
+  if (primaryTrack === "transcript" || sourceFormat === "srt" || sourceFormat === "vtt") {
+    return lang === "zh"
+      ? {
+          tabName: "字幕",
+          countUnit: "条字幕",
+          totalBarName: "总字幕数",
+          chartHint: "点曲线筛选右侧字幕，滚轮缩放",
+          showNeutral: "显示平淡与中性字幕",
+          searchPlaceholder: "搜字幕里的词...",
+          sparsityTitle: "字幕数量偏少",
+          primaryTrack,
+        }
+      : {
+          tabName: "Subtitles",
+          countUnit: "subtitles",
+          totalBarName: "Total Subtitles",
+          chartHint: "Click curve to filter subtitles, scroll to zoom",
+          showNeutral: "Show neutral subtitles",
+          searchPlaceholder: "Search subtitles...",
+          sparsityTitle: "Sparse subtitles",
+          primaryTrack,
+        };
+  }
+
+  if (sourceType === "youtube" || sourceFormat.startsWith("youtube")) {
+    return lang === "zh"
+      ? {
+          tabName: "评论",
+          countUnit: "条评论",
+          totalBarName: "总评论数",
+          chartHint: "点曲线筛选右侧评论，滚轮缩放",
+          showNeutral: "显示平淡与中性评论",
+          searchPlaceholder: "搜评论里的词...",
+          sparsityTitle: "评论数量偏少",
+          primaryTrack,
+        }
+      : {
+          tabName: "Comments",
+          countUnit: "comments",
+          totalBarName: "Total Comments",
+          chartHint: "Click curve to filter comments, scroll to zoom",
+          showNeutral: "Show neutral comments",
+          searchPlaceholder: "Search comments...",
+          sparsityTitle: "Sparse comments",
+          primaryTrack,
+        };
+  }
+
+  return lang === "zh"
+    ? {
+        tabName: "弹幕",
+        countUnit: "条弹幕",
+        totalBarName: "总弹幕数",
+        chartHint: "点曲线筛选右侧弹幕，滚轮缩放",
+        showNeutral: "显示平淡与打卡弹幕",
+        searchPlaceholder: "搜弹幕里的词...",
+        sparsityTitle: "弹幕数量偏少",
+        primaryTrack,
+      }
+    : {
+        tabName: "Comments",
+        countUnit: "comments",
+        totalBarName: "Total Comments",
+        chartHint: "Click curve to filter comments, scroll to zoom",
+        showNeutral: "Show neutral & routine",
+        searchPlaceholder: "Search comments...",
+        sparsityTitle: "Sparse data",
+        primaryTrack,
+      };
 }

@@ -589,7 +589,7 @@ def _parse_published_unix(val) -> float | None:
 def _summarize_keyless_error(exc: Exception) -> str:
     """将 yt-dlp / youtube-transcript-api 冗长英文报错提炼为简洁中文说明。"""
     raw = str(exc or "").strip()
-    low = raw.lower()
+    low = raw.lower().replace("\u2019", "'")
     if "subtitles are disabled" in low or "transcriptsdisabled" in low:
         return "该视频未开启公开字幕"
     if "notranscriptfound" in low or "no transcripts were found" in low or "未能获取视频" in raw:

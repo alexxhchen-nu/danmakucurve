@@ -22,6 +22,7 @@ import { Download, RotateCcw } from "lucide-react";
 import type { AnalyzeResponse, Lang } from "../types";
 import { getCopy, localizeLabel } from "../i18n";
 import { getContrastInk, resolveSeriesColor } from "../lib/palette";
+import { getContentUnitLabels } from "../lib/studioHelpers";
 import { downloadDataUrl, sanitizeStem } from "../utils/export";
 
 echarts.use([
@@ -89,6 +90,7 @@ export function EmotionChart({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<echarts.EChartsType | null>(null);
   const t = getCopy(lang);
+  const unitLabels = getContentUnitLabels(result, lang);
 
   const hasHeatmap = Boolean(result.heatmap?.bin_values?.length);
   const hasChapters = Boolean(result.chapters?.length);
@@ -148,7 +150,7 @@ export function EmotionChart({
     const tooltipBorder = dark ? "#3f3f46" : "#e4e4e7";
 
     const activeHeatmap = hasHeatmap && useHeatmapBars;
-    const secondaryAxisName = activeHeatmap ? t.backdropHeatmapLabel : t.totalBarName;
+    const secondaryAxisName = activeHeatmap ? t.backdropHeatmapLabel : unitLabels.totalBarName;
     const barSeriesData = activeHeatmap
       ? (result.heatmap?.bin_values || []).map((v) => Number((v * 100).toFixed(1)))
       : timeline.totals;
@@ -191,16 +193,20 @@ export function EmotionChart({
       ]);
     }
 
-    const chapterMarkLines =
-      hasChapters && showChapters && timeline.axis_labels.length > 0
-        ? (result.chapters || []).map((ch) => {
-            const safeIdx = Math.max(0, Math.min(ch.bin_index, timeline.axis_labels.length - 1));
-            return {
-              name: ch.title,
-              xAxis: timeline.axis_labels[safeIdx],
-            };
-          })
-        : [];
+    const chapterMarkLines: Array<{ name: string; xAxis: string }> = [];
+    if (hasChapters && showChapters && timeline.axis_labels.length > 0) {
+      let lastBinIdx = -999;
+      for (const ch of result.chapters || []) {
+        const safeIdx = Math.max(0, Math.min(ch.bin_index, timeline.axis_labels.length - 1));
+        if (safeIdx - lastBinIdx < 2) continue;
+        lastBinIdx = safeIdx;
+        const cleanTitle = ch.title.length > 12 ? `${ch.title.slice(0, 12)}…` : ch.title;
+        chapterMarkLines.push({
+          name: cleanTitle,
+          xAxis: timeline.axis_labels[safeIdx],
+        });
+      }
+    }
 
     visibleLabels.forEach((lab, idx) => {
       const rawData = proportion
@@ -277,7 +283,7 @@ export function EmotionChart({
                   position: "insideEndTop",
                   color: mutedColor,
                   fontSize: 10,
-                  formatter: (p: any) => String(p?.name || "").slice(0, 12),
+                  formatter: (p: any) => String(p?.name || ""),
                 },
                 data: chapterMarkLines,
               }
@@ -395,7 +401,7 @@ export function EmotionChart({
           return `<div>
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:16px;">
               <span style="font-weight:600;font-variant-numeric:tabular-nums;">${timeTitle}</span>
-              <span style="font-size:11px;color:${mutedColor};font-variant-numeric:tabular-nums;">${t.totalBarName}: ${total}</span>
+              <span style="font-size:11px;color:${mutedColor};font-variant-numeric:tabular-nums;">${unitLabels.totalBarName}: ${total}</span>
             </div>
             ${rowsHtml}
             ${quotesHtml}
@@ -527,8 +533,8 @@ export function EmotionChart({
         : `${result.meta.bin_sec}s bins`;
       const subtitle =
         lang === "zh"
-          ? `共 ${result.meta.total.toLocaleString()} 条弹幕 · 时长 ${result.meta.duration_str} · ${binLabel}`
-          : `${result.meta.total.toLocaleString()} comments · ${result.meta.duration_str} · ${binLabel}`;
+          ? `共 ${result.meta.total.toLocaleString()} ${unitLabels.countUnit} · 时长 ${result.meta.duration_str} · ${binLabel}`
+          : `${result.meta.total.toLocaleString()} ${unitLabels.countUnit} · ${result.meta.duration_str} · ${binLabel}`;
       ctx.fillStyle = subInk;
       ctx.font = '400 22px Inter, "Noto Sans SC", sans-serif';
       ctx.fillText(subtitle, padX, 78, outW - padX * 2);
@@ -542,7 +548,7 @@ export function EmotionChart({
       );
     };
     img.src = chartUrl;
-  }, [dark, lang, result, t.chartTitle]);
+  }, [dark, lang, result, t.chartTitle, unitLabels.countUnit]);
 
   useEffect(() => {
     if (!exportTriggerRef) return;
@@ -564,13 +570,13 @@ export function EmotionChart({
         }`}
       >
         {compactHeader ? (
-          <p className="text-xs text-[var(--text-muted)]">{t.chartHint}</p>
+          <p className="text-xs text-[var(--text-muted)]">{unitLabels.chartHint}</p>
         ) : (
           <div>
             <h2 className="font-display text-lg text-[var(--text-primary)]">
               {result.meta.title || t.chartTitle}
             </h2>
-            <p className="text-xs text-[var(--text-muted)] mt-0.5">{t.chartHint}</p>
+            <p className="text-xs text-[var(--text-muted)] mt-0.5">{unitLabels.chartHint}</p>
           </div>
         )}
 
@@ -608,7 +614,7 @@ export function EmotionChart({
               onChange={(e) => onToggleShowNeutral(e.target.checked)}
               className="accent-[var(--accent-primary)] rounded"
             />
-            <span>{t.showNeutral}</span>
+            <span>{unitLabels.showNeutral}</span>
           </label>
 
           {hasHeatmap && (

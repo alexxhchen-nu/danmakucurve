@@ -12,6 +12,7 @@ import {
 import type { AnalyzeResponse, DiscoverResponse, DistributionItem, Lang } from "../types";
 import { getCopy, localizeLabel } from "../i18n";
 import { resolveSeriesColor } from "../lib/palette";
+import { getContentUnitLabels } from "../lib/studioHelpers";
 import { downloadCsv, downloadManifest } from "../utils/export";
 
 export interface DeskHeaderProps {
@@ -58,6 +59,8 @@ export function DeskHeader({
   onOpenPeaksTab,
 }: DeskHeaderProps) {
   const t = getCopy(lang);
+  const unitLabels = getContentUnitLabels(result, lang);
+  const isWallclock = unitLabels.primaryTrack === "comments_wallclock";
 
   return (
     <>
@@ -72,7 +75,7 @@ export function DeskHeader({
               <strong className="font-semibold text-[var(--text-primary)]">
                 {Math.round(animatedTotal).toLocaleString()}
               </strong>{" "}
-              {lang === "zh" ? "条弹幕" : "comments"}
+              {unitLabels.countUnit}
             </span>
             <span className="text-[var(--border-strong)]">·</span>
             <span>
@@ -81,6 +84,14 @@ export function DeskHeader({
                 {result.meta.duration_str}
               </strong>
             </span>
+            {isWallclock && (
+              <>
+                <span className="text-[var(--border-strong)]">·</span>
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] border border-[var(--border-hairline)] text-[11px] text-[var(--text-secondary)]">
+                  {lang === "zh" ? "按发布顺序 0%–100%" : "Posted order 0%–100%"}
+                </span>
+              </>
+            )}
             {dominantNonNeutral && (
               <>
                 <span className="text-[var(--border-strong)]">·</span>
@@ -181,7 +192,7 @@ export function DeskHeader({
       {result.sparsity.is_sparse && result.sparsity.warnings.length > 0 && (
         <div className="shrink-0 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 flex items-center gap-2 text-xs text-amber-900 dark:text-amber-200">
           <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-          <span className="font-semibold shrink-0">{t.sparsityTitle}:</span>
+          <span className="font-semibold shrink-0">{unitLabels.sparsityTitle}:</span>
           <span className="truncate">{result.sparsity.warnings.join(" ")}</span>
         </div>
       )}

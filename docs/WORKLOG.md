@@ -4,6 +4,21 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-13T06:20:46-06:00` — Wall-Clock Chapter/Duration Fix, Context-Aware Labels & Error Normalization (Modal v11 Live)
+
+- **Base Pushed Commit**: `842805a` pushed to `origin/main` (`d13351b..842805a`).
+- **Files / Scope**: `api.py`, `youtube_tracks.py`, `web/src/lib/studioHelpers.ts`, `web/src/components/EmotionChart.tsx`, `web/src/components/DeskHeader.tsx`, `web/src/components/RightInspectorRail.tsx`, `web/src/components/CommentInspector.tsx`, `tests/test_api.py`, `tests/test_alignment.py`, `DanmakuCurve.ipynb`, `HANDOFF.md`, `docs/WORKLOG.md`.
+- **Key Changes & Decisions**:
+  1. **Wall-Clock Duration & Chapter/Heatmap Guard (`api.py`, `web/src/components/EmotionChart.tsx`)**: Split `bin_duration` (`100.0`) from `display_duration_sec` (preserving actual video length or `"0%–100%"` instead of `01:40`), skipped video-playback `heatmap`/`chapters` projection on `comments_wallclock` timelines (eliminating right-edge stacked labels at `95%–100%`), and deduplicated adjacent chapter labels (<2 bins apart) in `EmotionChart.tsx`.
+  2. **Dynamic Context-Aware Terminology (`web/src/lib/studioHelpers.ts` & Desk components)**: Added `getContentUnitLabels` to switch labels cleanly across `字幕`, `评论`, and `弹幕`, plus a `按发布顺序 0%–100%` badge in `DeskHeader.tsx`.
+  3. **Curly-Apostrophe Normalization (`youtube_tracks.py`)**: Normalized `\u2019` to `'` in `_summarize_keyless_error` so YouTube bot prompts consistently summarize cleanly.
+- **Verification**:
+  - Offline Python suite: **177 / 177 passed** (`41.96s`), plus **43 / 43** targeted `test_alignment.py` + `test_api.py` + `test_css_improvements.py` (`6.93s`) after curly-apostrophe fix.
+  - Frontend build: `web/` `.\node_modules\.bin\tsc.cmd -b && .\node_modules\.bin\vite.cmd build` (`17.98s`, `index.js` `147.74 kB` gzip) -> **0 errors**.
+  - Live Modal v11 `/api/health`: HTTP `200`, `capabilities.youtube_keyless: true`.
+
+---
+
 ## `2026-12-13T05:49:50-06:00` — Wall-Clock Timeline Fallback for Untimestamped YouTube Comments & Concise Keyless Errors (Modal v9 Live)
 
 - **Base Pushed Commit**: `d13351b` pushed to `origin/main` (`7f7a9c7..d13351b`).

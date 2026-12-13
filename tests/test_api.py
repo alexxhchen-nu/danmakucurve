@@ -790,13 +790,19 @@ def test_health_capabilities_and_keyless_youtube_analyze_with_server_fallback(mo
 
 
 def test_youtube_untimestamped_comments_fallback_to_wallclock_timeline(monkeypatch):
-    from youtube_tracks import TrackBundle
+    from youtube_tracks import ChapterMarker, HeatmapBin, TrackBundle
 
     def _fake_untimestamped(*args, **kwargs):
         return TrackBundle(
             video_id="4QO1Io4IrOE",
             title="Documentary Without Captions",
             duration_sec=600.0,
+            heatmap=[HeatmapBin(0.0, 300.0, 0.5), HeatmapBin(300.0, 600.0, 1.0)],
+            chapters=[
+                ChapterMarker(0.0, 120.0, "Chapter 1"),
+                ChapterMarker(120.0, 360.0, "Chapter 2"),
+                ChapterMarker(360.0, 600.0, "Chapter 3"),
+            ],
             untimestamped_comments=[
                 {"text": "哈哈太真实了", "published_at": 1700000000},
                 {"text": "为什么会这样？", "published_at": 1700005000},
@@ -818,6 +824,9 @@ def test_youtube_untimestamped_comments_fallback_to_wallclock_timeline(monkeypat
     assert resp.status_code == 200
     data = resp.json()
     assert data["meta"]["relative_progress"] is True
+    assert data["meta"]["duration_str"] == "10:00"
+    assert "chapters" not in data
+    assert "heatmap" not in data
     assert data["timeline"]["n_bins"] == 20
     assert data["timeline"]["axis_labels"][0].endswith("%")
     assert data["manifest"]["multitrack"]["primary_track"] == "comments_wallclock"

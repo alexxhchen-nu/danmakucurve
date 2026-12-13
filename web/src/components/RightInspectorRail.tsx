@@ -12,6 +12,7 @@ import type {
   PresetsResponse,
 } from "../types";
 import { getCopy } from "../i18n";
+import { getContentUnitLabels } from "../lib/studioHelpers";
 import { CommentInspector } from "./CommentInspector";
 import { PeakCards } from "./PeakCards";
 import { EmotionDonutCard } from "./EmotionDonutCard";
@@ -46,6 +47,7 @@ export function RightInspectorRail({
   onSelectBin,
 }: RightInspectorRailProps) {
   const t = getCopy(lang);
+  const unitLabels = getContentUnitLabels(result, lang);
 
   return (
     <aside
@@ -77,8 +79,8 @@ export function RightInspectorRail({
                 onSetInspectorTab("comments");
                 onSetInspectorCollapsed(false);
               }}
-              title={`${t.tabComments} (${result.meta.total.toLocaleString()})`}
-              aria-label={t.tabComments}
+              title={`${unitLabels.tabName} (${result.meta.total.toLocaleString()})`}
+              aria-label={unitLabels.tabName}
               className={`relative pressable w-9 h-9 rounded-lg flex items-center justify-center cursor-pointer ${
                 inspectorTab === "comments"
                   ? "bg-[var(--accent-soft)] text-[var(--accent-primary)]"
@@ -131,7 +133,7 @@ export function RightInspectorRail({
             <span className="inline-flex items-center gap-2 text-xs font-medium text-[var(--text-primary)] truncate">
               <MessageSquare className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" strokeWidth={1.8} />
               <span className="truncate">
-                {t.tabComments} ({result.meta.total.toLocaleString()}) · {t.tabPeaks} · {t.tabBreakdown}
+                {unitLabels.tabName} ({result.meta.total.toLocaleString()}) · {t.tabPeaks} · {t.tabBreakdown}
               </span>
             </span>
             <button
@@ -165,7 +167,7 @@ export function RightInspectorRail({
                     : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
-                {t.tabComments} {result.meta.total.toLocaleString()}
+                {unitLabels.tabName} {result.meta.total.toLocaleString()}
               </button>
               <button
                 type="button"

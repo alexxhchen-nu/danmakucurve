@@ -3,6 +3,7 @@ import { Search, X, Clock } from "lucide-react";
 import type { AnalyzeResponse, Lang } from "../types";
 import { getCopy, localizeLabel } from "../i18n";
 import { getContrastInk, resolveBadgeTextColor, resolveSeriesColor } from "../lib/palette";
+import { getContentUnitLabels } from "../lib/studioHelpers";
 
 interface CommentInspectorProps {
   result: AnalyzeResponse;
@@ -22,6 +23,7 @@ export function CommentInspector({
   docked = false,
 }: CommentInspectorProps) {
   const t = getCopy(lang);
+  const unitLabels = getContentUnitLabels(result, lang);
   const [selectedLabel, setSelectedLabel] = useState<string>("__all__");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
@@ -136,8 +138,8 @@ export function CommentInspector({
               setQuery(e.target.value);
               setPage(0);
             }}
-            placeholder={t.searchPlaceholder}
-            aria-label={t.searchPlaceholder}
+            placeholder={unitLabels.searchPlaceholder}
+            aria-label={unitLabels.searchPlaceholder}
             className="w-full min-h-[44px] sm:min-h-[34px] pl-8 pr-3 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent-primary)]"
           />
         </div>

@@ -1,21 +1,26 @@
 # HANDOFF.md — Live Session Handoff
 
-- **Last Updated**: `2026-12-13T05:49:50-06:00`
-- **Branch / Sync**: `main` (pushed YouTube `comments_wallclock` timeline fallback, concise error summaries, unified URL tab labels, plus Modal v9 live deployment on top of `d13351b`; live PyPI release remains `v1.4.3` @ `fe16d52`, tag `v1.4.3`)
+- **Last Updated**: `2026-12-13T06:20:46-06:00`
+- **Branch / Sync**: `main` (pushed wallclock chapter/heatmap guard, real video duration preservation, context-aware `评论`/`字幕`/`弹幕` terminology, curly-apostrophe error normalization, plus Modal v11 live deployment on top of `842805a`; live PyPI release remains `v1.4.3` @ `fe16d52`, tag `v1.4.3`)
 - **Latest Live Release**: `v1.4.3` (tag `v1.4.3` @ `fe16d52`)
   - Online Studio: https://danmakucurve-studio.pages.dev
-  - Default Live Cloud Backend (Modal): https://alexxhchen-nu--danmakucurve-api-danmakuapiservice-serve.us-east.modal.run (`version: "1.4.3"`, Modal v9 live with `capabilities: {multitrack: true, youtube_keyless: true, youtube_server_key: false, youtube_api: true}`)
+  - Default Live Cloud Backend (Modal): https://alexxhchen-nu--danmakucurve-api-danmakuapiservice-serve.us-east.modal.run (`version: "1.4.3"`, Modal v11 live with `capabilities: {multitrack: true, youtube_keyless: true, youtube_server_key: false, youtube_api: true}`)
   - PyPI: https://pypi.org/project/danmakucurve/1.4.3/
   - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.4.3
   - User Tutorial & Specs: `docs/tutorial.md`, `docs/web-deploy.md`, `docs/README.md`, `DESIGN.md`, `docs/releases/v1.4.3.md`, `docs/specs/0001-dynamic-category-discovery.md`, `docs/specs/0002-youtube-text-alignment-rfc.md`, `docs/dynamic-discovery-flow.html`
 - **Verification Baseline**:
-  - Offline tests: **177 / 177 passed** (`.venv\Scripts\python.exe -m pytest tests -q --tb=short --no-header`)
+  - Offline tests: **177 / 177 passed** (`.venv\Scripts\python.exe -m pytest tests -q --tb=short --no-header`, plus `43 / 43` targeted `test_alignment` + `test_api` + `test_css_improvements` after curly-apostrophe update)
   - Design Spec Lint: `npx @google/design.md lint DESIGN.md` **passed (exit 0)**
-  - Frontend build & audit: `web/` (`tsc -b && vite build` on Vite `8.4.2` / TS `7.0.2`) zero errors (`index.js` `147.14 kB` gzip + async `echarts.js` `199.03 kB` gzip + `EmotionChart.js` `4.30 kB` gzip); `npm audit --omit=dev` **0 vulnerabilities** (`echarts` `6.1.0`); Lighthouse **Accessibility 100 / Best Practices 100 / SEO 100 / Agentic Browsing 100** on both Desktop (`1440x900`) and Mobile (`390x844`, `0` undersized `<48x48` controls)
+  - Frontend build & audit: `web/` (`tsc -b && vite build` on Vite `8.4.2` / TS `7.0.2`) zero errors (`index.js` `147.74 kB` gzip + async `echarts.js` `199.03 kB` gzip + `EmotionChart.js` `4.34 kB` gzip); `npm audit --omit=dev` **0 vulnerabilities** (`echarts` `6.1.0`); Lighthouse **Accessibility 100 / Best Practices 100 / SEO 100 / Agentic Browsing 100** on both Desktop (`1440x900`) and Mobile (`390x844`, `0` undersized `<48x48` controls)
   - OpenSpec: **13 / 13 main specs passed** (`openspec validate --all --strict`, with `2026-12-13-youtube-multitrack-text` archived and `youtube-multitrack-overlay` merged)
   - GitHub Actions CI: Python 3.10, 3.11, 3.12 passing (`49075479120`); PyPI OIDC Trusted Publisher (`pypi` environment) verified live across `v1.1.0`..`v1.4.3` (`49075583852`)
 
 ## 1. What Is Complete & Shipped
+
+- **Wall-Clock Chapter/Duration Fix, Context-Aware Labels (`评论`/`字幕`/`弹幕`) & Error Normalization (Modal v11 live)**:
+  - **Wall-Clock Duration & Playback Overlay Guard (`api.py`, `web/src/components/EmotionChart.tsx`)**: Separated `bin_duration` (`100.0` for `comments_wallclock` percentage binning) from `display_duration_sec` (real video `duration_sec`, or `"0%–100%"` when unavailable) so `meta.duration_str` no longer renders a synthetic `01:40`. Excluded playback-second `heatmap` and `chapters` overlays from `comments_wallclock` responses to prevent clamping all chapters into the `95%–100%` bin, and deduplicated adjacent chapter labels within 2 bins in `EmotionChart.tsx`.
+  - **Context-Aware Unit Terminology (`web/src/lib/studioHelpers.ts`, `DeskHeader.tsx`, `RightInspectorRail.tsx`, `EmotionChart.tsx`, `CommentInspector.tsx`)**: Added `getContentUnitLabels(result, lang)` switching counts, chart hint, neutral filter, search placeholder, sparsity title, and inspector tab dynamically among `字幕`, `评论`, and `弹幕`, plus a `按发布顺序 0%–100%` badge on wallclock results.
+  - **Curly-Apostrophe Error Summary (`youtube_tracks.py`, `tests/test_alignment.py`, `tests/test_api.py`)**: Normalized `\u2019` to `'` in `_summarize_keyless_error` so YouTube bot prompts summarize cleanly; re-verified live Modal v11 `/api/health` (`youtube_keyless: true`), `177/177` + `43/43` pytest, and `tsc -b && vite build`.
 
 - **Wall-Clock Timeline Fallback, Concise Keyless Errors & Unified URL Tab Labels (Modal v9 live)**:
   - **Untimestamped Comment Fallback (`youtube_tracks.py`, `api.py`)**: Added `_parse_published_unix`, `TrackBundle.get_wallclock_comment_track`, and `comments_wallclock` resolution inside `TrackBundle.resolve_tracks()` so YouTube videos with captions disabled and no inline timestamps still analyze cleanly along a 0%–100% comment-publication timeline (`20` relative bins, disclosure notice appended to `manifest.multitrack.warnings`).

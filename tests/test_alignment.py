@@ -325,4 +325,9 @@ def test_wallclock_comment_track_and_clean_error_summary():
     assert bot_msg == "云端机房 IP 触发了 YouTube 人机校验"
     assert "--cookies" not in bot_msg
 
+    curly_bot_msg = _summarize_keyless_error(
+        RuntimeError("Sign in to confirm you\u2019re not a bot")
+    )
+    assert curly_bot_msg == "云端机房 IP 触发了 YouTube 人机校验"
+
 
