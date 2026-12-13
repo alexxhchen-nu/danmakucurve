@@ -335,7 +335,7 @@ export function DiscoveryReviewCard({
               type="button"
               disabled={loading || validCount < 2}
               onClick={onConfirm}
-              className="pressable inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-50 text-white text-sm font-medium cursor-pointer disabled:cursor-not-allowed"
+              className="pressable inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-50 text-[var(--accent-ink)] text-sm font-medium cursor-pointer disabled:cursor-not-allowed"
             >
               <span>{willReanalyze ? t.discoverConfirmBtn : t.saveCategoriesOnlyBtn}</span>
               {willReanalyze ? (

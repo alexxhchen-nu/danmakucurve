@@ -77,7 +77,7 @@ export function BrandIdentIntro({ lang, onComplete }: BrandIdentIntroProps) {
         transition: { duration: 0.28, ease: easings.exit },
       }}
       onClick={finishOnce}
-      className="ident-curtain fixed inset-0 z-50 flex flex-col items-center justify-center overflow-hidden bg-[#0e0b16] text-[#f5f3ff] select-none cursor-pointer"
+      className="ident-curtain fixed inset-0 z-50 flex flex-col items-center justify-center overflow-hidden bg-[#09090b] text-[#fafafa] select-none cursor-pointer"
     >
       {/* Screening-Room Radial Spotlight & Framing Hairlines */}
       <div
@@ -85,7 +85,7 @@ export function BrandIdentIntro({ lang, onComplete }: BrandIdentIntroProps) {
         className="pointer-events-none absolute inset-0"
         style={{
           background:
-            "radial-gradient(circle at 50% 45%, rgba(124, 58, 237, 0.26) 0%, rgba(8, 145, 178, 0.09) 34%, rgba(14, 11, 22, 0) 68%)",
+            "radial-gradient(circle at 50% 45%, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0.03) 34%, rgba(9, 9, 11, 0) 68%)",
         }}
       />
       <div
@@ -147,19 +147,19 @@ export function BrandIdentIntro({ lang, onComplete }: BrandIdentIntroProps) {
           >
             <defs>
               <linearGradient id="ident-arc-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#a78bfa" />
-                <stop offset="55%" stopColor="#7c3aed" />
-                <stop offset="100%" stopColor="#22d3ee" />
+                <stop offset="0%" stopColor="#ffffff" />
+                <stop offset="55%" stopColor="#a1a1aa" />
+                <stop offset="100%" stopColor="#e4e4e7" />
               </linearGradient>
               <linearGradient id="ident-crest-grad" x1="0%" y1="0%" x2="100%" y2="0%">
-                <stop offset="0%" stopColor="#8b5cf6" />
+                <stop offset="0%" stopColor="#a78bfa" />
                 <stop offset="48%" stopColor="#ffffff" />
-                <stop offset="72%" stopColor="#c4b5fd" />
+                <stop offset="72%" stopColor="#e4e4e7" />
                 <stop offset="100%" stopColor="#22d3ee" />
               </linearGradient>
               <linearGradient id="ident-area-grad" x1="0%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" stopColor="#8b5cf6" stopOpacity="0.42" />
-                <stop offset="100%" stopColor="#8b5cf6" stopOpacity="0" />
+                <stop offset="0%" stopColor="#ffffff" stopOpacity="0.22" />
+                <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
               </linearGradient>
               <clipPath id="ident-aperture-clip">
                 <circle cx="100" cy="100" r="59" />
@@ -172,7 +172,7 @@ export function BrandIdentIntro({ lang, onComplete }: BrandIdentIntroProps) {
               cy="100"
               r="76"
               fill="none"
-              stroke="#a78bfa"
+              stroke="#fafafa"
               strokeWidth="1.5"
               style={{ transformOrigin: "100px 100px" }}
               initial={{ opacity: 0, scale: 0.9 }}
@@ -192,7 +192,7 @@ export function BrandIdentIntro({ lang, onComplete }: BrandIdentIntroProps) {
                 cy="100"
                 r="85"
                 fill="none"
-                stroke="rgba(196, 181, 253, 0.28)"
+                stroke="rgba(255, 255, 255, 0.24)"
                 strokeWidth="1.2"
                 strokeDasharray="1.5 7.4"
               />
@@ -221,15 +221,15 @@ export function BrandIdentIntro({ lang, onComplete }: BrandIdentIntroProps) {
                 cx="100"
                 cy="100"
                 r="61"
-                fill="rgba(22, 18, 36, 0.88)"
-                stroke="rgba(245, 243, 255, 0.18)"
+                fill="rgba(18, 18, 21, 0.92)"
+                stroke="rgba(255, 255, 255, 0.20)"
                 strokeWidth="1.1"
               />
-              <line x1="100" y1="35" x2="100" y2="42" stroke="#c4b5fd" strokeWidth="1.5" strokeLinecap="round" />
-              <line x1="165" y1="100" x2="158" y2="100" stroke="rgba(245,243,255,0.32)" strokeWidth="1.2" strokeLinecap="round" />
-              <line x1="100" y1="165" x2="100" y2="158" stroke="rgba(245,243,255,0.32)" strokeWidth="1.2" strokeLinecap="round" />
-              <line x1="35" y1="100" x2="42" y2="100" stroke="rgba(245,243,255,0.32)" strokeWidth="1.2" strokeLinecap="round" />
-              <circle cx="100" cy="24" r="2.6" fill="#a78bfa" />
+              <line x1="100" y1="35" x2="100" y2="42" stroke="#fafafa" strokeWidth="1.5" strokeLinecap="round" />
+              <line x1="165" y1="100" x2="158" y2="100" stroke="rgba(255,255,255,0.32)" strokeWidth="1.2" strokeLinecap="round" />
+              <line x1="100" y1="165" x2="100" y2="158" stroke="rgba(255,255,255,0.32)" strokeWidth="1.2" strokeLinecap="round" />
+              <line x1="35" y1="100" x2="42" y2="100" stroke="rgba(255,255,255,0.32)" strokeWidth="1.2" strokeLinecap="round" />
+              <circle cx="100" cy="24" r="2.6" fill="#fafafa" />
             </motion.g>
 
             {/* Clipped Aperture: Signature Multi-Emotion Resonance Crest */}
@@ -294,7 +294,7 @@ export function BrandIdentIntro({ lang, onComplete }: BrandIdentIntroProps) {
                 animate={{ opacity: 1, scale: 1 }}
                 transition={{ ...springs.pop, delay: 0.38 }}
               >
-                <circle cx="100" cy="54" r="7" fill="rgba(167, 139, 250, 0.32)" />
+                <circle cx="100" cy="54" r="7" fill="rgba(255, 255, 255, 0.24)" />
                 <circle cx="100" cy="54" r="3.4" fill="#ffffff" />
               </motion.g>
             </g>
@@ -308,10 +308,10 @@ export function BrandIdentIntro({ lang, onComplete }: BrandIdentIntroProps) {
           transition={{ duration: 0.34, delay: 0.28, ease: easings.out }}
           className="mt-2 text-center space-y-1.5 px-4"
         >
-          <div className="font-display text-[28px] sm:text-[32px] leading-tight text-[#f5f3ff]">
+          <div className="font-display text-[28px] sm:text-[32px] leading-tight text-[#fafafa]">
             DanmakuCurve
           </div>
-          <div className="text-[13px] tabular-nums tracking-[0.16em] text-[#c4b5fd]">
+          <div className="text-[13px] tabular-nums tracking-[0.16em] text-[#a1a1aa]">
             {isZh ? "00:00 · 弹幕情绪放映室" : "00:00 · EMOTION SCREENING ROOM"}
           </div>
         </motion.div>
@@ -324,7 +324,7 @@ export function BrandIdentIntro({ lang, onComplete }: BrandIdentIntroProps) {
           e.stopPropagation();
           finishOnce();
         }}
-        className="pressable absolute bottom-7 min-h-[48px] min-w-[108px] px-4 py-2 rounded-full border border-[#453b66] bg-[#191526]/90 hover:border-[#8b5cf6] text-[13px] font-medium text-[#e9d5ff] hover:text-white cursor-pointer"
+        className="pressable absolute bottom-7 min-h-[48px] min-w-[108px] px-4 py-2 rounded-full border border-[#3f3f46] bg-[#121215]/90 hover:border-[#fafafa] text-[13px] font-medium text-[#e4e4e7] hover:text-white cursor-pointer"
       >
         {isZh ? "跳过片头" : "Skip Intro"}
       </button>

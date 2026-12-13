@@ -322,7 +322,7 @@ export function StartHomeStage({
             const f = e.dataTransfer.files?.[0];
             if (f) onSelectFile(f);
           }}
-          className={`rounded-2xl border bg-[var(--bg-surface)] p-3 sm:p-3.5 transition-colors shadow-[0_8px_30px_rgba(24,20,38,0.05)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.28)] ${
+          className={`rounded-2xl border bg-[var(--bg-surface)] p-3 sm:p-3.5 transition-colors shadow-[0_8px_30px_rgba(0,0,0,0.05)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.28)] ${
             dragging
               ? "border-[var(--accent-primary)] bg-[var(--accent-soft)]/30"
               : "border-[var(--border-hairline)] focus-within:border-[var(--border-strong)]"
@@ -460,7 +460,7 @@ export function StartHomeStage({
                   }}
                   className={`pressable min-h-[48px] sm:min-h-[34px] inline-flex items-center gap-1 px-2.5 sm:px-3 py-1 rounded-md cursor-pointer ${
                     isAutoTopic
-                      ? "bg-[var(--accent-primary)] text-white font-medium shadow-xs"
+                      ? "bg-[var(--accent-primary)] text-[var(--accent-ink)] font-medium shadow-xs"
                       : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   }`}
                 >
@@ -507,7 +507,7 @@ export function StartHomeStage({
                 onClick={onSubmitStart}
                 aria-label={t.runBtn}
                 title={canSubmit ? `${t.runBtn} (${t.ctrlEnterTip})` : t.runBtn}
-                className="pressable min-h-[48px] sm:min-h-[38px] px-4 py-2 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-35 text-white text-[13px] font-semibold inline-flex items-center gap-1.5 shadow-xs cursor-pointer disabled:cursor-not-allowed shrink-0"
+                className="pressable min-h-[48px] sm:min-h-[38px] px-4 py-2 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-35 text-[var(--accent-ink)] text-[13px] font-semibold inline-flex items-center gap-1.5 shadow-xs cursor-pointer disabled:cursor-not-allowed shrink-0"
               >
                 <Play className="w-3.5 h-3.5 fill-current shrink-0" />
                 <span>{t.runBtn}</span>

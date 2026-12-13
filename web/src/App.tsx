@@ -1074,7 +1074,7 @@ export default function App() {
             onClick={handleReturnStartHome}
             className="pressable min-h-[48px] sm:min-h-[36px] flex items-center gap-2.5 min-w-0 text-left cursor-pointer rounded-lg px-1"
           >
-            <div className="w-8 h-8 rounded-lg bg-[var(--accent-primary)] text-white flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-lg bg-[var(--accent-primary)] text-[var(--accent-ink)] flex items-center justify-center shrink-0">
               <Activity className="w-4 h-4" />
             </div>
             <div className="truncate">
@@ -1299,7 +1299,7 @@ export default function App() {
                       : t.reanalyzeBtn
                   }
                   aria-label={t.runBtn}
-                  className="relative pressable w-9 h-9 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-50 text-white flex items-center justify-center cursor-pointer disabled:cursor-not-allowed"
+                  className="relative pressable w-9 h-9 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-50 text-[var(--accent-ink)] flex items-center justify-center cursor-pointer disabled:cursor-not-allowed"
                 >
                   {loading ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -1517,7 +1517,7 @@ export default function App() {
                     }}
                     className={`pressable inline-flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-md cursor-pointer ${
                       taxonomyId === "__auto__"
-                        ? "bg-[var(--accent-primary)] text-white font-medium shadow-xs"
+                        ? "bg-[var(--accent-primary)] text-[var(--accent-ink)] font-medium shadow-xs"
                         : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     }`}
                   >
@@ -1868,7 +1868,7 @@ export default function App() {
                   data-testid="sidebar-analyze-btn"
                   disabled={loading || !canAnalyze}
                   onClick={() => executeAnalyze()}
-                  className={`pressable w-full py-2.5 px-4 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-45 text-white text-sm font-medium flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed ${
+                  className={`pressable w-full py-2.5 px-4 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-45 text-[var(--accent-ink)] text-sm font-medium flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed ${
                     hasPendingChanges && canAnalyze && !loading
                       ? "ring-2 ring-[var(--accent-primary)]/30 shadow-sm"
                       : ""

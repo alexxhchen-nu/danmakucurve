@@ -17,39 +17,41 @@
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-exit: cubic-bezier(0.55, 0, 1, 0.45);
 
-  /* Light Mode — Crisp Lavender-Alabaster & Signature DanmakuCurve Violet */
-  --bg-canvas: #f7f6fb;
+  /* Light Mode — High-Contrast Monochrome White & Editorial Ink */
+  --bg-canvas: #f8f8f8;
   --bg-surface: #ffffff;
-  --bg-subtle: #f0eef8;
-  --border-hairline: #e4e0f0;
-  --border-strong: #cbc3e3;
-  --text-primary: #181426;
-  --text-secondary: #514b66;
-  --text-muted: #625b78;
-  --accent-primary: #7c3aed;
-  --accent-hover: #6d28d9;
-  --accent-soft: rgba(124, 58, 237, 0.1);
-  --hero-bg: #7c3aed;
+  --bg-subtle: #f2f2f3;
+  --border-hairline: #e4e4e7;
+  --border-strong: #c7c7cc;
+  --text-primary: #09090b;
+  --text-secondary: #3f3f46;
+  --text-muted: #52525b;
+  --accent-primary: #111111;
+  --accent-hover: #27272a;
+  --accent-ink: #ffffff;
+  --accent-soft: rgba(9, 9, 11, 0.06);
+  --hero-bg: #111111;
   --hero-ink: #ffffff;
   --hero-muted: rgba(255, 255, 255, 0.86);
 }
 
 .dark {
-  /* Dark Mode — Deep Obsidian Violet & Luminous Lavender */
-  --bg-canvas: #110e1a;
-  --bg-surface: #191526;
-  --bg-subtle: #231e35;
-  --border-hairline: #302948;
-  --border-strong: #453b66;
-  --text-primary: #f5f3ff;
-  --text-secondary: #b6afcb;
-  --text-muted: #9d95b8;
-  --accent-primary: #8b5cf6;
-  --accent-hover: #7c3aed;
-  --accent-soft: rgba(139, 92, 246, 0.16);
-  --hero-bg: #6d28d9;
-  --hero-ink: #ffffff;
-  --hero-muted: rgba(255, 255, 255, 0.86);
+  /* Dark Mode — Pitch-Black Obsidian & Crisp White Ink */
+  --bg-canvas: #09090b;
+  --bg-surface: #121215;
+  --bg-subtle: #1c1c21;
+  --border-hairline: #27272a;
+  --border-strong: #3f3f46;
+  --text-primary: #fafafa;
+  --text-secondary: #c4c4cc;
+  --text-muted: #9a9aa6;
+  --accent-primary: #fafafa;
+  --accent-hover: #e4e4e7;
+  --accent-ink: #09090b;
+  --accent-soft: rgba(255, 255, 255, 0.1);
+  --hero-bg: #fafafa;
+  --hero-ink: #09090b;
+  --hero-muted: rgba(9, 9, 11, 0.72);
 }
 
 html,
@@ -90,7 +92,12 @@ p {
 }
 
 ::selection {
-  background: rgba(124, 58, 237, 0.2);
+  background: rgba(9, 9, 11, 0.14);
+  color: inherit;
+}
+
+.dark ::selection {
+  background: rgba(255, 255, 255, 0.22);
   color: inherit;
 }
 

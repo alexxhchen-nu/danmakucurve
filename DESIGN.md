@@ -4,24 +4,25 @@
 
 DanmakuCurve Studio turns high-density, time-aligned video comments (danmaku) into interactive emotion and topic curves. The interface behaves like a **Screening Room Launchpad on start**—calm, centered, and action-led—before unfolding into a **Timeline Editing Desk** once a corpus is loaded.
 
-- **Aesthetic Character**: Crisp editorial alabaster-lavender (`#F7F6FB`) in light mode and deep obsidian-violet (`#110E1A`) in dark mode, anchored by a single deliberate violet accent (`#7C3AED` / `#8B5CF6`).
-- **Spatial Principle**: On first open (`!result`), no sidebar form competes with the stage. One centered omnibox accepts links, drag-and-drop files, topic mode, and model selection, sitting directly above a live waveform gallery of real video curves. Once an analysis runs, the workspace expands into a collapsible two-column studio (`330px` ↔ `56px` rail + fluid timeline stage).
+- **Aesthetic Character**: High-contrast monochrome Black & White editorial chrome (`#F8F8F8` canvas / `#FFFFFF` surfaces / `#111111` primary ink CTA in light mode, and `#09090B` pitch-black canvas / `#121215` surfaces / `#FAFAFA` primary ink CTA in dark mode), letting vivid emotion data series pop cleanly against neutral surfaces.
+- **Spatial Principle**: On first open (`!result`), no sidebar form competes with the stage. One centered omnibox accepts links, drag-and-drop files, topic mode, and model selection, sitting directly above a live waveform gallery of real video curves. Once an analysis runs, the workspace expands into a collapsible three-column Editing Desk (`330px` ↔ `56px` left rail, fluid viewport-locked timeline stage, and sticky `360px` ↔ `56px` right 3-tab inspector rail).
 
 ## 2. Color Palette & Surface Tokens
 
 | Token | Light Mode | Dark Mode | Role & Contrast |
 |---|---|---|---|
-| `--bg-canvas` | `#F7F6FB` | `#110E1A` | Primary page canvas |
-| `--bg-surface` | `#FFFFFF` | `#191526` | Elevated cards, omnibox, and chart stage |
-| `--bg-subtle` | `#F0EEF8` | `#231E35` | Segmented pills, hover wells, and chips |
-| `--border-hairline` | `#E4E0F0` | `#302948` | `1px` structural hairline borders |
-| `--border-strong` | `#CBC3E3` | `#453B66` | Emphasized input focus / dropzone borders |
-| `--text-primary` | `#181426` | `#F5F3FF` | Primary ink (`> 13:1` WCAG AAA contrast) |
-| `--text-secondary` | `#514B66` | `#B6AFCB` | Supporting copy (`> 6.8:1` WCAG AA contrast) |
-| `--text-muted` | `#7B7491` | `#827A9B` | Metadata and timestamps (`>= 4.5:1` on surface) |
-| `--accent-primary` | `#7C3AED` | `#8B5CF6` | Primary CTA, active topic mode, focus ring |
-| `--accent-hover` | `#6D28D9` | `#7C3AED` | Interactive hover state |
-| `--accent-soft` | `rgba(124, 58, 237, 0.10)` | `rgba(139, 92, 246, 0.16)` | Active pill tint & subtle dropzone wash |
+| `--bg-canvas` | `#F8F8F8` | `#09090B` | Primary page canvas |
+| `--bg-surface` | `#FFFFFF` | `#121215` | Elevated cards, omnibox, and chart stage |
+| `--bg-subtle` | `#F2F2F3` | `#1C1C21` | Segmented pills, hover wells, and chips |
+| `--border-hairline` | `#E4E4E7` | `#27272A` | `1px` structural hairline borders |
+| `--border-strong` | `#C7C7CC` | `#3F3F46` | Emphasized input focus / dropzone borders |
+| `--text-primary` | `#09090B` | `#FAFAFA` | Primary ink (`> 18:1` WCAG AAA contrast) |
+| `--text-secondary` | `#3F3F46` | `#C4C4CC` | Supporting copy (`> 9.5:1` WCAG AAA contrast) |
+| `--text-muted` | `#52525B` | `#9A9AA6` | Metadata and timestamps (`>= 6.5:1` on surface) |
+| `--accent-primary` | `#111111` | `#FAFAFA` | Primary CTA, active topic mode, focus ring |
+| `--accent-hover` | `#27272A` | `#E4E4E7` | Interactive hover state |
+| `--accent-ink` | `#FFFFFF` | `#09090B` | High-contrast ink inside `--accent-primary` buttons |
+| `--accent-soft` | `rgba(9, 9, 11, 0.06)` | `rgba(255, 255, 255, 0.10)` | Active pill tint & subtle dropzone wash |
 
 ### Semantic Series Palette
 - **Joy / High-Energy**: `#7C3AED`
@@ -51,7 +52,7 @@ Maximum two font families across the entire application, using `font-variant-num
   - Pills, Buttons & Inputs: `8px–10px` (`rounded-lg`)
 - **Surface Depth & Translucency**:
   - Sticky header uses `backdrop-filter: blur(12px)` over `color-mix(in srgb, var(--bg-surface) 90%, transparent)` separated by a `1px` `--border-hairline`.
-  - Start omnibox uses a `1px` `--border-hairline` with soft elevation (`0 8px 30px rgba(24, 20, 38, 0.05)` in light mode, `0 12px 32px rgba(0, 0, 0, 0.28)` in dark mode), sharpening to `--accent-primary` on focus or file drag-over.
+  - Start omnibox uses a `1px` `--border-hairline` with soft elevation (`0 8px 30px rgba(0, 0, 0, 0.05)` in light mode, `0 12px 32px rgba(0, 0, 0, 0.28)` in dark mode), sharpening to `--accent-primary` on focus or file drag-over.
 
 ## 5. Motion & Interaction Tokens
 
@@ -67,9 +68,9 @@ All animations animate `transform` and `opacity` only, honoring `prefers-reduced
 ## 6. Component Specifications & Accessibility
 
 0. **Opening Brand Ident (`BrandIdentIntro`)**:
-   - Full-viewport obsidian screening curtain (`#0E0B16`) rendered once per session on cold entry (`sessionStorage`), instantly skippable via click, `Escape`, `Enter`, or `Space` (`>= 48x48` mobile skip control), and replayable on demand by clicking the top-left brand emblem while on Start Home.
+   - Full-viewport pitch-black screening curtain (`#09090B`) rendered once per session on cold entry (`sessionStorage`), instantly skippable via click, `Escape`, `Enter`, or `Space` (`>= 48x48` mobile skip control), and replayable on demand by clicking the top-left brand emblem while on Start Home.
 1. **Start-Only Omnibox (`StartHomeStage`)**:
-   - Centered container (`max-width: 760px`) accepting Bilibili URLs / BV IDs on Enter or click, plus drag-and-drop or file picker for `.xml`, `.csv`, `.json`, and `.jsonl`.
+   - Centered container (`max-width: 760px`) accepting Bilibili URLs / BV IDs plus drag-and-drop or file picker for `.xml`, `.csv`, `.json`, and `.jsonl`, surfacing a staged readiness strip before explicit Start Analysis (`Ctrl+Enter` shortcut or primary CTA button).
    - Bottom inline control bar houses `+ 上传文件`, strictly 3 emotion classification modes (`[默认情绪 | 自动识别 | 手动]` backed by GoEmotions × Cowen & Keltner × DLUT Chinese Emotion Ontology), inline options tray, and circular submit button.
 2. **Waveform Preview Gallery**:
    - Responsive 3-column grid (`max-width: 980px`) displaying real pre-computed emotion sparklines, peak timestamp badges, comment counts, and authentic danmaku quotes.

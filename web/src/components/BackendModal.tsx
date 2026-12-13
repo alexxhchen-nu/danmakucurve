@@ -803,7 +803,7 @@ export function BackendModal({
                     ? handleConnectBiliServerOnly()
                     : handleAutoConnectAndSave())
                 }
-                className="pressable px-3.5 py-2 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                className="pressable px-3.5 py-2 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] text-xs font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
               >
                 {busy
                   ? "..."
@@ -1045,8 +1045,10 @@ export function BackendModal({
                       }`}
                     >
                       <span
-                        className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                          advancedOpen ? "translate-x-[18px]" : "translate-x-[2px]"
+                        className={`inline-block h-4 w-4 transform rounded-full transition-transform ${
+                          advancedOpen
+                            ? "translate-x-[18px] bg-[var(--accent-ink)]"
+                            : "translate-x-[2px] bg-white"
                         }`}
                       />
                     </button>

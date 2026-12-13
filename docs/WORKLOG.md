@@ -4,6 +4,20 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-12T20:15:00-06:00` — High-Contrast Monochrome Black & White Chrome Theme
+
+- **Files / Scope**: `web/src/index.css`, `web/index.html`, `web/src/App.tsx`, `web/src/components/StartHomeStage.tsx`, `web/src/components/DiscoveryReviewCard.tsx`, `web/src/components/BackendModal.tsx`, `web/src/components/EmotionChart.tsx`, `web/src/components/BrandIdentIntro.tsx`, `DESIGN.md`, `docs/studio_preview.png`, `HANDOFF.md`, `docs/WORKLOG.md`.
+- **Key Changes & Decisions**:
+  1. Switched UI surface & chrome tokens from lavender-purple to high-contrast Monochrome Black & White (`#f8f8f8` / `#ffffff` / `#111111` light; `#09090b` / `#121215` / `#fafafa` dark) and introduced `--accent-ink` (`#ffffff` light / `#09090b` dark) across all `--accent-primary` buttons and toggles so dark-mode CTAs invert cleanly without white-on-white regressions.
+  2. Neutralized ECharts chrome (total bars, markArea selection band, `dataZoom` slider, tooltip border, PNG export background) and `BrandIdentIntro` obsidian curtain while keeping all semantic emotion series colors vivid so curves, peaks, and emotion tags contrast sharply.
+  3. Updated `DESIGN.md` color tokens and refreshed `docs/studio_preview.png` (`1440x900 @ 2x`).
+- **Verification**:
+  - Frontend build: `web/` `.\node_modules\.bin\tsc.cmd -b && .\node_modules\.bin\vite.cmd build` (`vite v8.4.2`, `index.js` `139.88 kB` gzip + `echarts.js` `195.16 kB` gzip) -> **0 errors**.
+  - Offline suite & OpenSpec: **154 / 154 passed** (`pytest tests -q`), **12 / 12 passed** (`openspec validate --all --strict`).
+  - Headless Chrome CDP contrast & visual audit: `rgb(255, 255, 255)` on `rgb(17, 17, 17)` (light CTA), `rgb(9, 9, 11)` on `rgb(250, 250, 250)` (dark CTA & dark modal CTA), `0` overflow on `1440x900` (`900/900`) and `1366x768` (`768/768`), `0` console/page errors.
+
+---
+
 ## `2026-12-12T20:00:00-06:00` — Explicit Configure -> Start Analysis Flow & Staged Config Tracking
 
 - **Files / Scope**: `web/src/i18n.ts`, `web/src/components/DiscoveryReviewCard.tsx`, `web/src/components/StartHomeStage.tsx`, `web/src/App.tsx`, `HANDOFF.md`, `docs/WORKLOG.md`.
