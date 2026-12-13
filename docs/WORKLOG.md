@@ -4,6 +4,20 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-13T01:02:00-06:00` — Frontend Studio Modularization, Docs Index & YouTube Non-Danmaku Text RFC
+
+- **Files / Scope**: `web/src/lib/studioHelpers.ts`, `web/src/components/StudioHeader.tsx`, `web/src/components/LeftConfigSidebar.tsx`, `web/src/components/DeskHeader.tsx`, `web/src/components/RightInspectorRail.tsx`, `web/src/App.tsx`, `docs/specs/0002-youtube-text-alignment-rfc.md`, `docs/README.md`, `docs/scaling-roadmap.md`, `HANDOFF.md`, `docs/WORKLOG.md`.
+- **Key Changes & Decisions**:
+  1. **Zero-Regression `App.tsx` Modularization**: Extracted pure Studio helpers/constants (`DEFAULT_CUSTOM_ROWS`, `TAXONOMY_DISPLAY`, `providerShortName`, `cleanSampleTitle`, `buildSourceKey`, `buildConfigKey`) into `web/src/lib/studioHelpers.ts` and split `App.tsx` (2,475 -> 1,203 lines) into four cohesive layout components (`StudioHeader`, `LeftConfigSidebar`, `DeskHeader`, `RightInspectorRail`), preserving all CSS classes, `data-testid` hooks, refs, and keyboard shortcuts. Root `.py` modules remain untouched during `v1.4.x` to preserve `tests/test_packaging.py` and `make_notebook.py` compatibility.
+  2. **YouTube Non-Danmaku Text Research & Architecture RFC**: Created `docs/specs/0002-youtube-text-alignment-rfc.md` (`Draft / RFC`) documenting the 4-layer YouTube VOD text/signal model (Transcript/Captions, Timestamped Comments, Untimestamped Wall-clock vs Semantic Alignment, and `heatmap` / Chapters), 2025–2026 datacenter IP-block constraints and dual-track ingestion (YouTube Data API v3 BYO key + local `yt-dlp` / `.srt` / `.vtt` / `.info.json` upload), the `v2.0` `src/danmakucurve/` packaging blueprint, and an explicit In-Place `v2.0` vs New Independent Repository decision matrix.
+  3. **Docs Index & Roadmap Consolidation**: Added `docs/README.md` indexing all guides, design/architecture docs, specs, CSS methodology notes, and releases (`v1.0.0`–`v1.4.3`), and refreshed `docs/scaling-roadmap.md` to the `v1.4.3` baseline with a Section 6 pointer to RFC `0002`.
+- **Verification**:
+  - Frontend build: `web/` `.\node_modules\.bin\tsc.cmd -b && .\node_modules\.bin\vite.cmd build` (`index.js` `142.90 kB` gzip + `echarts.js` `195.16 kB` gzip) -> **0 errors**.
+  - Offline suite & OpenSpec: **154 / 154 passed** (`pytest tests -q --tb=short --no-header`), **12 / 12 passed** (`openspec validate --all --strict`).
+  - Headless Chrome CDP (`verify_prompt_composer.mjs` & `verify_flexoki_palette.mjs` against freshly built `web/dist`): confirmed `1440x900` (`scrollH: 900`) and `1366x768` (`scrollH: 768`) zero scroll overflow, `PromptComposer` focus/paste/clear in Light & Dark modes, Desk tabs (`comments` / `peaks` / `breakdown`), sidebar & modal controls, `/favicon.svg?v=4` HTTP `200`, and `0` console/page errors.
+
+---
+
 ## `2026-12-13T00:16:00-06:00` — Release `v1.4.3` (PyPI OIDC, GitHub Release, Cloudflare Pages & Modal Sync)
 
 - **Commits / Tag**: `fe16d52` (`chore(release): prepare DanmakuCurve v1.4.3`), annotated tag `v1.4.3` (encompassing `279fb85`, `a399c8e`, `d6269be`, `56c172f`, `b4c7120`, `6dfed0d`, `fe16d52`).

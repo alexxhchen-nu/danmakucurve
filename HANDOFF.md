@@ -1,21 +1,23 @@
 # HANDOFF.md — Live Session Handoff
 
-- **Last Updated**: `2026-12-13T00:16:00-06:00`
-- **Branch / Sync**: `main` (release `v1.4.3` @ `fe16d52`, tag `v1.4.3`)
+- **Last Updated**: `2026-12-13T01:02:00-06:00`
+- **Branch / Sync**: `main` (release `v1.4.3` @ `fe16d52`, tag `v1.4.3`; local cleanup & RFC ready on `main`)
 - **Latest Live Release**: `v1.4.3` (tag `v1.4.3` @ `fe16d52`)
   - Online Studio: https://danmakucurve-studio.pages.dev
   - Default Live Cloud Backend (Modal): https://alexxhchen-nu--danmakucurve-api-danmakuapiservice-serve.us-east.modal.run (`version: "1.4.3"`)
   - PyPI: https://pypi.org/project/danmakucurve/1.4.3/
   - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.4.3
-  - User Tutorial & Specs: `docs/tutorial.md`, `docs/web-deploy.md`, `DESIGN.md`, `docs/releases/v1.4.3.md`, `docs/specs/0001-dynamic-category-discovery.md`, `docs/dynamic-discovery-flow.html`
+  - User Tutorial & Specs: `docs/tutorial.md`, `docs/web-deploy.md`, `docs/README.md`, `DESIGN.md`, `docs/releases/v1.4.3.md`, `docs/specs/0001-dynamic-category-discovery.md`, `docs/specs/0002-youtube-text-alignment-rfc.md`, `docs/dynamic-discovery-flow.html`
 - **Verification Baseline**:
   - Offline tests: **154 / 154 passed** (`.venv\Scripts\python.exe -m pytest tests -q`)
   - Design Spec Lint: `npx @google/design.md lint DESIGN.md` **passed (exit 0)**
-  - Frontend build & audit: `web/` (`tsc -b && vite build` on Vite `8.4.2` / TS `7.0.2`) zero errors (`index.js` `140.87 kB` gzip + async `echarts.js` `195.16 kB` gzip); `npm audit --omit=dev` **0 vulnerabilities** (`echarts` `6.1.0`); Lighthouse **Accessibility 100 / Best Practices 100 / SEO 100 / Agentic Browsing 100** on both Desktop (`1440x900`) and Mobile (`390x844`, `0` undersized `<48x48` controls)
+  - Frontend build & audit: `web/` (`tsc -b && vite build` on Vite `8.4.2` / TS `7.0.2`) zero errors (`index.js` `142.90 kB` gzip + async `echarts.js` `195.16 kB` gzip); `npm audit --omit=dev` **0 vulnerabilities** (`echarts` `6.1.0`); Lighthouse **Accessibility 100 / Best Practices 100 / SEO 100 / Agentic Browsing 100** on both Desktop (`1440x900`) and Mobile (`390x844`, `0` undersized `<48x48` controls)
   - OpenSpec: **12 / 12 main specs passed** (`openspec validate --all --strict`)
   - GitHub Actions CI: Python 3.10, 3.11, 3.12 passing (`49075479120`); PyPI OIDC Trusted Publisher (`pypi` environment) verified live across `v1.1.0`..`v1.4.3` (`49075583852`)
 
 ## 1. What Is Complete & Shipped
+
+- **Frontend Studio Modularization & YouTube Non-Danmaku Text RFC (post-`v1.4.3` on `main`, uncommitted -> committing locally)**: Extracted pure Studio helpers (`web/src/lib/studioHelpers.ts`) and split `web/src/App.tsx` (2,475 -> 1,203 lines) into `web/src/components/StudioHeader.tsx`, `web/src/components/LeftConfigSidebar.tsx`, `web/src/components/DeskHeader.tsx`, and `web/src/components/RightInspectorRail.tsx` with zero visual or behavioral changes (`tsc -b && vite build` zero errors, 154/154 `pytest` passed, 12/12 `openspec validate --all --strict` passed, and full headless Chrome CDP regression checks passed at `1440x900` & `1366x768` with zero console/page errors). Authored `docs/specs/0002-youtube-text-alignment-rfc.md` (covering YouTube 4-layer text/signal model, 2025–2026 rate-limit/IP-block dual-track ingestion, Python `v2.0` `src/danmakucurve/` layout, and In-Place `v2.0` vs New Repo decision matrix), added `docs/README.md`, and refreshed `docs/scaling-roadmap.md`.
 
 - **v1.4.3 (`fe16d52`, tag `v1.4.3`)**: Synced and released Explicit Configure -> Start UX (`279fb85`), Monochrome B&W UI Chrome (`a399c8e`), SPEED Retro-Pop Dual-Mode Data Palette & obsidian multi-wave Favicon/`BrandMark` (`d6269be`, `56c172f`, `b4c7120`), and Composable Start `PromptComposer` (`6dfed0d`) to PyPI (`https://pypi.org/project/danmakucurve/1.4.3/`, `bdist_wheel` + `sdist` via OIDC `49075583852`), GitHub Releases (`docs/releases/v1.4.3.md`), Cloudflare Pages Studio, and Modal (`version: "1.4.3"` + SPEED `/api/presets` verified live).
 
@@ -43,7 +45,8 @@
 
 ## 2. Next Up (Active Backlog)
 
-1. **All v1.4.x Studio + Modal + PyPI Smoke Milestones Complete**: Live Studio (`https://danmakucurve-studio.pages.dev`) now connects by default to Modal (`https://alexxhchen-nu--danmakucurve-api-danmakuapiservice-serve.us-east.modal.run`). Optional next step: attach a Modal GPU (`MODAL_GPU=T4 modal deploy modal_app.py`) if server-side Qwen2.5 inference is desired without user API keys.
+1. **YouTube Non-Danmaku Text & `v2.0` Scope Decision**: Review the 3 open questions in `docs/specs/0002-youtube-text-alignment-rfc.md` (video-timeline dual-track alignment vs wall-clock comment discourse; YouTube Data API v3 + `.srt`/`.vtt`/`.info.json` import; `v2.0` package restructuring vs new repository) and decide whether to push this cleanup commit to `origin/main` first.
+2. **All v1.4.x Studio + Modal + PyPI Smoke Milestones Complete**: Live Studio (`https://danmakucurve-studio.pages.dev`) now connects by default to Modal (`https://alexxhchen-nu--danmakucurve-api-danmakuapiservice-serve.us-east.modal.run`). Optional next step: attach a Modal GPU (`MODAL_GPU=T4 modal deploy modal_app.py`) if server-side Qwen2.5 inference is desired without user API keys.
 
 ## 3. Known Environment & Operational Quirks
 

@@ -6,8 +6,8 @@
 
 ## 1. 当前项目状态与实测视频基线
 
-- **已具备能力（v1.0.0）**：平台无关语料导入（`importers.py`，支持 B 站 XML、通用 CSV 与 JSONL）、外部 YAML 标签体系与三套内置模板（`taxonomy.py`、`taxonomies/*.yaml`）、按时长自适应分箱 / 0%–100% 相对进度轴 / 稀疏度告警 / 白话峰值摘要（`curve.py`）、自动生成实验复现清单 `run_manifest.json`（`manifest.py`）、本地 SQLite 抓取与文本软概率缓存（`cache.py`）、批量并发与 `--resume` 断点续跑（`batch.py`）、5 类及自定义标签 softmax 软概率导出（`llm_label.py`）、脱敏元数据保留（`danmaku.py`）、跨垂类抽样与信度评测（`validate.py`）、Gradio 零代码网页版与标准打包（`app.py`、`pyproject.toml`）、Colab 自动显存选型笔记本（`DanmakuCurve.ipynb`）。
-- **离线测试覆盖**：70 项 `pytest` 全量通过。
+- **已具备能力（v1.4.3 当前基线）**：平台无关语料导入（`importers.py`，支持 B 站 XML、通用 CSV 与 JSONL）、跨平台适配器（`adapters.py`，YouTube Live Chat / Twitch VOD / Niconico）、外部 YAML 标签体系与三套内置模板（`taxonomy.py`、`taxonomies/*.yaml`）、两阶段多语句向量动态类别发现与保序余弦软概率打分（`discover.py`、`fastembed` ONNX + `embedding_cache`）、按时长自适应分箱 / 0%–100% 相对进度轴 / 稀疏度告警 / 白话峰值摘要（`curve.py`）、自动生成实验复现清单 `run_manifest.json`（`manifest.py`）、本地 SQLite WAL 缓存与断点续跑（`cache.py`、`batch.py`）、5 类及自定义标签 softmax 软概率导出（`llm_label.py`、`vllm_label.py`）、可选 CPU 轻量学生蒸馏与比例校准（`distill.py`、`calibrate.py`、`validate.py`）、React + ECharts 零滚动现代 Web Studio（`web/`）与 FastAPI / Modal 无服务器云端后端（`api.py`、`modal_app.py`）、Gradio 零代码网页版与标准 PyPI 打包（`app.py`、`pyproject.toml`）、Colab 自动显存选型笔记本（`DanmakuCurve.ipynb`）。
+- **离线测试与规范校验覆盖**：154 项 `pytest` 全量通过，12 份 OpenSpec 主规范 `openspec validate --all --strict` 全量通过。
 
 ### 已验证视频时长与弹幕密度对照
 
@@ -82,3 +82,9 @@
 - [x] **结果解读体验优化**：在情绪曲线与表格旁提供更直观的读图引导、峰值原因定位提示和面向非技术用户的结论解读模块。
 - [x] **交互流程与完整用户旅程（User Journey）**：梳理从首次打开页面、零门槛体验样例、导入个人数据、切换语言/模式到导出复用的完整路径，完善空状态、加载态与报错引导。
 - [x] **动态类别发现与自适应标签推荐（Future Tech）**：升级为两阶段流程——先对视频弹幕做轻量主题与情绪探测，自动发现并列出候选分类（不再局限于固定模板），再由用户确认或微调后执行全量打分。
+
+---
+
+## 6. 下一阶段演进决策入口：YouTube 非弹幕文本与 `v2.0` 架构评估
+
+面向普通 YouTube 点播视频（字幕转录 + 带时间戳评论 + 无时间戳评论语义对齐 / 发布时间轴 + 重播热力图 `heatmap`）的方法论调研、2025 至 2026 年网络风控双轨方案、Python `src/danmakucurve/` 模块重构蓝图，以及「留在当前仓库升级 `v2.0` vs 另开独立仓库」的评估矩阵已汇总至 [docs/specs/0002-youtube-text-alignment-rfc.md](./specs/0002-youtube-text-alignment-rfc.md)（Status: Draft / RFC），待开放问题拍板后启动实施。

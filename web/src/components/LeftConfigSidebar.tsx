@@ -1,0 +1,838 @@
+import { useRef } from "react";
+import {
+  Cat,
+  ChevronDown,
+  Database,
+  FileJson,
+  Link2,
+  Loader2,
+  Music2,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Pencil,
+  Play,
+  PlugZap,
+  Server,
+  SlidersHorizontal,
+  Sparkles,
+  Trees,
+  Upload,
+  Wand2,
+} from "lucide-react";
+import type {
+  AnalyzeResponse,
+  BackendType,
+  CustomTaxonomyRow,
+  DiscoverResponse,
+  HealthResponse,
+  Lang,
+  PresetsResponse,
+  SourceType,
+} from "../types";
+import { getCopy, localizeLabel } from "../i18n";
+import { resolveSeriesColor } from "../lib/palette";
+import { cleanSampleTitle, providerShortName, TAXONOMY_DISPLAY } from "../lib/studioHelpers";
+import { downloadManifest } from "../utils/export";
+
+function SampleIcon({ id, active }: { id: string; active?: boolean }) {
+  const cls = `w-4 h-4 ${active ? "text-[var(--accent-primary)]" : "text-[var(--text-secondary)]"}`;
+  if (id === "sample_hajimi") return <Music2 className={cls} strokeWidth={1.8} />;
+  if (id === "sample_cat_house") return <Cat className={cls} strokeWidth={1.8} />;
+  if (id === "sample_mountain_water") return <Trees className={cls} strokeWidth={1.8} />;
+  return <Sparkles className={cls} strokeWidth={1.8} />;
+}
+
+export interface LeftConfigSidebarProps {
+  lang: Lang;
+  dark: boolean;
+  sidebarCollapsed: boolean;
+  sourceType: SourceType;
+  sampleId: string;
+  bilibiliUrl: string;
+  uploadedFile: File | null;
+  presets: PresetsResponse;
+  taxonomyId: string;
+  customRows: CustomTaxonomyRow[];
+  discoverMaxCategories: number;
+  focusedTaxLabel: string | null;
+  settingsOpen: boolean;
+  binMode: "auto" | "custom";
+  binSecInput: string;
+  relativeProgress: boolean;
+  titleOverride: string;
+  backend: BackendType;
+  modelName: string;
+  extApiBaseUrl: string;
+  extModelName: string;
+  health: HealthResponse | null;
+  connectionState: "checking" | "connected" | "demo";
+  isUniversalAiActive: boolean;
+  loading: boolean;
+  discoverLoading: boolean;
+  discoveryResult: DiscoverResponse | null;
+  result: AnalyzeResponse | null;
+  canAnalyze: boolean;
+  hasPendingChanges: boolean;
+  stagedSourceDiffersFromResult: boolean;
+  onSetSidebarCollapsed: (collapsed: boolean) => void;
+  onSetSourceType: (src: SourceType) => void;
+  onSelectSample: (sampleId: string) => void;
+  onChangeBilibiliUrl: (url: string) => void;
+  onSelectFile: (file: File | null) => void;
+  onSetTaxonomyId: (taxId: string) => void;
+  onSetDiscoverMaxCategories: (n: number) => void;
+  onSetFocusedTaxLabel: (next: string | null | ((prev: string | null) => string | null)) => void;
+  onSetDiscoveryReviewOpen: (open: boolean) => void;
+  onToggleSettingsOpen: () => void;
+  onSetBinMode: (mode: "auto" | "custom") => void;
+  onSetBinSecInput: (val: string) => void;
+  onSetRelativeProgress: (val: boolean) => void;
+  onSetTitleOverride: (val: string) => void;
+  onOpenBackendModal: () => void;
+  onExecuteAnalyze: (override?: { sourceType?: SourceType; sampleId?: string }) => void;
+}
+
+export function LeftConfigSidebar({
+  lang,
+  dark,
+  sidebarCollapsed,
+  sourceType,
+  sampleId,
+  bilibiliUrl,
+  uploadedFile,
+  presets,
+  taxonomyId,
+  customRows,
+  discoverMaxCategories,
+  focusedTaxLabel,
+  settingsOpen,
+  binMode,
+  binSecInput,
+  relativeProgress,
+  titleOverride,
+  backend,
+  modelName,
+  extApiBaseUrl,
+  extModelName,
+  health,
+  connectionState,
+  isUniversalAiActive,
+  loading,
+  discoverLoading,
+  result,
+  canAnalyze,
+  hasPendingChanges,
+  stagedSourceDiffersFromResult,
+  onSetSidebarCollapsed,
+  onSetSourceType,
+  onSelectSample,
+  onChangeBilibiliUrl,
+  onSelectFile,
+  onSetTaxonomyId,
+  onSetDiscoverMaxCategories,
+  onSetFocusedTaxLabel,
+  onSetDiscoveryReviewOpen,
+  onToggleSettingsOpen,
+  onSetBinMode,
+  onSetBinSecInput,
+  onSetRelativeProgress,
+  onSetTitleOverride,
+  onOpenBackendModal,
+  onExecuteAnalyze,
+}: LeftConfigSidebarProps) {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const t = getCopy(lang);
+
+  return (
+    <div
+      className={`space-y-4 lg:sticky lg:top-[70px] lg:max-h-[calc(100vh-88px)] overflow-x-hidden ${
+        sidebarCollapsed
+          ? "lg:overflow-y-hidden"
+          : "lg:overflow-y-auto lg:overscroll-contain"
+      }`}
+    >
+      <aside
+        className={`rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden ${
+          sidebarCollapsed ? "px-3.5 py-2.5 lg:p-2" : "p-4"
+        }`}
+      >
+        {/* Mobile Compact Collapsed Bar */}
+        {sidebarCollapsed && (
+          <div className="flex lg:hidden items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-primary)] truncate">
+              <Database className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" strokeWidth={1.8} />
+              <span className="truncate">
+                {sourceType === "sample"
+                  ? cleanSampleTitle(
+                      (presets?.samples.find((s) => s.id === sampleId)?.[
+                        lang === "zh" ? "title_zh" : "title_en"
+                      ] || t.tabSample)
+                    )
+                  : sourceType === "bilibili"
+                  ? bilibiliUrl.trim() || t.tabBilibili
+                  : uploadedFile?.name || t.tabUpload}
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={() => onSetSidebarCollapsed(false)}
+              title={t.expandPanel}
+              aria-label={t.expandPanel}
+              className="pressable min-h-[40px] px-2.5 rounded-lg inline-flex items-center gap-1 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer shrink-0"
+            >
+              <PanelLeftOpen className="w-4 h-4" strokeWidth={1.8} />
+              <span>{t.sourceHeading}</span>
+            </button>
+          </div>
+        )}
+
+        {/* Desktop Collapsed 56px Icon Rail */}
+        {sidebarCollapsed && (
+          <div className="hidden lg:flex flex-col items-center gap-2 py-1">
+            <button
+              type="button"
+              onClick={() => onSetSidebarCollapsed(false)}
+              title={t.expandPanel}
+              aria-label={t.expandPanel}
+              className="pressable w-9 h-9 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+            >
+              <PanelLeftOpen className="w-4 h-4" strokeWidth={1.8} />
+            </button>
+
+            <div className="w-5 h-px bg-[var(--border-hairline)] my-0.5" />
+
+            {(
+              [
+                { id: "sample", label: t.tabSample, icon: Sparkles },
+                { id: "bilibili", label: t.tabBilibili, icon: Link2 },
+                { id: "upload", label: t.tabUpload, icon: Upload },
+              ] as const
+            ).map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => {
+                  onSetSourceType(id);
+                  onSetSidebarCollapsed(false);
+                }}
+                title={label}
+                aria-label={label}
+                className={`pressable w-9 h-9 rounded-lg flex items-center justify-center cursor-pointer ${
+                  sourceType === id
+                    ? "bg-[var(--accent-soft)] text-[var(--accent-primary)]"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                }`}
+              >
+                <Icon className="w-4 h-4" strokeWidth={1.8} />
+              </button>
+            ))}
+
+            <div className="w-5 h-px bg-[var(--border-hairline)] my-0.5" />
+
+            <button
+              type="button"
+              disabled={loading || !canAnalyze}
+              onClick={() => onExecuteAnalyze()}
+              title={
+                !result || stagedSourceDiffersFromResult
+                  ? t.runBtn
+                  : hasPendingChanges
+                  ? t.reanalyzeChangedBtn
+                  : t.reanalyzeBtn
+              }
+              aria-label={t.runBtn}
+              className="relative pressable w-9 h-9 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-50 text-[var(--accent-ink)] flex items-center justify-center cursor-pointer disabled:cursor-not-allowed"
+            >
+              {loading ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Play className="w-4 h-4 fill-current" />
+              )}
+              {hasPendingChanges && canAnalyze && !loading && (
+                <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-[var(--bg-surface)]" />
+              )}
+            </button>
+          </div>
+        )}
+
+        {/* Full Controls Content */}
+        <div className={`space-y-4 ${sidebarCollapsed ? "hidden" : ""}`}>
+          {/* 1. Data Source */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+                <Database className="w-3.5 h-3.5 text-[var(--text-muted)]" strokeWidth={1.8} />
+                <span>{t.sourceHeading}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => onSetSidebarCollapsed(true)}
+                title={t.collapsePanel}
+                aria-label={t.collapsePanel}
+                className="pressable inline-flex items-center justify-center w-8 h-8 lg:w-7 lg:h-7 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+              >
+                <PanelLeftClose className="w-4 h-4" strokeWidth={1.8} />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1 rounded-lg bg-[var(--bg-subtle)] p-1 text-xs">
+              {(
+                [
+                  { id: "sample", label: t.tabSample, icon: Sparkles },
+                  { id: "bilibili", label: t.tabBilibili, icon: Link2 },
+                  { id: "upload", label: t.tabUpload, icon: Upload },
+                ] as const
+              ).map(({ id, label, icon: Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => onSetSourceType(id)}
+                  className={`pressable flex items-center justify-center gap-1 py-1.5 rounded-md cursor-pointer ${
+                    sourceType === id
+                      ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium shadow-xs"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{label}</span>
+                </button>
+              ))}
+            </div>
+
+            {sourceType === "sample" && (
+              <div className="space-y-2">
+                <p className="text-[11px] text-[var(--text-muted)]">{t.sampleHint}</p>
+                <div className="space-y-1.5">
+                  {(presets?.samples || []).map((s) => {
+                    const isActive = sampleId === s.id;
+                    const displayTitle = cleanSampleTitle(
+                      lang === "zh" ? s.title_zh : s.title_en
+                    );
+                    const category = lang === "zh" ? s.category_zh : s.category_en;
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => onSelectSample(s.id)}
+                        className={`card-lift w-full text-left px-3 py-2.5 rounded-xl border text-xs cursor-pointer flex items-center gap-3 ${
+                          isActive
+                            ? "border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--text-primary)]"
+                            : "border-[var(--border-hairline)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] text-[var(--text-secondary)]"
+                        }`}
+                      >
+                        <span
+                          className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                            isActive ? "bg-[var(--bg-surface)]" : "bg-[var(--bg-subtle)]"
+                          }`}
+                        >
+                          <SampleIcon id={s.id} active={isActive} />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block font-medium text-[var(--text-primary)] truncate">
+                            {displayTitle}
+                          </span>
+                          <span className="flex items-center gap-2 text-[11px] text-[var(--text-muted)] mt-0.5 tabular-nums">
+                            <span>{category}</span>
+                            <span className="opacity-50">/</span>
+                            <span>{s.bvid}</span>
+                          </span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {sourceType === "bilibili" && (
+              <div className="space-y-1.5">
+                <input
+                  type="text"
+                  value={bilibiliUrl}
+                  onChange={(e) => onChangeBilibiliUrl(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      if ((e.ctrlKey || e.metaKey) && bilibiliUrl.trim() && !loading) {
+                        onExecuteAnalyze({ sourceType: "bilibili" });
+                      } else {
+                        e.currentTarget.blur();
+                      }
+                    }
+                  }}
+                  placeholder={t.bilibiliPlaceholder}
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
+                />
+                <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                  {t.bilibiliHint}
+                </p>
+              </div>
+            )}
+
+            {sourceType === "upload" && (
+              <div className="space-y-1.5">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".xml,.csv,.jsonl,.ndjson,.json"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0] || null;
+                    onSelectFile(f);
+                  }}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const f = e.dataTransfer.files?.[0];
+                    if (f) {
+                      onSelectFile(f);
+                    }
+                  }}
+                  className="pressable w-full rounded-lg border border-dashed border-[var(--border-strong)] bg-[var(--bg-subtle)]/60 hover:bg-[var(--bg-subtle)] hover:border-[var(--accent-primary)] px-3 py-5 text-center cursor-pointer"
+                >
+                  <Upload className="w-5 h-5 mx-auto text-[var(--accent-primary)] mb-1.5" />
+                  <div className="text-xs font-medium text-[var(--text-primary)] truncate">
+                    {uploadedFile ? uploadedFile.name : t.uploadDrop}
+                  </div>
+                  <div className="text-[11px] text-[var(--text-muted)] mt-1">
+                    {uploadedFile
+                      ? `${(uploadedFile.size / 1024).toFixed(1)} KB`
+                      : t.uploadHint}
+                  </div>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Strictly 3 Emotion Modes right on the sidebar: Default / Auto-Detect / Manual */}
+          <div className="pt-2 border-t border-[var(--border-hairline)] space-y-1.5">
+            <div className="text-xs font-semibold text-[var(--text-primary)]">
+              {t.taxonomyHeading}
+            </div>
+            <div className="grid grid-cols-3 gap-1 rounded-lg bg-[var(--bg-subtle)] p-1 text-xs">
+              <button
+                type="button"
+                disabled={loading || discoverLoading}
+                onClick={() => {
+                  onSetTaxonomyId("zh_danmaku_5");
+                  onSetDiscoveryReviewOpen(false);
+                }}
+                className={`pressable py-1.5 px-1.5 rounded-md cursor-pointer ${
+                  taxonomyId !== "__auto__" && taxonomyId !== "__custom__"
+                    ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium shadow-xs"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                {lang === "zh" ? "默认情绪" : "Default"}
+              </button>
+              <button
+                type="button"
+                disabled={loading || discoverLoading}
+                onClick={() => {
+                  onSetTaxonomyId("__auto__");
+                  onSetDiscoveryReviewOpen(false);
+                }}
+                className={`pressable inline-flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-md cursor-pointer ${
+                  taxonomyId === "__auto__"
+                    ? "bg-[var(--accent-primary)] text-[var(--accent-ink)] font-medium shadow-xs"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <Wand2 className="w-3 h-3 shrink-0" />
+                <span>{lang === "zh" ? "自动识别" : "Auto"}</span>
+              </button>
+              <button
+                type="button"
+                disabled={loading || discoverLoading}
+                onClick={() => {
+                  onSetTaxonomyId("__custom__");
+                  onSetDiscoveryReviewOpen(true);
+                }}
+                className={`pressable inline-flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-md cursor-pointer ${
+                  taxonomyId === "__custom__"
+                    ? "bg-[var(--bg-surface)] text-[var(--accent-primary)] font-medium shadow-xs"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <Pencil className="w-3 h-3 shrink-0" />
+                <span>{lang === "zh" ? "手动" : "Manual"}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Single Universal Model / GPU / Server Connection Card right on sidebar */}
+          <div className="pt-2 border-t border-[var(--border-hairline)] space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[var(--text-primary)]">
+                {lang === "zh" ? "算力与模型" : "Model & Compute"}
+              </span>
+              <span className="text-[11px] text-[var(--text-muted)] truncate max-w-[165px]">
+                {isUniversalAiActive
+                  ? `${providerShortName(extApiBaseUrl)} · ${extModelName}`
+                  : backend === "hf" || backend === "vllm"
+                  ? `GPU · ${modelName.split("/").pop()}`
+                  : backend === "semantic" && health?.backends.includes("semantic")
+                  ? lang === "zh"
+                    ? "双语句向量"
+                    : "Semantic"
+                  : connectionState === "connected"
+                  ? lang === "zh"
+                    ? "已连后端"
+                    : "Connected"
+                  : lang === "zh"
+                  ? "内置快速词表"
+                  : "Built-in Fast"}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenBackendModal}
+              className={`pressable w-full flex items-center justify-between gap-2 py-2 px-3 rounded-lg border text-xs cursor-pointer ${
+                isUniversalAiActive || connectionState === "connected"
+                  ? "border-[var(--accent-primary)]/40 bg-[var(--accent-soft)]/60 text-[var(--text-primary)] font-medium"
+                  : "border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+              }`}
+            >
+              <span className="inline-flex items-center gap-1.5 truncate">
+                <PlugZap className="w-3.5 h-3.5 shrink-0 text-[var(--accent-primary)]" />
+                <span className="truncate">
+                  {lang === "zh"
+                    ? "接入任意模型 / 显卡 / 服务"
+                    : "Connect Any Model / GPU / Server"}
+                </span>
+              </span>
+              <Server className="w-3.5 h-3.5 shrink-0 text-[var(--text-muted)]" />
+            </button>
+          </div>
+
+          {/* 2. Collapsible More Options */}
+          <div className="pt-2 border-t border-[var(--border-hairline)]">
+            <button
+              type="button"
+              onClick={onToggleSettingsOpen}
+              className="pressable w-full flex items-center justify-between gap-2 py-1 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <SlidersHorizontal
+                  className="w-3.5 h-3.5 text-[var(--text-muted)]"
+                  strokeWidth={1.8}
+                />
+                <span>{t.settingsToggle}</span>
+              </span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                  settingsOpen ? "rotate-180" : ""
+                }`}
+              />
+            </button>
+
+            {settingsOpen && (
+              <div className="animate-stage-enter space-y-3.5 pt-3">
+                {/* Category Template & Auto-Discovery */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-[11px] font-medium text-[var(--text-secondary)]">
+                      {lang === "zh" ? "情绪分类模式" : "Emotion Mode"}
+                    </label>
+                    <div className="flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
+                      <span>{t.discoverMaxCountLabel}</span>
+                      <select
+                        value={discoverMaxCategories}
+                        onChange={(e) => onSetDiscoverMaxCategories(Number(e.target.value))}
+                        className="px-1.5 py-0.5 rounded border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)] tabular-nums"
+                      >
+                        {[4, 5, 6, 7].map((n) => (
+                          <option key={n} value={n}>
+                            {n}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <select
+                    value={
+                      taxonomyId === "__auto__" || taxonomyId === "__custom__"
+                        ? taxonomyId
+                        : "zh_danmaku_5"
+                    }
+                    onChange={(e) => {
+                      onSetTaxonomyId(e.target.value);
+                    }}
+                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
+                  >
+                    <option value="zh_danmaku_5">
+                      {lang === "zh"
+                        ? "默认五情绪（开心 / 惊讶 / 感动 / 愤怒 / 无感）"
+                        : "Default (5 Basic Emotions)"}
+                    </option>
+                    <option value="__auto__">
+                      {lang === "zh"
+                        ? "自动识别细分情绪（GoEmotions × 大连理工本体）"
+                        : "Auto-Detect Fine Emotions"}
+                    </option>
+                    <option value="__custom__">
+                      {lang === "zh" ? "手动自定义情绪词表" : "Manual Custom Emotions"}
+                    </option>
+                  </select>
+
+                  {taxonomyId === "__auto__" && (
+                    <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                      {lang === "zh"
+                        ? "将基于标准心理学情感本体库自动识别本视频观众的细分情绪；出图后可随时微调名称与代表词。"
+                        : "Automatically identifies fine-grained viewer emotions from this video's comments."}
+                    </p>
+                  )}
+
+                  {taxonomyId !== "__custom__" &&
+                    (() => {
+                      const activeTax = presets?.taxonomies.find(
+                        (tx) => tx.id === taxonomyId
+                      );
+                      const meta = TAXONOMY_DISPLAY[taxonomyId];
+                      if (!activeTax) return null;
+                      return (
+                        <div className="rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-hairline)] px-3 py-2 space-y-1.5">
+                          <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                            {meta
+                              ? lang === "zh"
+                                ? meta.descZh
+                                : meta.descEn
+                              : activeTax.description}
+                          </p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {activeTax.labels.map((lab) => {
+                              const color = resolveSeriesColor(
+                                activeTax.colors[lab],
+                                dark,
+                                lab === activeTax.default_label
+                              );
+                              const isFocused = focusedTaxLabel === lab;
+                              return (
+                                <button
+                                  key={lab}
+                                  type="button"
+                                  onMouseEnter={() => onSetFocusedTaxLabel(lab)}
+                                  onFocus={() => onSetFocusedTaxLabel(lab)}
+                                  onClick={() =>
+                                    onSetFocusedTaxLabel((prev) => (prev === lab ? null : lab))
+                                  }
+                                  className={`pressable inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full border cursor-pointer ${
+                                    isFocused
+                                      ? "bg-[var(--accent-soft)] border-[var(--accent-primary)] text-[var(--accent-primary)] font-medium"
+                                      : "bg-[var(--bg-surface)] border-[var(--border-hairline)] text-[var(--text-primary)]"
+                                  }`}
+                                >
+                                  <span
+                                    className="w-1.5 h-1.5 rounded-full shrink-0"
+                                    style={{ backgroundColor: color }}
+                                  />
+                                  <span>{localizeLabel(lab, lang)}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                          {(() => {
+                            const targetLab =
+                              focusedTaxLabel && activeTax.labels.includes(focusedTaxLabel)
+                                ? focusedTaxLabel
+                                : activeTax.labels[0];
+                            if (!targetLab) return null;
+                            const desc = activeTax.descriptions[targetLab] || "";
+                            const exs = activeTax.examples[targetLab]?.slice(0, 5) || [];
+                            if (!desc && exs.length === 0) return null;
+                            return (
+                              <div className="rounded-md bg-[var(--bg-surface)] border border-[var(--border-hairline)] px-2.5 py-1.5 text-[11px] space-y-1">
+                                <div className="flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
+                                  <span
+                                    className="w-2 h-2 rounded-full shrink-0"
+                                    style={{
+                                      backgroundColor: resolveSeriesColor(
+                                        activeTax.colors[targetLab],
+                                        dark,
+                                        targetLab === activeTax.default_label
+                                      ),
+                                    }}
+                                  />
+                                  <span>{localizeLabel(targetLab, lang)}</span>
+                                  {desc && (
+                                    <span className="font-normal text-[var(--text-secondary)]">
+                                      · {desc}
+                                    </span>
+                                  )}
+                                </div>
+                                {exs.length > 0 && (
+                                  <div className="flex flex-wrap items-center gap-1 text-[10px] text-[var(--text-muted)]">
+                                    <span>{lang === "zh" ? "代表弹幕：" : "Examples:"}</span>
+                                    {exs.map((ex) => (
+                                      <span
+                                        key={ex}
+                                        className="px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--text-secondary)]"
+                                      >
+                                        {ex}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })()}
+                        </div>
+                      );
+                    })()}
+
+                  {taxonomyId === "__custom__" && (
+                    <div className="rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-hairline)] px-3 py-2 space-y-2">
+                      <div className="flex flex-wrap gap-1.5">
+                        {customRows.map((row, i) => (
+                          <span
+                            key={i}
+                            className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)]"
+                          >
+                            <span
+                              className="w-1.5 h-1.5 rounded-full shrink-0"
+                              style={{
+                                backgroundColor: resolveSeriesColor(
+                                  row.color,
+                                  dark,
+                                  Boolean(row.is_default)
+                                ),
+                              }}
+                            />
+                            <span>{row.label || t.colLabel}</span>
+                          </span>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onSetDiscoveryReviewOpen(true)}
+                        className="pressable w-full inline-flex items-center justify-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:border-[var(--accent-primary)] text-[var(--accent-primary)] cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        <span>{t.editCustomRowsBtn}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Time Interval */}
+                <div className="space-y-1.5 pt-2 border-t border-[var(--border-hairline)]">
+                  <label className="block text-[11px] font-medium text-[var(--text-secondary)]">
+                    {t.binSecLabel}
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={binMode}
+                      onChange={(e) => onSetBinMode(e.target.value as "auto" | "custom")}
+                      className="flex-1 px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)]"
+                    >
+                      <option value="auto">{t.binAuto}</option>
+                      <option value="custom">{t.binCustom}</option>
+                    </select>
+                    {binMode === "custom" && (
+                      <input
+                        type="number"
+                        min={1}
+                        max={600}
+                        value={binSecInput}
+                        onChange={(e) => onSetBinSecInput(e.target.value)}
+                        className="w-20 px-2.5 py-1.5 text-xs font-mono-num rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]"
+                      />
+                    )}
+                  </div>
+                  <label className="flex items-start gap-2 text-[11px] text-[var(--text-secondary)] pt-1 cursor-pointer leading-snug">
+                    <input
+                      type="checkbox"
+                      checked={relativeProgress}
+                      onChange={(e) => onSetRelativeProgress(e.target.checked)}
+                      className="accent-[var(--accent-primary)] mt-0.5"
+                    />
+                    <span>{t.relativeProgress}</span>
+                  </label>
+                </div>
+
+                <div className="space-y-1 pt-2 border-t border-[var(--border-hairline)]">
+                  <label className="block text-[11px] font-medium text-[var(--text-secondary)]">
+                    {t.titleOverrideLabel}
+                  </label>
+                  <input
+                    type="text"
+                    value={titleOverride}
+                    onChange={(e) => onSetTitleOverride(e.target.value)}
+                    placeholder={t.titleOverridePlaceholder}
+                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)]"
+                  />
+                </div>
+
+                {result && (
+                  <button
+                    type="button"
+                    onClick={() => downloadManifest(result)}
+                    className="pressable w-full inline-flex items-center justify-center gap-1.5 text-[11px] font-medium px-3 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-canvas)] text-[var(--text-secondary)] cursor-pointer"
+                  >
+                    <FileJson className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                    <span>{t.exportManifest}</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Explicit Staged Config Status & Primary CTA (always visible) */}
+          <div className="space-y-2 pt-1">
+            {hasPendingChanges && canAnalyze && !loading && (
+              <div
+                data-testid="sidebar-pending-banner"
+                className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[var(--accent-soft)]/70 border border-[var(--accent-primary)]/25 text-[11px] text-[var(--text-primary)] leading-snug"
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent-primary)] shrink-0" />
+                <span>
+                  {!result || stagedSourceDiffersFromResult
+                    ? t.readyToAnalyzeHint
+                    : t.pendingChangesHint}
+                </span>
+              </div>
+            )}
+            <button
+              type="button"
+              data-testid="sidebar-analyze-btn"
+              disabled={loading || !canAnalyze}
+              onClick={() => onExecuteAnalyze()}
+              className={`pressable w-full py-2.5 px-4 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-45 text-[var(--accent-ink)] text-sm font-medium flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed ${
+                hasPendingChanges && canAnalyze && !loading
+                  ? "ring-2 ring-[var(--accent-primary)]/30 shadow-sm"
+                  : ""
+              }`}
+            >
+              {loading ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>{t.runningBtn}</span>
+                </>
+              ) : (
+                <>
+                  <Play className="w-3.5 h-3.5 fill-current shrink-0" />
+                  <span>
+                    {!result || stagedSourceDiffersFromResult
+                      ? t.runBtn
+                      : hasPendingChanges
+                      ? t.reanalyzeChangedBtn
+                      : t.reanalyzeBtn}
+                  </span>
+                </>
+              )}
+            </button>
+          </div>
+
+          <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+            {t.nonPoliticalNote}
+          </p>
+        </div>
+      </aside>
+    </div>
+  );
+}
