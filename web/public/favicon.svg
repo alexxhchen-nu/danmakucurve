@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <defs>
+    <linearGradient id="dc-fav-grad" x1="3" y1="16" x2="29" y2="16" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ff9914" />
+      <stop offset="48%" stop-color="#ffffff" />
+      <stop offset="100%" stop-color="#00e5d1" />
+    </linearGradient>
+    <linearGradient id="dc-fav-fill" x1="16" y1="8" x2="16" y2="25" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+    </linearGradient>
+  </defs>
+  <rect x="0.5" y="0.5" width="31" height="31" rx="7.5" fill="#09090b" stroke="#27272a" />
+  <line x1="4" y1="23" x2="28" y2="23" stroke="#3f3f46" stroke-width="1" stroke-dasharray="1.5 2" />
+  <path
+    d="M4 22.5 C9 22.5, 11 19, 13.5 19 C15.2 19, 16.5 21.5, 19 20.5 C22 19.3, 24.5 14, 28 16.5"
+    stroke="#4fa3ff"
+    stroke-width="1.4"
+    stroke-opacity="0.82"
+    stroke-linecap="round"
+  />
+  <path
+    d="M4 21.5 C8.5 21, 10.5 15.5, 13 16.5 C15 17.3, 17 12.5, 19.5 13 C22.5 13.6, 24.5 19.5, 28 18"
+    stroke="#00e5d1"
+    stroke-width="1.7"
+    stroke-opacity="0.9"
+    stroke-linecap="round"
+  />
+  <path
+    d="M4 21.5 C8.5 21.5, 10.5 17.5, 12.5 17.5 C14.2 17.5, 15 8.5, 16.5 8.5 C18 8.5, 19.2 17, 21.5 16.5 C24 16, 25.5 12, 28 14.5 L28 24.5 L4 24.5 Z"
+    fill="url(#dc-fav-fill)"
+  />
+  <path
+    d="M4 21.5 C8.5 21.5, 10.5 17.5, 12.5 17.5 C14.2 17.5, 15 8.5, 16.5 8.5 C18 8.5, 19.2 17, 21.5 16.5 C24 16, 25.5 12, 28 14.5"
+    stroke="url(#dc-fav-grad)"
+    stroke-width="2.4"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <circle cx="16.5" cy="8.5" r="2.1" fill="#ff9914" />
+  <circle cx="16.5" cy="8.5" r="0.9" fill="#ffffff" />
+</svg>

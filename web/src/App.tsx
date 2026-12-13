@@ -1,7 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, MotionConfig } from "motion/react";
 import {
-  Activity,
   AlertCircle,
   AlertTriangle,
   Cat,
@@ -70,6 +69,7 @@ import { EmotionDonutCard } from "./components/EmotionDonutCard";
 import { DiscoveryReviewCard } from "./components/DiscoveryReviewCard";
 import { StartHomeStage } from "./components/StartHomeStage";
 import { BrandIdentIntro } from "./components/BrandIdentIntro";
+import { BrandMark } from "./components/BrandMark";
 import { runWithViewTransition } from "./lib/motion";
 import { resolveSeriesColor } from "./lib/palette";
 import { useAnimatedNumber } from "./hooks/useAnimatedNumber";
@@ -78,10 +78,10 @@ import { DEFAULT_PRESETS } from "./defaultPresets";
 const EmotionChart = lazy(() => import("./components/EmotionChart"));
 
 const DEFAULT_CUSTOM_ROWS: CustomTaxonomyRow[] = [
-  { label: "开心", description: "笑声、玩梗、赞美", examples: "哈哈,笑死,太强了", color: "#8e6a00" },
-  { label: "惊讶", description: "震惊、不可思议", examples: "卧槽,离谱,惊呆", color: "#1d7870" },
-  { label: "感动", description: "温暖、致敬、泪目", examples: "泪目,好暖,破防", color: "#205ea6" },
-  { label: "无感", description: "中性或日常打卡", examples: "打卡,路过", color: "#878580" },
+  { label: "开心", description: "笑声、玩梗、赞美", examples: "哈哈,笑死,太强了", color: "#c24d00" },
+  { label: "惊讶", description: "震惊、不可思议", examples: "卧槽,离谱,惊呆", color: "#007d8a" },
+  { label: "感动", description: "温暖、致敬、泪目", examples: "泪目,好暖,破防", color: "#0052e5" },
+  { label: "无感", description: "中性或日常打卡", examples: "打卡,路过", color: "#71717a" },
 ];
 
 const TAXONOMY_DISPLAY: Record<
@@ -1075,9 +1075,7 @@ export default function App() {
             onClick={handleReturnStartHome}
             className="pressable min-h-[48px] sm:min-h-[36px] flex items-center gap-2.5 min-w-0 text-left cursor-pointer rounded-lg px-1"
           >
-            <div className="w-8 h-8 rounded-lg bg-[var(--accent-primary)] text-[var(--accent-ink)] flex items-center justify-center shrink-0">
-              <Activity className="w-4 h-4" />
-            </div>
+            <BrandMark className="w-8 h-8" />
             <div className="truncate">
               <div className="flex items-baseline gap-2">
                 <span className="font-display text-base text-[var(--text-primary)]">

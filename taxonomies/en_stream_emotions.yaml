@@ -6,23 +6,23 @@ labels:
   - name: Joy
     description: Laughter, amusement, hype, praise, affection
     examples: [lol, lmao, haha, pog, love this, wholesome]
-    color: "#8e6a00"
+    color: "#c24d00"
   - name: Surprise
     description: Shock, disbelief, amazement, impressive skill
     examples: [omg, wtf, no way, insane, woah]
-    color: "#1d7870"
+    color: "#007d8a"
   - name: Moved
     description: Emotional, heartwarming, gratitude, nostalgia, tears
     examples: [crying, heartwarming, respect, thank you, nostalgic]
-    color: "#205ea6"
+    color: "#0052e5"
   - name: Anger
     description: Frustration, criticism, annoyance, hostility
     examples: [terrible, worst, scam, hate, trash]
-    color: "#af3029"
+    color: "#d41145"
   - name: Neutral
     description: Plain factual comment, question, or greeting without clear emotion
     examples: [first, hello, what song is this]
-    color: "#878580"
+    color: "#71717a"
 priority: [Moved, Anger, Surprise, Joy]
 spam_pattern: '^(first|here|hi|hello|test|\.+)$'
 fixed_rules:

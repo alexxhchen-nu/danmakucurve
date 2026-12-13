@@ -1,47 +1,51 @@
 export const FLEXOKI_SERIES_LIGHT = [
-  "#8e6a00", // warm ochre
-  "#1d7870", // ink teal
-  "#205ea6", // cobalt blue
-  "#af3029", // ink crimson
-  "#a02f6f", // editorial magenta
-  "#bc5215", // burnt terracotta
-  "#5e7508", // moss green
-  "#5e409d", // deep plum
+  "#c24d00", // vivid tangerine
+  "#007d8a", // electric cyan-teal
+  "#0052e5", // electric cobalt
+  "#d41145", // signal crimson
+  "#0d8528", // vivid emerald
+  "#b8008f", // vivid magenta
+  "#5229e0", // electric indigo
+  "#c91818", // signal vermilion
 ] as const;
 
 export const FLEXOKI_SERIES_DARK = [
-  "#d0a215", // ochre 400
-  "#3aa99f", // cyan 400
-  "#4e92cc", // blue 400
-  "#da594e", // crimson 400
-  "#ce5d97", // magenta 400
-  "#da702c", // orange 400
-  "#879a39", // green 400
-  "#8b7ec8", // purple 400
+  "#ff9914", // vivid tangerine dark
+  "#00e5d1", // electric cyan-teal dark
+  "#4fa3ff", // electric cobalt dark
+  "#ff4d79", // signal crimson dark
+  "#3be05b", // vivid emerald dark
+  "#ff5cd6", // vivid magenta dark
+  "#9e7bff", // electric indigo dark
+  "#ff5a52", // signal vermilion dark
 ] as const;
 
-export const FLEXOKI_NEUTRAL_LIGHT = "#878580";
-export const FLEXOKI_NEUTRAL_DARK = "#9f9d96";
+export const VIVID_SERIES_LIGHT = FLEXOKI_SERIES_LIGHT;
+export const VIVID_SERIES_DARK = FLEXOKI_SERIES_DARK;
+
+export const FLEXOKI_NEUTRAL_LIGHT = "#71717a";
+export const FLEXOKI_NEUTRAL_DARK = "#a1a1aa";
 
 const LIGHT_TO_DARK_MAP: Record<string, string> = {
-  "#8e6a00": "#d0a215",
-  "#1d7870": "#3aa99f",
-  "#205ea6": "#4e92cc",
-  "#af3029": "#da594e",
-  "#a02f6f": "#ce5d97",
-  "#bc5215": "#da702c",
-  "#5e7508": "#879a39",
-  "#5e409d": "#8b7ec8",
-  "#878580": "#9f9d96",
-  "#a1a1aa": "#9f9d96",
-  "#94a3b8": "#9f9d96",
+  "#c24d00": "#ff9914",
+  "#007d8a": "#00e5d1",
+  "#0052e5": "#4fa3ff",
+  "#d41145": "#ff4d79",
+  "#0d8528": "#3be05b",
+  "#b8008f": "#ff5cd6",
+  "#5229e0": "#9e7bff",
+  "#c91818": "#ff5a52",
+  "#71717a": "#a1a1aa",
+  "#878580": "#a1a1aa",
+  "#a1a1aa": "#a1a1aa",
+  "#94a3b8": "#a1a1aa",
 };
 
-const NEUTRAL_HEX_SET = new Set(["#878580", "#a1a1aa", "#94a3b8", "#9f9d96"]);
+const NEUTRAL_HEX_SET = new Set(["#71717a", "#878580", "#a1a1aa", "#94a3b8", "#9f9d96"]);
 
 /**
  * Resolve a series hex color for the active light/dark chrome.
- * Only canonical Flexoki Light inks and neutral baselines are auto-mapped to Dark 400;
+ * Only canonical palette inks and neutral baselines are auto-mapped for Dark Studio;
  * arbitrary user-picked custom hexes are preserved untouched.
  */
 export function resolveSeriesColor(

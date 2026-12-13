@@ -24,20 +24,20 @@ DanmakuCurve Studio turns high-density, time-aligned video comments (danmaku) in
 | `--accent-ink` | `#FFFFFF` | `#09090B` | High-contrast ink inside `--accent-primary` buttons |
 | `--accent-soft` | `rgba(9, 9, 11, 0.06)` | `rgba(255, 255, 255, 0.10)` | Active pill tint & subtle dropzone wash |
 
-### Semantic Series Palette (Flexoki Dual-Mode Print Inks)
-Derived from `agy-ANKS` (`anti-ai-palette` / Flexoki MIT) and verified for OKLab perceptual separation (min `dE_OK >= 0.133`), Deuteranopia colorblind safety (`>= 0.11`), and WCAG AA contrast (`>= 4.5:1`). Light Studio, YAML taxonomies, and Matplotlib PNG curves use the canonical `Light 600–650` inks; Dark Studio automatically resolves to the matching `Dark 400` inks (`web/src/lib/palette.ts`) and adapts solid badge ink via `getContrastInk()`.
+### Semantic Series Palette (High-Saturation Vivid Dual-Mode)
+Engineered for maximum contrast against DanmakuCurve's Monochrome Black & White UI chrome (`#FFFFFF` Light / `#121215` Dark), with high OKLCH chroma (`0.16–0.25`), WCAG AA contrast (`>= 4.5:1`), and zero violet-slop dominance (`web/src/lib/palette.ts`). Solid colored badges and peak pins automatically adapt ink via `getContrastInk()`, and the navbar / browser tab brand emblem (`BrandMark.tsx` & `web/public/favicon.svg`) renders the multi-wave resonance crest over an obsidian `#09090B` square.
 
-| Slot | Emotion / Role | Light / Canonical Ink | Dark 400 Ink |
+| Slot | Emotion / Role | Light Ink (`#FFFFFF` surface, YAML & Matplotlib) | Dark Vivid Ink (`#121215` surface) |
 |---|---|---|---|
-| 0 | `开心` / `Joy` / `Insight` (Warm Ochre) | `#8E6A00` | `#D0A215` |
-| 1 | `惊讶` / `Surprise` / `Question` (Ink Teal) | `#1D7870` | `#3AA99F` |
-| 2 | `感动` / `Moved` / `Engagement` (Cobalt Blue) | `#205EA6` | `#4E92CC` |
-| 3 | `愤怒` / `Anger` / `Confused` (Ink Crimson) | `#AF3029` | `#DA594E` |
-| 4 | Extra Series 5 (Editorial Magenta) | `#A02F6F` | `#CE5D97` |
-| 5 | Extra Series 6 (Burnt Terracotta) | `#BC5215` | `#DA702C` |
-| 6 | Extra Series 7 (Moss Green) | `#5E7508` | `#879A39` |
-| 7 | Extra Series 8 (Deep Plum) | `#5E409D` | `#8B7EC8` |
-| Neutral | `无感` / `Neutral` / Baseline (Warm Stone) | `#878580` | `#9F9D96` |
+| 0 | `开心` / `Joy` / `Insight` (Vivid Tangerine) | `#C24D00` | `#FF9914` |
+| 1 | `惊讶` / `Surprise` / `Question` (Electric Cyan-Teal) | `#007D8A` | `#00E5D1` |
+| 2 | `感动` / `Moved` / `Engagement` (Electric Cobalt) | `#0052E5` | `#4FA3FF` |
+| 3 | `愤怒` / `Anger` / `Confused` (Signal Crimson) | `#D41145` | `#FF4D79` |
+| 4 | Extra Series 5 (Vivid Emerald) | `#0D8528` | `#3BE05B` |
+| 5 | Extra Series 6 (Vivid Magenta) | `#B8008F` | `#FF5CD6` |
+| 6 | Extra Series 7 (Electric Indigo) | `#5229E0` | `#9E7BFF` |
+| 7 | Extra Series 8 (Signal Vermilion) | `#C91818` | `#FF5A52` |
+| Neutral | `无感` / `Neutral` / Baseline (Crisp Zinc) | `#71717A` | `#A1A1AA` |
 | Backdrop | Matplotlib Total Volume Bar (`curve.py`) | `#E4E4E7` | — |
 
 ## 3. Typography Scale

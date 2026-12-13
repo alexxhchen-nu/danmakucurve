@@ -4,6 +4,19 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-12T23:26:00-06:00` — High-Saturation Dual-Mode Contrast Palette & Website BrandMark / Favicon
+
+- **Files / Scope**: `web/public/favicon.svg`, `web/index.html`, `web/src/components/BrandMark.tsx`, `web/src/components/BrandIdentIntro.tsx`, `web/src/lib/palette.ts`, `web/src/defaultPresets.ts`, `web/public/demo/*.json`, `web/src/utils/browserDirectAi.ts`, `web/src/utils/export.ts`, `web/src/App.tsx`, `taxonomies/*.yaml`, `taxonomy.py`, `curve.py`, `api.py`, `app.py`, `DanmakuCurve.ipynb`, `DESIGN.md`, `docs/studio_preview.png`, `HANDOFF.md`, `docs/WORKLOG.md`.
+- **Key Changes & Decisions**:
+  1. Upgraded all data visualization series from muted print inks to a high-saturation dual-mode monochrome-contrast palette (`#c24d00` Tangerine / `#007d8a` Electric Cyan-Teal / `#0052e5` Electric Cobalt / `#d41145` Signal Crimson / `#71717a` Crisp Zinc in Light Studio, YAML, and Matplotlib; auto-resolved to `#ff9914` / `#00e5d1` / `#4fa3ff` / `#ff4d79` / `#a1a1aa` in Dark Studio) while keeping WCAG luminance-adapted badge text (`getContrastInk`).
+  2. Replaced the generic Lucide `<Activity />` icon and inline monochrome data-URI favicon with a dedicated obsidian multi-wave emblem (`web/public/favicon.svg?v=3` + `web/src/components/BrandMark.tsx`) synced with `BrandIdentIntro`.
+- **Verification**:
+  - Offline suite & OpenSpec: **154 / 154 passed** (`pytest tests -q`), **12 / 12 passed** (`openspec validate --all --strict`).
+  - Frontend build: `web/` `.\node_modules\.bin\tsc.cmd -b && .\node_modules\.bin\vite.cmd build` (`index.js` `140.87 kB` gzip + `echarts.js` `195.16 kB` gzip, `dist/favicon.svg` present) -> **0 errors**.
+  - Headless Chrome CDP (`1440x900` & `1366x768`): `/favicon.svg?v=3` HTTP `200`; `BrandMark` rendered; Start Home waveforms `#d41145`/`#007d8a`/`#c24d00`/`#0052e5`; Light Joy pill `rgb(255,255,255)` on `rgb(194,77,0)`; Dark Joy pill `rgb(9,9,11)` on `rgb(255,153,20)`; Dark Peak badges `rgb(9,9,11)` on `rgb(0,229,209)` & `rgb(79,163,255)`; `0` scroll overflow and `0` console/page errors.
+
+---
+
 ## `2026-12-12T23:01:00-06:00` — Flexoki Dual-Mode Print Ink Data-Viz Palette (`agy-ANKS`)
 
 - **Files / Scope**: `taxonomies/zh_danmaku_5.yaml`, `taxonomies/en_stream_emotions.yaml`, `taxonomies/classroom_feedback.yaml`, `taxonomy.py`, `curve.py`, `api.py`, `app.py`, `DanmakuCurve.ipynb`, `web/src/lib/palette.ts`, `web/src/defaultPresets.ts`, `web/public/demo/*.json`, `web/src/utils/browserDirectAi.ts`, `web/src/utils/clientCustomScore.ts`, `web/src/utils/export.ts`, `web/src/components/EmotionChart.tsx`, `web/src/components/PeakCards.tsx`, `web/src/components/CommentInspector.tsx`, `web/src/components/EmotionDonutCard.tsx`, `web/src/components/DiscoveryReviewCard.tsx`, `web/src/components/StartHomeStage.tsx`, `web/src/components/BrandIdentIntro.tsx`, `web/src/App.tsx`, `DESIGN.md`, `docs/studio_preview.png`, `HANDOFF.md`, `docs/WORKLOG.md`.
