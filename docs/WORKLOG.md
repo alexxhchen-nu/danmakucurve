@@ -4,6 +4,19 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-13T02:33:00-06:00` — Interactive Start Home `DanmakuFieldBackdrop` (Preset 1B SPEED + 1A/2A Variants)
+
+- **Files / Scope**: `web/src/components/ui/DanmakuFieldBackdrop.tsx`, `web/src/components/StartHomeStage.tsx`, `web/src/App.tsx`, `HANDOFF.md`, `docs/WORKLOG.md`.
+- **Key Changes & Decisions**:
+  1. Built zero-dependency high-DPI HTML5 Canvas 2D component `DanmakuFieldBackdrop` supporting three typed variants (`"danmaku-speed"` 1B default, `"danmaku-mono"` 1A, `"ascii-mono"` 2A) with bilingual non-political danmaku/timestamp tokens, smooth cursor wave repulsion + ambient bottom-right corner breathing wave, SPEED retro-pop wave-crest tinting, center radial vignette mask, `prefers-reduced-motion` static frame fallback, and `visibilitychange` pausing.
+  2. Mounted full-bleed behind `StartHomeStage.tsx` (`z-0`, content at `z-10`) with `<main className="flex-1 w-full flex flex-col">` in `App.tsx`, ensuring automatic unmount and zero CPU usage once entering the Editing Desk.
+- **Verification**:
+  - Frontend build: `web/` `.\node_modules\.bin\tsc.cmd -b && .\node_modules\.bin\vite.cmd build` (`index.js` `145.17 kB` gzip, `+2.27 kB`) -> **0 errors**.
+  - Offline Python suite: **154 / 154 passed** (`pytest tests -q --tb=short --no-header`).
+  - Headless Chrome CDP (`verify_prompt_composer.mjs`, `verify_flexoki_palette.mjs`, and backdrop mount/unmount check): `HOME_BACKDROP` (`mounted: true`, `variant: "danmaku-speed"`, `cw: 1440`, `ch: 843`, `scrollW: 1440`), `DESK_BACKDROP` (`mountedOnDesk: false`), `1440x900` & `1366x768` zero scroll overflow, `0` console/page errors, plus visual inspection of Light & Dark Start Home screenshots.
+
+---
+
 ## `2026-12-13T01:05:00-06:00` — Frontend Studio Modularization, Docs Index & YouTube Multi-Track Text RFC
 
 - **Commits**: `8aeaa5c` (`refactor(web): split App.tsx into modular studio components and add YouTube text RFC`) + Track 0 RFC expansion (`docs(rfc): add YouTube live chat replay and dual-track comparison to RFC 0002`), pushed to `origin/main`.

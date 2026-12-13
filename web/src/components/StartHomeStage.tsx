@@ -15,6 +15,7 @@ import {
   PromptComposerTextarea,
   PromptComposerToolbar,
 } from "./ui/PromptComposer";
+import { DanmakuFieldBackdrop } from "./ui/DanmakuFieldBackdrop";
 import type {
   AnalyzeResponse,
   CustomTaxonomyRow,
@@ -311,7 +312,9 @@ export function StartHomeStage({
       : "Default (5)";
 
   return (
-    <div className="w-full max-w-[1080px] mx-auto px-4 sm:px-6 pt-8 pb-14 sm:pt-14 sm:pb-20 space-y-10 sm:space-y-12">
+    <div className="relative flex-1 w-full overflow-x-clip">
+      <DanmakuFieldBackdrop dark={dark} lang={lang} variant="danmaku-speed" />
+      <div className="relative z-10 w-full max-w-[1080px] mx-auto px-4 sm:px-6 pt-8 pb-14 sm:pt-14 sm:pb-20 space-y-10 sm:space-y-12">
       {/* 1. Intercom-style Calm Centered Prompt & Omnibox */}
       <section className="animate-stage-enter max-w-[760px] mx-auto space-y-5">
         <div className="text-center space-y-2">
@@ -752,6 +755,7 @@ export function StartHomeStage({
           })}
         </div>
       </section>
+      </div>
     </div>
   );
 }

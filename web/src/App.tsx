@@ -963,7 +963,7 @@ export default function App() {
 
       {/* Start-Only Launchpad (Intercom x Midjourney) vs Full Studio Workspace */}
       {isStartHome ? (
-        <main className="flex-1 w-full">
+        <main className="flex-1 w-full flex flex-col">
           <StartHomeStage
             lang={lang}
             dark={dark}

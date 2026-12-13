@@ -1,7 +1,7 @@
 # HANDOFF.md — Live Session Handoff
 
-- **Last Updated**: `2026-12-13T01:05:00-06:00`
-- **Branch / Sync**: `main` (synced with `origin/main` after commit/push; live PyPI/Modal release remains `v1.4.3` @ `fe16d52`, tag `v1.4.3`)
+- **Last Updated**: `2026-12-13T02:33:00-06:00`
+- **Branch / Sync**: `main` (local commit `DanmakuFieldBackdrop` ahead of `origin/main` @ `30e482b`; live PyPI/Modal release remains `v1.4.3` @ `fe16d52`, tag `v1.4.3`)
 - **Latest Live Release**: `v1.4.3` (tag `v1.4.3` @ `fe16d52`)
   - Online Studio: https://danmakucurve-studio.pages.dev
   - Default Live Cloud Backend (Modal): https://alexxhchen-nu--danmakucurve-api-danmakuapiservice-serve.us-east.modal.run (`version: "1.4.3"`)
@@ -11,11 +11,13 @@
 - **Verification Baseline**:
   - Offline tests: **154 / 154 passed** (`.venv\Scripts\python.exe -m pytest tests -q`)
   - Design Spec Lint: `npx @google/design.md lint DESIGN.md` **passed (exit 0)**
-  - Frontend build & audit: `web/` (`tsc -b && vite build` on Vite `8.4.2` / TS `7.0.2`) zero errors (`index.js` `142.90 kB` gzip + async `echarts.js` `195.16 kB` gzip); `npm audit --omit=dev` **0 vulnerabilities** (`echarts` `6.1.0`); Lighthouse **Accessibility 100 / Best Practices 100 / SEO 100 / Agentic Browsing 100** on both Desktop (`1440x900`) and Mobile (`390x844`, `0` undersized `<48x48` controls)
+  - Frontend build & audit: `web/` (`tsc -b && vite build` on Vite `8.4.2` / TS `7.0.2`) zero errors (`index.js` `145.17 kB` gzip + async `echarts.js` `195.16 kB` gzip); `npm audit --omit=dev` **0 vulnerabilities** (`echarts` `6.1.0`); Lighthouse **Accessibility 100 / Best Practices 100 / SEO 100 / Agentic Browsing 100** on both Desktop (`1440x900`) and Mobile (`390x844`, `0` undersized `<48x48` controls)
   - OpenSpec: **12 / 12 main specs passed** (`openspec validate --all --strict`)
   - GitHub Actions CI: Python 3.10, 3.11, 3.12 passing (`49075479120`); PyPI OIDC Trusted Publisher (`pypi` environment) verified live across `v1.1.0`..`v1.4.3` (`49075583852`)
 
 ## 1. What Is Complete & Shipped
+
+- **Interactive Start Home `DanmakuFieldBackdrop` (`web/src/components/ui/DanmakuFieldBackdrop.tsx`, `web/src/components/StartHomeStage.tsx`, `web/src/App.tsx`)**: Added a zero-dependency high-DPI HTML5 Canvas 2D interactive character-matrix backdrop on Start Home defaulting to preset **1B (`variant="danmaku-speed"`)** with faint non-political bilingual danmaku/timestamp tokens, smooth cursor wave repulsion & bottom-right ambient corner wave, subtle SPEED retro-pop micro-tints along the wave crest, radial center vignette protecting hero/composer legibility, `prefers-reduced-motion` static fallback, `visibilitychange` pause, and automatic unmount upon entering the Editing Desk. Built-in typed props keep **1A (`"danmaku-mono"`)** and **2A (`"ascii-mono"`)** ready for 1-line switching. Verified via `tsc -b && vite build` (0 errors, `+2.27 kB` gzip), `154/154` `pytest`, headless Chrome CDP (`cw: 1440, ch: 843`, `scrollW === 1440`, `mountedOnDesk: false`, `0` console/page errors), and visual inspection of Light & Dark screenshots.
 
 - **Frontend Studio Modularization & YouTube Multi-Track Text RFC (`8aeaa5c` + RFC Track 0 expansion, pushed to `origin/main`)**: Extracted pure Studio helpers (`web/src/lib/studioHelpers.ts`) and split `web/src/App.tsx` (2,475 -> 1,203 lines) into `web/src/components/StudioHeader.tsx`, `web/src/components/LeftConfigSidebar.tsx`, `web/src/components/DeskHeader.tsx`, and `web/src/components/RightInspectorRail.tsx` with zero visual or behavioral changes (`tsc -b && vite build` zero errors, 154/154 `pytest` passed, 12/12 `openspec validate --all --strict` passed, and full headless Chrome CDP regression checks passed at `1440x900` & `1366x768` with zero console/page errors). Authored `docs/specs/0002-youtube-text-alignment-rfc.md` covering unified Auto-Detect Multi-Track YouTube analysis (Track 0 Live Chat Replay via `.live_chat.json` + Layers 1–4 Transcript, Timestamped Comments, Untimestamped Comments Wall-clock vs Semantic Alignment, and `heatmap`/Chapters; Synchronous Live Affect vs Asynchronous Post-Stream Reflection CSS comparison; 2025–2026 datacenter IP-block dual-track ingestion; Python `v2.0` `src/danmakucurve/` layout; and In-Place `v2.0` vs New Repo decision matrix favoring `v2.0`), added `docs/README.md`, and refreshed `docs/scaling-roadmap.md`.
 
