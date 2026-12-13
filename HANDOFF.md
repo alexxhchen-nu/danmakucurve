@@ -1,21 +1,23 @@
 # HANDOFF.md — Live Session Handoff
 
-- **Last Updated**: `2026-12-13T00:08:00-06:00`
-- **Branch / Sync**: `main` (release `v1.4.2` @ `c7e65aa`, Explicit Start UX `279fb85`, Monochrome B&W chrome `a399c8e`, SPEED Retro-Pop Palette `b4c7120`, plus Composable Start `PromptComposer`)
-- **Latest Live Release**: `v1.4.2` (tag `v1.4.2` @ `c7e65aa`)
+- **Last Updated**: `2026-12-13T00:16:00-06:00`
+- **Branch / Sync**: `main` (release `v1.4.3` @ `fe16d52`, tag `v1.4.3`)
+- **Latest Live Release**: `v1.4.3` (tag `v1.4.3` @ `fe16d52`)
   - Online Studio: https://danmakucurve-studio.pages.dev
-  - Default Live Cloud Backend (Modal): https://alexxhchen-nu--danmakucurve-api-danmakuapiservice-serve.us-east.modal.run
-  - PyPI: https://pypi.org/project/danmakucurve/1.4.2/
-  - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.4.2
-  - User Tutorial & Specs: `docs/tutorial.md`, `docs/web-deploy.md`, `DESIGN.md`, `docs/specs/0001-dynamic-category-discovery.md`, `docs/dynamic-discovery-flow.html`
+  - Default Live Cloud Backend (Modal): https://alexxhchen-nu--danmakucurve-api-danmakuapiservice-serve.us-east.modal.run (`version: "1.4.3"`)
+  - PyPI: https://pypi.org/project/danmakucurve/1.4.3/
+  - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.4.3
+  - User Tutorial & Specs: `docs/tutorial.md`, `docs/web-deploy.md`, `DESIGN.md`, `docs/releases/v1.4.3.md`, `docs/specs/0001-dynamic-category-discovery.md`, `docs/dynamic-discovery-flow.html`
 - **Verification Baseline**:
   - Offline tests: **154 / 154 passed** (`.venv\Scripts\python.exe -m pytest tests -q`)
   - Design Spec Lint: `npx @google/design.md lint DESIGN.md` **passed (exit 0)**
   - Frontend build & audit: `web/` (`tsc -b && vite build` on Vite `8.4.2` / TS `7.0.2`) zero errors (`index.js` `140.87 kB` gzip + async `echarts.js` `195.16 kB` gzip); `npm audit --omit=dev` **0 vulnerabilities** (`echarts` `6.1.0`); Lighthouse **Accessibility 100 / Best Practices 100 / SEO 100 / Agentic Browsing 100** on both Desktop (`1440x900`) and Mobile (`390x844`, `0` undersized `<48x48` controls)
   - OpenSpec: **12 / 12 main specs passed** (`openspec validate --all --strict`)
-  - GitHub Actions CI: Python 3.10, 3.11, 3.12 passing (`49051080614`); PyPI OIDC Trusted Publisher (`pypi` environment) verified live across `v1.1.0`, `v1.1.1`, `v1.1.2`, `v1.2.0`, `v1.3.0`, `v1.4.0`, `v1.4.1`, `v1.4.2` (`49051181594`)
+  - GitHub Actions CI: Python 3.10, 3.11, 3.12 passing (`49075479120`); PyPI OIDC Trusted Publisher (`pypi` environment) verified live across `v1.1.0`..`v1.4.3` (`49075583852`)
 
 ## 1. What Is Complete & Shipped
+
+- **v1.4.3 (`fe16d52`, tag `v1.4.3`)**: Synced and released Explicit Configure -> Start UX (`279fb85`), Monochrome B&W UI Chrome (`a399c8e`), SPEED Retro-Pop Dual-Mode Data Palette & obsidian multi-wave Favicon/`BrandMark` (`d6269be`, `56c172f`, `b4c7120`), and Composable Start `PromptComposer` (`6dfed0d`) to PyPI (`https://pypi.org/project/danmakucurve/1.4.3/`, `bdist_wheel` + `sdist` via OIDC `49075583852`), GitHub Releases (`docs/releases/v1.4.3.md`), Cloudflare Pages Studio, and Modal (`version: "1.4.3"` + SPEED `/api/presets` verified live).
 
 - **Composable Start `PromptComposer` (`web/src/components/ui/PromptComposer.tsx`, `web/src/components/StartHomeStage.tsx`, `web/src/index.css`)**: Upgraded the Start Home input box using the shadcn/ui Tailwind v4 `InputGroup` + `PromptInput` composition pattern (inspired by Manus, Lovable, and ChatGPT). Wrapped global `:focus-visible` inside `@layer base` so utility overrides work cleanly and moved focus rings onto the outer `rounded-3xl` form container (`has-[[data-slot=prompt-composer-control]:focus-visible]`), fixing the sharp inner focus rectangle; replaced the `<input type="text">` with a borderless auto-growing `<textarea rows={1}>` (`autoComplete="off"`, `autoCorrect="off"`, `autoCapitalize="none"`, `spellCheck={false}`, `isComposing` IME guard, and inline clear button) to stop Chrome URL autofill popups from covering the toolbar; upgraded attachment chips (`PromptComposerAttachmentCard`) and bottom pill toolbar (`rounded-full`, `role="toolbar"`); and moved empty-state hint text neatly below the card. Verified via focused light/dark & URL-paste Chrome CDP checks plus full 154-test Python suite and zero-scroll `1440x900`/`1366x768` regression suite (`0` runtime errors).
 - **SPEED Retro-Pop Dual-Mode Palette & Website Brand Icon (`b4c7120`)**: Tuned all data visualization series to the user's high-contrast SPEED retro-pop swatch family (`#F17B1E` Retro Nectarine, `#07A4F6` Fresh Blue, `#32B39B` Turquoise, `#F1280A` Rage Red, `#EAB814` Pot of Gold, `#E52484` Pop Magenta, `#6B47FF` Pop Indigo, `#1FB355` Signal Green, `#71717A` Crisp Zinc, plus `#E1E8EE` Matplotlib backdrop bar in `curve.py`) over Monochrome B&W chrome, paired with boosted Dark Studio twins (`#FF9138`, `#33B8FF`, `#5CE0C6`, `#FF5238`) and deepened WCAG AA Light tinted-badge text inks (`resolveBadgeTextColor()` in `web/src/lib/palette.ts`). Synced the obsidian multi-wave `web/public/favicon.svg?v=4`, `<BrandMark />`, and `BrandIdentIntro` to the `#F1280A -> #F17B1E -> #F5C428 -> #07A4F6` + `#5CE0C6` crest. Verified across `1440x900` & `1366x768` CDP (`0` scroll overflow, `0` runtime errors, `/favicon.svg?v=4` HTTP `200`).

@@ -4,6 +4,24 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-13T00:16:00-06:00` — Release `v1.4.3` (PyPI OIDC, GitHub Release, Cloudflare Pages & Modal Sync)
+
+- **Commits / Tag**: `fe16d52` (`chore(release): prepare DanmakuCurve v1.4.3`), annotated tag `v1.4.3` (encompassing `279fb85`, `a399c8e`, `d6269be`, `56c172f`, `b4c7120`, `6dfed0d`, `fe16d52`).
+- **Release & Deployment Links**:
+  - PyPI (`1.4.3` wheel + sdist): https://pypi.org/project/danmakucurve/1.4.3/
+  - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.4.3
+  - GitHub Actions CI (`fe16d52`, Python 3.10 / 3.11 / 3.12): `49075479120` (success)
+  - PyPI OIDC Trusted Publisher (`v1.4.3`): `49075583852` (success)
+  - Modal Cloud Backend: https://alexxhchen-nu--danmakucurve-api-danmakuapiservice-serve.us-east.modal.run (`/api/health` -> `version: "1.4.3"`)
+  - Online Studio (Cloudflare Pages): https://danmakucurve-studio.pages.dev
+- **Verification**:
+  - Offline suite & OpenSpec: **154 / 154 passed** (`pytest tests -q --tb=short --no-header`), **12 / 12 passed** (`openspec validate --all --strict`).
+  - Frontend build: `web/` `.\node_modules\.bin\tsc.cmd -b && .\node_modules\.bin\vite.cmd build` (`index.js` `142.08 kB` gzip + `echarts.js` `195.16 kB` gzip) -> **0 errors**.
+  - Wheel inspection (`danmakucurve-1.4.3-py3-none-any.whl`): confirmed `taxonomies/*.yaml` (3) and `data/*.xml` (3) bundled.
+  - PyPI JSON `https://pypi.org/pypi/danmakucurve/1.4.3/json` -> HTTP `200` (`['bdist_wheel', 'sdist']`); Modal `/api/health` -> HTTP `200` (`version: '1.4.3'`), `/api/presets` -> HTTP `200` (`{'开心': '#f17b1e', '惊讶': '#07a4f6', '感动': '#32b39b', '愤怒': '#f1280a', '无感': '#71717a'}`).
+
+---
+
 ## `2026-12-13T00:08:00-06:00` — Composable Start `PromptComposer` (`InputGroup` / `PromptInput` Upgrade)
 
 - **Files / Scope**: `web/src/index.css`, `web/src/components/ui/PromptComposer.tsx`, `web/src/components/StartHomeStage.tsx`, `HANDOFF.md`, `docs/WORKLOG.md`.
