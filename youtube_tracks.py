@@ -521,3 +521,146 @@ def fetch_youtube_api_comments(
         "untimestamped_comments": untimestamped_comments,
         "total_fetched": len(timestamped_rows) + len(untimestamped_comments),
     }
+
+
+def fetch_youtube_transcript_keyless(
+    video_url_or_id: str,
+    *,
+    languages: tuple[str, ...] = ("zh-Hans", "zh-Hant", "zh-CN", "zh", "en", "ja"),
+) -> list[tuple[float, str]]:
+    """通过开源 youtube-transcript-api 免 API Key 抓取公开 YouTube 字幕，返回升序 [(sec, text), ...]。"""
+    video_id = extract_youtube_video_id(video_url_or_id)
+    try:
+        from youtube_transcript_api import YouTubeTranscriptApi  # type: ignore
+    except ImportError as exc:
+        raise RuntimeError(
+            "未安装 youtube-transcript-api，请运行 pip install youtube-transcript-api"
+        ) from exc
+
+    lang_list = list(languages)
+    raw_items = None
+    # 兼容 v1.x (实例化 .fetch / .list) 与 v0.6.x (类方法 .get_transcript)
+    if hasattr(YouTubeTranscriptApi, "get_transcript"):
+        try:
+            raw_items = YouTubeTranscriptApi.get_transcript(video_id, languages=lang_list)
+        except Exception:
+            if hasattr(YouTubeTranscriptApi, "list_transcripts"):
+                t_list = YouTubeTranscriptApi.list_transcripts(video_id)
+                first_t = next(iter(t_list), None)
+                if first_t is not None:
+                    raw_items = first_t.fetch()
+    else:
+        ytt = YouTubeTranscriptApi()
+        try:
+            raw_items = ytt.fetch(video_id, languages=lang_list)
+        except Exception:
+            if hasattr(ytt, "list"):
+                t_list = ytt.list(video_id)
+                first_t = next(iter(t_list), None)
+                if first_t is not None:
+                    raw_items = first_t.fetch()
+
+    if not raw_items:
+        raise RuntimeError(f"未能获取视频 {video_id} 的公开字幕")
+
+    rows: list[tuple[float, str]] = []
+    for item in raw_items:
+        if isinstance(item, dict):
+            raw_start = item.get("start")
+            raw_txt = item.get("text", "")
+        else:
+            raw_start = getattr(item, "start", None)
+            raw_txt = getattr(item, "text", "")
+        if raw_start is None or isinstance(raw_start, bool):
+            continue
+        try:
+            sec = float(raw_start)
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(sec) or sec < 0:
+            continue
+        clean_txt = re.sub(r"\s+", " ", str(raw_txt or "")).strip()
+        if clean_txt:
+            rows.append((round(sec, 3), clean_txt))
+
+    rows.sort(key=lambda r: r[0])
+    if not rows:
+        raise RuntimeError(f"视频 {video_id} 字幕内容为空")
+    return rows
+
+
+def fetch_youtube_keyless(
+    video_url_or_id: str,
+    *,
+    max_comments: int = 300,
+    include_transcript: bool = True,
+    include_comments: bool = True,
+    languages: tuple[str, ...] = ("zh-Hans", "zh-Hant", "zh-CN", "zh", "en", "ja"),
+) -> TrackBundle:
+    """免 API Key 组合开源 youtube-transcript-api + yt-dlp 抓取 YouTube 字幕、评论、热力图与章节。"""
+    import json
+
+    video_id = extract_youtube_video_id(video_url_or_id)
+    cap = max(1, min(int(max_comments), 500))
+    bundle = TrackBundle(video_id=video_id)
+
+    if include_transcript:
+        try:
+            bundle.transcript = fetch_youtube_transcript_keyless(video_id, languages=languages)
+        except Exception as exc:
+            bundle.warnings.append(f"字幕抓取跳过: {exc}")
+
+    try:
+        import yt_dlp  # type: ignore
+    except ImportError as exc:
+        yt_dlp = None
+        bundle.warnings.append(f"未安装 yt-dlp: {exc}")
+
+    if yt_dlp is not None:
+        canonical_url = f"https://www.youtube.com/watch?v={video_id}"
+        ydl_opts = {
+            "quiet": True,
+            "no_warnings": True,
+            "skip_download": True,
+            "ignoreerrors": False,
+            "getcomments": bool(include_comments),
+            "extractor_args": {
+                "youtube": {
+                    "max_comments": [str(cap)],
+                    "comment_sort": ["top"],
+                }
+            },
+        }
+        try:
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                info = ydl.extract_info(canonical_url, download=False)
+            if isinstance(info, dict):
+                parsed = parse_youtube_info_json(json.dumps(info, default=str))
+                if parsed.get("title"):
+                    bundle.title = parsed["title"]
+                if parsed.get("duration_sec") is not None:
+                    bundle.duration_sec = parsed["duration_sec"]
+                if parsed.get("timestamped_rows"):
+                    bundle.timestamped_comments = list(parsed["timestamped_rows"])
+                if parsed.get("untimestamped_comments"):
+                    bundle.untimestamped_comments = list(parsed["untimestamped_comments"])
+                if parsed.get("heatmap"):
+                    bundle.heatmap = [
+                        HeatmapBin(start_time=h["start_time"], end_time=h["end_time"], value=h["value"])
+                        for h in parsed["heatmap"]
+                    ]
+                if parsed.get("chapters"):
+                    bundle.chapters = [
+                        ChapterMarker(start_time=c["start_time"], end_time=c["end_time"], title=c["title"])
+                        for c in parsed["chapters"]
+                    ]
+        except Exception as exc:
+            bundle.warnings.append(f"yt-dlp 抓取跳过: {exc}")
+
+    p_name, p_rows, s_name, _ = bundle.resolve_tracks()
+    bundle.primary_track_name = p_name
+    bundle.secondary_track_name = s_name
+    if not p_rows and not bundle.untimestamped_comments:
+        detail = "；".join(bundle.warnings) if bundle.warnings else "无可用字幕或评论"
+        raise RuntimeError(f"免 Key 抓取 YouTube 失败（{detail}）")
+    return bundle

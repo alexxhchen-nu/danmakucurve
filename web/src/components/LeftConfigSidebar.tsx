@@ -1,6 +1,8 @@
 import { useRef } from "react";
 import {
+  AlertTriangle,
   Cat,
+  CheckCircle2,
   ChevronDown,
   Database,
   FileJson,
@@ -27,6 +29,7 @@ import type {
   DiscoverResponse,
   HealthResponse,
   Lang,
+  PreflightReport,
   PresetsResponse,
   SourceType,
 } from "../types";
@@ -75,6 +78,7 @@ export interface LeftConfigSidebarProps {
   discoveryResult: DiscoverResponse | null;
   result: AnalyzeResponse | null;
   canAnalyze: boolean;
+  preflight?: PreflightReport;
   hasPendingChanges: boolean;
   stagedSourceDiffersFromResult: boolean;
   onSetSidebarCollapsed: (collapsed: boolean) => void;
@@ -129,6 +133,7 @@ export function LeftConfigSidebar({
   discoverLoading,
   result,
   canAnalyze,
+  preflight,
   hasPendingChanges,
   stagedSourceDiffersFromResult,
   onSetSidebarCollapsed,
@@ -833,9 +838,37 @@ export function LeftConfigSidebar({
             )}
           </div>
 
-          {/* Explicit Staged Config Status & Primary CTA (always visible) */}
+          {/* Explicit Staged Config Status & Preflight Checklist */}
           <div className="space-y-2 pt-1">
-            {hasPendingChanges && canAnalyze && !loading && (
+            {preflight && canAnalyze && !loading && (
+              <div
+                data-testid="sidebar-preflight"
+                className={`rounded-lg border px-2.5 py-2 text-[11px] space-y-1 ${
+                  preflight.ready
+                    ? "bg-[var(--bg-subtle)]/75 border-[var(--border-hairline)] text-[var(--text-secondary)]"
+                    : "bg-amber-500/8 border-amber-500/35 text-amber-900"
+                }`}
+              >
+                {preflight.steps.map((step) => (
+                  <div key={step.id} className="flex items-center gap-1.5 min-w-0">
+                    {step.checking ? (
+                      <Loader2 className="w-3 h-3 animate-spin text-[var(--text-muted)] shrink-0" />
+                    ) : step.ok ? (
+                      <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
+                    ) : (
+                      <AlertTriangle className="w-3 h-3 text-amber-600 shrink-0" />
+                    )}
+                    <span className="truncate">{step.label}</span>
+                  </div>
+                ))}
+                {!preflight.ready && preflight.blockerMessage && (
+                  <div className="pt-1 border-t border-amber-500/20 text-[10px] leading-snug">
+                    {preflight.blockerMessage}
+                  </div>
+                )}
+              </div>
+            )}
+            {hasPendingChanges && canAnalyze && (!preflight || preflight.ready) && !loading && (
               <div
                 data-testid="sidebar-pending-banner"
                 className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[var(--accent-soft)]/70 border border-[var(--accent-primary)]/25 text-[11px] text-[var(--text-primary)] leading-snug"
@@ -851,7 +884,7 @@ export function LeftConfigSidebar({
             <button
               type="button"
               data-testid="sidebar-analyze-btn"
-              disabled={loading || !canAnalyze}
+              disabled={loading || !canAnalyze || Boolean(preflight && !preflight.ready)}
               onClick={() => onExecuteAnalyze()}
               className={`pressable w-full py-2.5 px-4 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-45 text-[var(--accent-ink)] text-sm font-medium flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed ${
                 hasPendingChanges && canAnalyze && !loading

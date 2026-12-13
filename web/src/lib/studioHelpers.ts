@@ -1,4 +1,11 @@
-import type { BackendType, CustomTaxonomyRow, SourceType } from "../types";
+import type {
+  BackendType,
+  CustomTaxonomyRow,
+  HealthResponse,
+  Lang,
+  PreflightReport,
+  SourceType,
+} from "../types";
 
 export const DEFAULT_CUSTOM_ROWS: CustomTaxonomyRow[] = [
   { label: "开心", description: "笑声、玩梗、赞美", examples: "哈哈,笑死,太强了", color: "#f17b1e" },
@@ -65,6 +72,196 @@ export function cleanSampleTitle(raw: string): string {
 export function isYoutubeUrl(raw: string): boolean {
   const s = raw.trim().toLowerCase();
   return /(?:^https?:\/\/)?(?:www\.|m\.)?(?:youtube\.com\/|youtu\.be\/)/.test(s);
+}
+
+export function evaluatePreflight(params: {
+  lang: Lang;
+  sourceType: SourceType;
+  sampleId: string;
+  urlInput: string;
+  uploadedFile: File | null;
+  extraFiles: File[];
+  taxonomyId: string;
+  discoverMaxCategories: number;
+  customRows: CustomTaxonomyRow[];
+  health: HealthResponse | null;
+  connectionState: "checking" | "connected" | "demo";
+  youtubeApiKey: string;
+  backend: BackendType;
+  isUniversalAiActive: boolean;
+}): PreflightReport {
+  const isZh = params.lang === "zh";
+  const hasUrl = Boolean(params.urlInput.trim());
+  const effSource: SourceType =
+    params.sourceType === "sample"
+      ? "sample"
+      : params.sourceType === "upload" || (params.uploadedFile && !hasUrl)
+      ? "upload"
+      : isYoutubeUrl(params.urlInput)
+      ? "youtube"
+      : params.sourceType === "youtube"
+      ? "youtube"
+      : "bilibili";
+
+  // 1. Source check
+  let sourceOk = true;
+  let sourceLabel = "";
+  let blocker: string | null = null;
+  let actionLabel: string | null = null;
+  let actionTab: "universal" | "service" | "custom" | null = null;
+
+  if (effSource === "sample") {
+    sourceLabel = isZh ? "内置样例" : "Sample";
+  } else if (effSource === "upload") {
+    if (!params.uploadedFile) {
+      sourceOk = false;
+      sourceLabel = isZh ? "未选文件" : "No file";
+      blocker = isZh ? "请先选择或拖入本地文件" : "Select or drop a local file first";
+    } else {
+      const nFiles = 1 + params.extraFiles.length;
+      sourceLabel =
+        nFiles > 1
+          ? isZh
+            ? `多轨文件 (${nFiles})`
+            : `Multi-track (${nFiles})`
+          : params.uploadedFile.name;
+    }
+  } else if (effSource === "youtube") {
+    if (!hasUrl) {
+      sourceOk = false;
+      sourceLabel = isZh ? "未填 YouTube 链接" : "No YouTube URL";
+      blocker = isZh ? "请填写公开 YouTube 视频链接" : "Enter a public YouTube URL";
+    } else {
+      sourceLabel = isZh ? "YouTube 链接" : "YouTube URL";
+    }
+  } else {
+    if (!hasUrl) {
+      sourceOk = false;
+      sourceLabel = isZh ? "未填 B 站链接" : "No Bilibili URL";
+      blocker = isZh ? "请填写 B 站视频链接或 BV 号" : "Enter a Bilibili link or BV ID";
+    } else {
+      sourceLabel = isZh ? "B 站链接" : "Bilibili URL";
+    }
+  }
+
+  // 2. Service & capability check
+  let serviceOk = true;
+  let serviceChecking = false;
+  let serviceLabel = "";
+  const needsLiveServer = effSource === "bilibili" || effSource === "youtube";
+  const isMultitrackUpload =
+    effSource === "upload" &&
+    (params.extraFiles.length > 0 ||
+      Boolean(params.uploadedFile?.name.toLowerCase().endsWith(".info.json")) ||
+      Boolean(params.uploadedFile?.name.toLowerCase().endsWith(".srt")) ||
+      Boolean(params.uploadedFile?.name.toLowerCase().endsWith(".vtt")));
+
+  if (needsLiveServer || isMultitrackUpload) {
+    if (params.connectionState === "checking" && !params.health) {
+      serviceOk = false;
+      serviceChecking = true;
+      serviceLabel = isZh ? "正在检测后端..." : "Checking server...";
+      blocker = blocker || (isZh ? "正在探测后端服务能力，请稍候 1 秒" : "Checking backend capabilities...");
+    } else if (!params.health) {
+      serviceOk = false;
+      serviceLabel = isZh ? "未连后端" : "No server";
+      if (!blocker) {
+        blocker =
+          effSource === "youtube"
+            ? isZh
+              ? "未连接计算后端，无法直接解析 YouTube 链接（可点右侧配置服务，或直接拖入本地 .srt / .info.json）。"
+              : "Connect a backend server to analyze YouTube URLs, or drop local .srt / .info.json files."
+            : effSource === "bilibili"
+            ? isZh
+              ? "读取 B 站链接需连接后端服务（点击右上角「接入模型与算力」）。"
+              : "Live Bilibili links require a connected backend server."
+            : isZh
+            ? "多轨与 .srt/.vtt/.info.json 解析需连接后端服务。"
+            : "Multi-track & subtitle uploads require a connected backend.";
+        actionLabel = isZh ? "配置服务" : "Server Setup";
+        actionTab = "service";
+      }
+    } else if (effSource === "youtube") {
+      const caps = params.health.capabilities;
+      if (!caps || !caps.multitrack) {
+        serviceOk = false;
+        serviceLabel = isZh ? "后端需升级" : "Update server";
+        if (!blocker) {
+          blocker = isZh
+            ? `当前后端（v${params.health.version}）尚未同步 YouTube 多轨接口，请更新 Modal / 本机服务或先拖入本地文件。`
+            : `Connected backend (v${params.health.version}) lacks YouTube multi-track support yet.`;
+          actionLabel = isZh ? "切换或查看后端" : "Check Server";
+          actionTab = "service";
+        }
+      } else if (params.youtubeApiKey.trim()) {
+        serviceLabel = isZh ? "YouTube API Key 就绪" : "YouTube API Key";
+      } else if (caps.youtube_keyless) {
+        serviceLabel = isZh ? "免 Key 开源抓取 (yt-dlp)" : "Keyless (yt-dlp)";
+      } else if (caps.youtube_server_key) {
+        serviceLabel = isZh ? "云端密钥就绪" : "Server Key Ready";
+      } else {
+        serviceOk = false;
+        serviceLabel = isZh ? "缺少抓取能力" : "Need Key / yt-dlp";
+        if (!blocker) {
+          blocker = isZh
+            ? "当前服务端未安装 yt-dlp 且未配密钥，请填入临时 YouTube API Key 或改传本地文件。"
+            : "Server lacks yt-dlp & YouTube key. Enter a session API key or upload local files.";
+          actionLabel = isZh ? "填写 Key" : "Add Key";
+          actionTab = "service";
+        }
+      }
+    } else {
+      serviceLabel = isZh ? `后端已连 (v${params.health.version})` : `Server v${params.health.version}`;
+    }
+  } else {
+    serviceLabel = isZh ? "本地即算就绪" : "Local Ready";
+  }
+
+  // 3. Taxonomy & AI mode check
+  let modeOk = true;
+  let modeLabel = "";
+  const validCustom = params.customRows.filter((r) => r.label.trim().length > 0).length;
+  if (params.taxonomyId === "__auto__") {
+    modeLabel = isZh
+      ? `自动识别 (${params.discoverMaxCategories}类)`
+      : `Auto (${params.discoverMaxCategories})`;
+  } else if (params.taxonomyId === "__custom__") {
+    if (validCustom < 2) {
+      modeOk = false;
+      modeLabel = isZh ? "词表至少 2 类" : "Need 2+ classes";
+      if (!blocker) {
+        blocker = isZh ? "手动自定义情绪词表至少需要 2 个非空分类。" : "Custom taxonomy needs at least 2 labels.";
+        actionLabel = isZh ? "编辑词表" : "Edit Categories";
+        actionTab = "custom";
+      }
+    } else {
+      modeLabel = isZh ? `手动词表 (${validCustom}类)` : `Manual (${validCustom})`;
+    }
+  } else {
+    modeLabel = isZh ? "默认五情绪" : "Default (5)";
+  }
+
+  if (modeOk && params.backend === "openai" && !params.isUniversalAiActive) {
+    modeOk = false;
+    modeLabel = isZh ? "待填大模型 Key" : "Need AI Key";
+    if (!blocker) {
+      blocker = isZh ? "当前选择了在线大模型方式，请先填写 API Key 或切回基础词典。" : "Enter your LLM API key or switch scoring method.";
+      actionLabel = isZh ? "填写模型密钥" : "Configure AI";
+      actionTab = "universal";
+    }
+  }
+
+  return {
+    ready: sourceOk && serviceOk && modeOk,
+    steps: [
+      { id: "source", ok: sourceOk, label: sourceLabel },
+      { id: "service", ok: serviceOk, checking: serviceChecking, label: serviceLabel },
+      { id: "mode", ok: modeOk, label: modeLabel },
+    ],
+    blockerMessage: blocker,
+    actionLabel,
+    actionTab,
+  };
 }
 
 export function buildSourceKey(

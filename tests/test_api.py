@@ -700,6 +700,96 @@ def test_multitrack_subtitles_info_json_dual_overlay_and_youtube_ssrf(monkeypatc
     assert secret_yt_key not in json.dumps(d_yt["manifest"])
 
 
+def test_health_capabilities_and_keyless_youtube_analyze_with_server_fallback(monkeypatch):
+    # 1. /api/health reports structured capabilities dict
+    rh = client.get("/api/health")
+    assert rh.status_code == 200
+    caps = rh.json().get("capabilities")
+    assert isinstance(caps, dict)
+    assert caps["multitrack"] is True
+    assert caps["youtube_keyless"] is True
+
+    # 2. Keyless YouTube analyze & discover without user API key
+    from youtube_tracks import ChapterMarker, HeatmapBin, TrackBundle
+
+    def _fake_keyless(*args, **kwargs):
+        return TrackBundle(
+            video_id="dQw4w9WgXcQ",
+            title="Acoustic Guitar Demo",
+            duration_sec=120.0,
+            transcript=[(10.0, "Warm acoustic intro haha"), (65.0, "Fast fingerstyle solo wow")],
+            timestamped_comments=[(65.0, "01:05 insane guitar tone!")],
+            heatmap=[HeatmapBin(0.0, 60.0, 0.5), HeatmapBin(60.0, 120.0, 1.0)],
+            chapters=[ChapterMarker(0.0, 60.0, "Intro"), ChapterMarker(60.0, 120.0, "Solo")],
+            primary_track_name="comments",
+            secondary_track_name="transcript",
+        )
+
+    monkeypatch.setattr("api.fetch_youtube_keyless", _fake_keyless)
+    r_keyless = client.post(
+        "/api/analyze",
+        data={
+            "source_type": "youtube",
+            "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            "taxonomy_id": "en_stream_emotions",
+            "bin_sec": "30",
+        },
+    )
+    assert r_keyless.status_code == 200
+    dk = r_keyless.json()
+    assert dk["meta"]["source_type"] == "youtube"
+    assert dk["meta"]["source_format"] == "youtube_keyless"
+    assert dk["comparison_track"]["track_name"] == "transcript"
+    assert len(dk["heatmap"]["bin_values"]) == dk["timeline"]["n_bins"]
+    assert len(dk["chapters"]) == 2
+
+    r_disc = client.post(
+        "/api/discover",
+        data={"source_type": "youtube", "url": "https://youtu.be/dQw4w9WgXcQ", "backend": "rule"},
+    )
+    assert r_disc.status_code == 200
+    assert r_disc.json()["source"]["source_format"] == "youtube_keyless"
+
+    # 3. Transparent fallback to server-side DANMAKUCURVE_YOUTUBE_API_KEY when keyless fails
+    class _FakeFallbackYtResp:
+        status_code = 200
+
+        def json(self):
+            return {
+                "items": [
+                    {
+                        "snippet": {
+                            "topLevelComment": {
+                                "snippet": {
+                                    "textOriginal": "00:35 haha amazing acoustic fingerstyle!",
+                                    "likeCount": 8,
+                                    "publishedAt": "2026-03-01T12:00:00Z",
+                                }
+                            }
+                        }
+                    }
+                ]
+            }
+
+    monkeypatch.setattr("api.fetch_youtube_keyless", lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("IP blocked")))
+    server_secret = "AIzaServerSecretKey777"
+    monkeypatch.setenv("DANMAKUCURVE_YOUTUBE_API_KEY", server_secret)
+    monkeypatch.setattr("youtube_tracks.requests.get", lambda url, params=None, timeout=15: _FakeFallbackYtResp())
+    r_fb = client.post(
+        "/api/analyze",
+        data={
+            "source_type": "youtube",
+            "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            "taxonomy_id": "en_stream_emotions",
+            "bin_sec": "30",
+        },
+    )
+    assert r_fb.status_code == 200
+    assert server_secret not in r_fb.text
+    assert server_secret not in json.dumps(r_fb.json()["manifest"])
+
+
+
 
 
 

@@ -2,12 +2,35 @@ export type Lang = "zh" | "en";
 export type SourceType = "sample" | "bilibili" | "upload" | "youtube";
 export type BackendType = "rule" | "semantic" | "openai" | "hf" | "vllm";
 
+export interface HealthCapabilities {
+  multitrack?: boolean;
+  youtube_keyless?: boolean;
+  youtube_server_key?: boolean;
+  youtube_api?: boolean;
+}
+
 export interface HealthResponse {
   status: string;
   version: string;
   backends: BackendType[];
   gpu_available: boolean;
   server_api_key?: boolean;
+  capabilities?: HealthCapabilities;
+}
+
+export interface PreflightStep {
+  id: "source" | "service" | "mode";
+  ok: boolean;
+  checking?: boolean;
+  label: string;
+}
+
+export interface PreflightReport {
+  ready: boolean;
+  steps: PreflightStep[];
+  blockerMessage: string | null;
+  actionLabel: string | null;
+  actionTab: "universal" | "service" | "custom" | null;
 }
 
 export interface SamplePreset {

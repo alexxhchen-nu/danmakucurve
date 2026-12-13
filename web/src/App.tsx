@@ -43,6 +43,7 @@ import {
   DEFAULT_CUSTOM_ROWS,
   buildConfigKey,
   buildSourceKey,
+  evaluatePreflight,
   isYoutubeUrl,
   providerShortName,
 } from "./lib/studioHelpers";
@@ -95,6 +96,7 @@ export default function App() {
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
   const [extraFiles, setExtraFiles] = useState<File[]>([]);
   const [alignComments, setAlignComments] = useState<boolean>(false);
+  const [ytKeyRevision, setYtKeyRevision] = useState<number>(0);
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
   const [taxonomyId, setTaxonomyId] = useState<string>("zh_danmaku_5");
   const [customRows, setCustomRows] = useState<CustomTaxonomyRow[]>(DEFAULT_CUSTOM_ROWS);
@@ -280,6 +282,38 @@ export default function App() {
         );
       };
 
+      // Preflight validation BEFORE setting loading/entering workspace so broken configs never spin or hang
+      const sessionYtKey = getSessionYoutubeApiKey();
+      const stepCheck = evaluatePreflight({
+        lang,
+        sourceType: activeSource,
+        sampleId: activeSample,
+        urlInput: bilibiliUrl,
+        uploadedFile: activeFile,
+        extraFiles: activeExtraFiles,
+        taxonomyId: activeTaxonomy,
+        discoverMaxCategories,
+        customRows: activeCustomRows,
+        health,
+        connectionState,
+        youtubeApiKey: sessionYtKey,
+        backend,
+        isUniversalAiActive,
+      });
+      if (!stepCheck.ready) {
+        setLoading(false);
+        setDiscoverLoading(false);
+        if (stepCheck.blockerMessage) {
+          setError(stepCheck.blockerMessage);
+        }
+        if (stepCheck.actionTab === "custom") {
+          setDiscoveryReviewOpen(true);
+        } else if (stepCheck.actionTab) {
+          openConfigModal(stepCheck.actionTab);
+        }
+        return;
+      }
+
       // When user picked "__auto__" (Dynamic Topic Detection), automatically run discover + score in one step!
       if (activeTaxonomy === "__auto__") {
         setError(null);
@@ -398,8 +432,15 @@ export default function App() {
           const discFd = new FormData();
           discFd.append("source_type", activeSource);
           if (activeSource === "sample") discFd.append("sample_id", activeSample);
-          else if (activeSource === "bilibili") discFd.append("url", bilibiliUrl.trim());
-          else if (activeSource === "upload" && activeFile) discFd.append("file", activeFile);
+          else if (activeSource === "bilibili" || activeSource === "youtube") {
+            discFd.append("url", bilibiliUrl.trim());
+            if (activeSource === "youtube") {
+              const ytKey = getSessionYoutubeApiKey();
+              if (ytKey) discFd.append("youtube_api_key", ytKey);
+            }
+          } else if (activeSource === "upload" && activeFile) {
+            discFd.append("file", activeFile);
+          }
           discFd.append("max_categories", String(discoverMaxCategories));
           const discBackend = backend === "openai" ? "openai" : "auto";
           discFd.append("backend", discBackend);
@@ -553,17 +594,9 @@ export default function App() {
         fd.append("url", bilibiliUrl.trim());
         if (activeSource === "youtube") {
           const ytKey = getSessionYoutubeApiKey();
-          if (!ytKey) {
-            setDiscoverLoading(false);
-            openConfigModal("service");
-            setError(
-              lang === "zh"
-                ? "抓取 YouTube 评论区需填入临时 YouTube Data API v3 Key（或在「本地文件」直接拖入 .srt / .info.json / .live_chat.json）。"
-                : "YouTube URL fetching requires a session YouTube Data API v3 key (or drop local .srt / .info.json / .live_chat.json files)."
-            );
-            return;
+          if (ytKey) {
+            fd.append("youtube_api_key", ytKey);
           }
-          fd.append("youtube_api_key", ytKey);
         }
       } else if (activeSource === "upload" && activeFile) {
         fd.append("file", activeFile);
@@ -612,12 +645,14 @@ export default function App() {
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
       } finally {
+        setDiscoverLoading(false);
         setLoading(false);
       }
     },
     [
       apiBase,
       health,
+      connectionState,
       sourceType,
       sampleId,
       bilibiliUrl,
@@ -746,17 +781,9 @@ export default function App() {
         fd.append("url", bilibiliUrl.trim());
         if (activeSource === "youtube") {
           const ytKey = getSessionYoutubeApiKey();
-          if (!ytKey) {
-            setDiscoverLoading(false);
-            openConfigModal("service");
-            setError(
-              lang === "zh"
-                ? "抓取 YouTube 评论区需填入临时 YouTube Data API v3 Key（或在「本地文件」直接拖入 .srt / .info.json / .live_chat.json）。"
-                : "YouTube URL fetching requires a session YouTube Data API v3 key (or drop local .srt / .info.json / .live_chat.json files)."
-            );
-            return;
+          if (ytKey) {
+            fd.append("youtube_api_key", ytKey);
           }
-          fd.append("youtube_api_key", ytKey);
         }
       } else if (activeSource === "upload" && activeFile) {
         fd.append("file", activeFile);
@@ -938,6 +965,28 @@ export default function App() {
   };
 
   const isStartHome = !result && !loading && !error;
+  const effectiveStartSource: SourceType = uploadedFile
+    ? "upload"
+    : isYoutubeUrl(bilibiliUrl)
+    ? "youtube"
+    : "bilibili";
+  void ytKeyRevision;
+  const preflight = evaluatePreflight({
+    lang,
+    sourceType: isStartHome ? effectiveStartSource : sourceType,
+    sampleId,
+    urlInput: bilibiliUrl,
+    uploadedFile,
+    extraFiles,
+    taxonomyId,
+    discoverMaxCategories,
+    customRows,
+    health,
+    connectionState,
+    youtubeApiKey: getSessionYoutubeApiKey(),
+    backend,
+    isUniversalAiActive,
+  });
 
   const handleIdentComplete = useCallback(() => {
     try {
@@ -1047,6 +1096,7 @@ export default function App() {
             customRows={customRows}
             engineSummaryLabel={engineSummaryLabel}
             isEngineConnected={isUniversalAiActive || connectionState === "connected"}
+            preflight={preflight}
             onChangeBilibiliUrl={setBilibiliUrl}
             onSelectFile={(f) => {
               setUploadedFile(f);
@@ -1068,6 +1118,7 @@ export default function App() {
               setDiscoveryReviewOpen(true);
             }}
             onOpenEngineModal={() => openConfigModal("universal")}
+            onOpenServiceModal={(tab) => openConfigModal(tab || "service")}
             onSubmitStart={() => {
               if (uploadedFile) {
                 setSourceType("upload");
@@ -1119,6 +1170,7 @@ export default function App() {
           discoveryResult={discoveryResult}
           result={result}
           canAnalyze={canAnalyze}
+          preflight={preflight}
           hasPendingChanges={hasPendingChanges}
           stagedSourceDiffersFromResult={stagedSourceDiffersFromResult}
           onSetSidebarCollapsed={setSidebarCollapsed}
@@ -1310,7 +1362,10 @@ export default function App() {
         extProtocol={extProtocol}
         extAuthHeader={extAuthHeader}
         extCustomHeaders={extCustomHeaders}
-        onClose={() => setBackendModalOpen(false)}
+        onClose={() => {
+          setBackendModalOpen(false);
+          setYtKeyRevision((v) => v + 1);
+        }}
         onApplyService={(newBase, testedHealth, nextBackend, nextServerModel) => {
           setStoredApiBase(newBase);
           setApiBase(newBase);

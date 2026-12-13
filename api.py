@@ -61,6 +61,7 @@ from youtube_tracks import (
     align_comments_to_transcript,
     assemble_youtube_tracks,
     fetch_youtube_api_comments,
+    fetch_youtube_keyless,
     validate_youtube_api_url,
 )
 
@@ -594,6 +595,12 @@ def create_app() -> FastAPI:
             "backends": caps["backends"],
             "gpu_available": caps["gpu_available"],
             "server_api_key": bool(os.environ.get("DANMAKUCURVE_LLM_API_KEY", "").strip()),
+            "capabilities": {
+                "multitrack": True,
+                "youtube_keyless": bool(_has_module("yt_dlp") or _has_module("youtube_transcript_api")),
+                "youtube_server_key": bool(os.environ.get("DANMAKUCURVE_YOUTUBE_API_KEY", "").strip()),
+                "youtube_api": True,
+            },
         }
 
     @app.post("/api/external/models")
@@ -657,6 +664,115 @@ def create_app() -> FastAPI:
             "models": MODEL_CHOICES,
         }
 
+    async def _resolve_youtube_bundle_async(
+        *,
+        clean_yt_url: str,
+        clean_yt_key: str,
+        eff_yt_endpoint: str,
+        extra_pairs: list[tuple[str, bytes]],
+        align_comments: bool,
+        lang: str,
+    ) -> tuple[TrackBundle, str]:
+        """优先用自带 Key / 开源免 Key（yt-dlp + youtube-transcript-api），机房风控时回退服务端 Secret。"""
+        if not clean_yt_url:
+            raise HTTPException(status_code=400, detail="Please provide a YouTube video URL or 11-char ID.")
+
+        server_yt_key = os.environ.get("DANMAKUCURVE_YOUTUBE_API_KEY", "").strip()
+        bundle = assemble_youtube_tracks(extra_pairs) if extra_pairs else TrackBundle()
+        source_format = "youtube_keyless"
+
+        async def _merge_api_key(active_key: str) -> None:
+            api_res = await run_in_threadpool(
+                lambda: fetch_youtube_api_comments(
+                    clean_yt_url,
+                    active_key,
+                    max_comments=500,
+                    endpoint_url=eff_yt_endpoint,
+                )
+            )
+            bundle.video_id = api_res["video_id"]
+            if api_res["timestamped_rows"]:
+                bundle.timestamped_comments.extend(api_res["timestamped_rows"])
+                bundle.timestamped_comments.sort(key=lambda r: r[0])
+            if api_res["untimestamped_comments"]:
+                bundle.untimestamped_comments.extend(api_res["untimestamped_comments"])
+
+        if clean_yt_key:
+            try:
+                await _merge_api_key(clean_yt_key)
+                source_format = "youtube_api"
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            except Exception as exc:
+                raise HTTPException(status_code=502, detail=str(exc)) from exc
+        else:
+            try:
+                keyless_bundle = await run_in_threadpool(
+                    lambda: fetch_youtube_keyless(clean_yt_url, max_comments=300)
+                )
+                bundle.video_id = bundle.video_id or keyless_bundle.video_id
+                bundle.title = bundle.title or keyless_bundle.title
+                if keyless_bundle.duration_sec is not None:
+                    bundle.duration_sec = max(bundle.duration_sec or 0.0, keyless_bundle.duration_sec)
+                if not bundle.transcript and keyless_bundle.transcript:
+                    bundle.transcript = keyless_bundle.transcript
+                if keyless_bundle.timestamped_comments:
+                    bundle.timestamped_comments.extend(keyless_bundle.timestamped_comments)
+                    bundle.timestamped_comments.sort(key=lambda r: r[0])
+                if keyless_bundle.untimestamped_comments:
+                    bundle.untimestamped_comments.extend(keyless_bundle.untimestamped_comments)
+                if not bundle.heatmap and keyless_bundle.heatmap:
+                    bundle.heatmap = keyless_bundle.heatmap
+                if not bundle.chapters and keyless_bundle.chapters:
+                    bundle.chapters = keyless_bundle.chapters
+                bundle.warnings.extend(keyless_bundle.warnings)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            except Exception as keyless_exc:
+                if server_yt_key:
+                    try:
+                        await _merge_api_key(server_yt_key)
+                        source_format = "youtube_api"
+                        bundle.warnings.append(f"免 Key 抓取受限，已自动回退服务端 YouTube API: {keyless_exc}")
+                    except Exception as api_exc:
+                        raise HTTPException(
+                            status_code=502,
+                            detail=f"YouTube 免 Key 与服务端回退均失败: {keyless_exc} | {api_exc}",
+                        ) from api_exc
+                else:
+                    raise HTTPException(
+                        status_code=502,
+                        detail=(
+                            f"{keyless_exc}。如在云端遇到 YouTube 机房 IP 风控，"
+                            "可在右上角「数据与计算后端」填入临时 YouTube Data API v3 Key，或在「本地文件」上传 .srt / .info.json。"
+                        ),
+                    ) from keyless_exc
+
+        should_align = bool(
+            (align_comments or not bundle.timestamped_comments)
+            and bundle.transcript
+            and bundle.untimestamped_comments
+        )
+        if should_align:
+            def _align_yt():
+                with DanmakuCache(_resolve_cache_path()) as cache_db:
+                    return align_comments_to_transcript(
+                        bundle.untimestamped_comments,
+                        bundle.transcript,
+                        lang=lang,
+                        cache=cache_db,
+                    )
+
+            try:
+                aligned, unaligned, rep = await run_in_threadpool(_align_yt)
+                bundle.aligned_comments = aligned
+                bundle.unaligned_global = unaligned
+                bundle.alignment_report = rep
+            except Exception as exc:
+                bundle.warnings.append(f"Comment semantic alignment skipped: {exc}")
+
+        return bundle, source_format
+
     @app.post("/api/discover")
     async def discover_endpoint(
         request: Request,
@@ -675,22 +791,46 @@ def create_app() -> FastAPI:
         custom_headers_json: Optional[str] = Form(None),
         title: Optional[str] = Form(None),
         lang: str = Form("auto"),
+        youtube_api_key: Optional[str] = Form(None),
+        youtube_api_endpoint: Optional[str] = Form(None),
     ):
         _enforce_rate_limit(request)
         t0 = time.perf_counter()
         if not (2 <= int(max_categories) <= 10):
             raise HTTPException(status_code=400, detail="max_categories must be between 2 and 10.")
 
+        eff_yt_endpoint = (youtube_api_endpoint or "").strip() or YOUTUBE_COMMENT_THREADS_URL
+        if youtube_api_endpoint is not None or source_type == "youtube":
+            try:
+                validate_youtube_api_url(eff_yt_endpoint)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+
         upload_bytes = await file.read() if file is not None else None
         upload_filename = file.filename if file is not None else None
-        items, resolved_title, source_format, source_ref = _load_source_items(
-            source_type=source_type,
-            sample_id=sample_id,
-            url=url,
-            upload_bytes=upload_bytes,
-            upload_filename=upload_filename,
-            title_override=(title or "").strip() or None,
-        )
+        if source_type == "youtube":
+            bundle, source_format = await _resolve_youtube_bundle_async(
+                clean_yt_url=(url or "").strip(),
+                clean_yt_key=(youtube_api_key or "").strip(),
+                eff_yt_endpoint=eff_yt_endpoint,
+                extra_pairs=[],
+                align_comments=False,
+                lang=lang,
+            )
+            _, items, _, _ = bundle.resolve_tracks()
+            if not items and bundle.untimestamped_comments:
+                items = [(float(i), str(c["text"])) for i, c in enumerate(bundle.untimestamped_comments)]
+            resolved_title = (title or "").strip() or bundle.title or f"YouTube {bundle.video_id or ''}".strip()
+            source_ref = bundle.video_id or (url or "").strip()
+        else:
+            items, resolved_title, source_format, source_ref = _load_source_items(
+                source_type=source_type,
+                sample_id=sample_id,
+                url=url,
+                upload_bytes=upload_bytes,
+                upload_filename=upload_filename,
+                title_override=(title or "").strip() or None,
+            )
         if not items:
             raise HTTPException(status_code=400, detail="No valid comments found in the selected input.")
         _enforce_comment_limit(items)
@@ -801,61 +941,21 @@ def create_app() -> FastAPI:
         secondary_track_name: Optional[str] = None
 
         if source_type == "youtube":
-            clean_yt_url = (url or "").strip()
-            clean_yt_key = (youtube_api_key or "").strip()
-            if not clean_yt_url:
-                raise HTTPException(status_code=400, detail="Please provide a YouTube video URL or 11-char ID.")
-            if not clean_yt_key:
-                raise HTTPException(
-                    status_code=400,
-                    detail="Fetching YouTube comments via URL requires an ephemeral YouTube Data API v3 key (or upload local .srt/.info.json/.live_chat.json files).",
-                )
-            try:
-                api_res = await run_in_threadpool(
-                    lambda: fetch_youtube_api_comments(
-                        clean_yt_url,
-                        clean_yt_key,
-                        max_comments=500,
-                        endpoint_url=eff_yt_endpoint,
-                    )
-                )
-            except ValueError as exc:
-                raise HTTPException(status_code=400, detail=str(exc)) from exc
-            except Exception as exc:
-                raise HTTPException(status_code=502, detail=str(exc)) from exc
-
-            bundle = assemble_youtube_tracks(extra_pairs) if extra_pairs else TrackBundle()
-            bundle.video_id = api_res["video_id"]
-            if api_res["timestamped_rows"]:
-                bundle.timestamped_comments.extend(api_res["timestamped_rows"])
-                bundle.timestamped_comments.sort(key=lambda r: r[0])
-            if api_res["untimestamped_comments"]:
-                bundle.untimestamped_comments.extend(api_res["untimestamped_comments"])
-            if align_comments and bundle.transcript and bundle.untimestamped_comments:
-                def _align_yt():
-                    with DanmakuCache(_resolve_cache_path()) as cache_db:
-                        return align_comments_to_transcript(
-                            bundle.untimestamped_comments,
-                            bundle.transcript,
-                            lang=lang,
-                            cache=cache_db,
-                        )
-                try:
-                    aligned, unaligned, rep = await run_in_threadpool(_align_yt)
-                    bundle.aligned_comments = aligned
-                    bundle.unaligned_global = unaligned
-                    bundle.alignment_report = rep
-                except Exception as exc:
-                    bundle.warnings.append(f"Comment semantic alignment skipped: {exc}")
-
+            bundle, source_format = await _resolve_youtube_bundle_async(
+                clean_yt_url=(url or "").strip(),
+                clean_yt_key=(youtube_api_key or "").strip(),
+                eff_yt_endpoint=eff_yt_endpoint,
+                extra_pairs=extra_pairs,
+                align_comments=align_comments,
+                lang=lang,
+            )
             p_name, items, s_name, s_rows = bundle.resolve_tracks()
             bundle.primary_track_name = p_name
             bundle.secondary_track_name = s_name
             secondary_items = s_rows if compare_clean != "off" else []
             secondary_track_name = s_name if secondary_items else None
-            resolved_title = (title or "").strip() or bundle.title or f"YouTube {api_res['video_id']}"
-            source_format = "youtube_api"
-            source_ref = api_res["video_id"]
+            resolved_title = (title or "").strip() or bundle.title or f"YouTube {bundle.video_id or ''}".strip()
+            source_ref = bundle.video_id or (url or "").strip()
         elif source_type == "upload" and (
             extra_pairs
             or (upload_filename or "").lower().endswith((".info.json", ".srt", ".vtt", ".live_chat.json"))

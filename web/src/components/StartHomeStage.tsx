@@ -1,5 +1,8 @@
 import { useRef, useState } from "react";
 import {
+  AlertTriangle,
+  CheckCircle2,
+  Loader2,
   Paperclip,
   Pencil,
   Play,
@@ -18,6 +21,7 @@ import { DanmakuFieldBackdrop } from "./ui/DanmakuFieldBackdrop";
 import type {
   CustomTaxonomyRow,
   Lang,
+  PreflightReport,
   PresetsResponse,
 } from "../types";
 import { getCopy } from "../i18n";
@@ -40,6 +44,7 @@ interface StartHomeStageProps {
   customRows: CustomTaxonomyRow[];
   engineSummaryLabel: string;
   isEngineConnected: boolean;
+  preflight?: PreflightReport;
   onChangeBilibiliUrl: (val: string) => void;
   onSelectFile: (file: File | null) => void;
   onSelectFiles?: (files: File[]) => void;
@@ -52,6 +57,7 @@ interface StartHomeStageProps {
   onChangeRelativeProgress: (val: boolean) => void;
   onOpenCustomModal: () => void;
   onOpenEngineModal: () => void;
+  onOpenServiceModal?: (tab?: "universal" | "service") => void;
   onSubmitStart: () => void;
   onLaunchSample: (sampleId: string, mode: "emotion" | "topic") => void;
 }
@@ -72,6 +78,7 @@ export function StartHomeStage({
   customRows,
   engineSummaryLabel,
   isEngineConnected,
+  preflight,
   onChangeBilibiliUrl,
   onSelectFile,
   onSelectFiles,
@@ -84,6 +91,7 @@ export function StartHomeStage({
   onChangeRelativeProgress,
   onOpenCustomModal,
   onOpenEngineModal,
+  onOpenServiceModal,
   onSubmitStart,
   onLaunchSample,
 }: StartHomeStageProps) {
@@ -95,6 +103,7 @@ export function StartHomeStage({
 
   const totalFiles = (uploadedFile ? 1 : 0) + extraFiles.length;
   const canSubmit = Boolean(bilibiliUrl.trim() || uploadedFile);
+  const preflightReady = preflight ? preflight.ready : canSubmit;
   const hasMultiTrackFiles =
     totalFiles > 1 ||
     Boolean(uploadedFile?.name.toLowerCase().endsWith(".info.json")) ||
@@ -225,35 +234,75 @@ export function StartHomeStage({
               onClear={() => onChangeBilibiliUrl("")}
             />
 
-            {/* Explicit Readiness Status Strip (shown inside card only when ready) */}
+            {/* Explicit Step-by-Step Preflight Status Strip */}
             {canSubmit && (
               <div
                 id="start-ready-strip"
                 data-testid="start-ready-strip"
-                className="mt-1.5 px-3 py-1.5 rounded-xl bg-[var(--bg-subtle)]/85 border border-[var(--border-hairline)] flex items-center justify-between gap-2 text-xs text-[var(--text-primary)]"
+                className={`mt-1.5 px-3 py-2 rounded-xl border text-xs space-y-1.5 ${
+                  preflightReady
+                    ? "bg-[var(--bg-subtle)]/85 border-[var(--border-hairline)] text-[var(--text-primary)]"
+                    : "bg-amber-500/8 border-amber-500/35 text-[var(--text-primary)]"
+                }`}
               >
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="w-2 h-2 rounded-full bg-[var(--accent-primary)] shrink-0" />
-                  <span className="font-semibold shrink-0">{t.startReadyPrefix}：</span>
-                  <span className="font-mono-num truncate max-w-[180px] sm:max-w-[240px] text-[var(--text-primary)]">
-                    {stagedSourceLabel}
-                  </span>
-                  <span className="text-[var(--text-muted)] shrink-0">·</span>
-                  <span className="text-[var(--text-primary)] font-medium shrink-0">
-                    {stagedModeLabel}
-                  </span>
-                  <span className="hidden sm:inline text-[var(--text-secondary)] truncate">
-                    · {t.startReadySuffix}
-                  </span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0">
+                    {(preflight?.steps || [
+                      { id: "source", ok: true, label: stagedSourceLabel },
+                      { id: "mode", ok: true, label: stagedModeLabel },
+                    ]).map((step, idx) => (
+                      <span
+                        key={step.id}
+                        className="inline-flex items-center gap-1 min-w-0"
+                      >
+                        {idx > 0 && <span className="text-[var(--text-muted)] mr-1">·</span>}
+                        {step.checking ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--text-muted)] shrink-0" />
+                        ) : step.ok ? (
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        ) : (
+                          <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                        )}
+                        <span
+                          className={`truncate max-w-[180px] ${
+                            step.ok ? "text-[var(--text-primary)] font-medium" : "text-amber-800 font-semibold"
+                          }`}
+                        >
+                          {step.label}
+                        </span>
+                      </span>
+                    ))}
+                  </div>
+                  {taxonomyId === "__custom__" && preflightReady && (
+                    <button
+                      type="button"
+                      onClick={onOpenCustomModal}
+                      className="shrink-0 text-[11px] font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
+                    >
+                      {t.discoverEditAgain}
+                    </button>
+                  )}
                 </div>
-                {taxonomyId === "__custom__" && (
-                  <button
-                    type="button"
-                    onClick={onOpenCustomModal}
-                    className="shrink-0 text-[11px] font-medium text-[var(--accent-primary)] hover:underline cursor-pointer"
-                  >
-                    {t.discoverEditAgain}
-                  </button>
+                {!preflightReady && preflight?.blockerMessage && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-amber-500/20 text-[11px] text-amber-900">
+                    <span className="leading-snug">{preflight.blockerMessage}</span>
+                    {preflight.actionLabel && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (preflight.actionTab === "custom") onOpenCustomModal();
+                          else if (onOpenServiceModal)
+                            onOpenServiceModal(
+                              preflight.actionTab === "universal" ? "universal" : "service"
+                            );
+                          else onOpenEngineModal();
+                        }}
+                        className="shrink-0 font-semibold px-2 py-0.5 rounded-md border border-amber-600/35 bg-white/80 hover:bg-white text-amber-950 cursor-pointer"
+                      >
+                        {preflight.actionLabel}
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
             )}
@@ -338,9 +387,15 @@ export function StartHomeStage({
                 <button
                   type="submit"
                   data-testid="start-analyze-btn"
-                  disabled={!canSubmit}
+                  disabled={!canSubmit || !preflightReady}
                   aria-label={t.runBtn}
-                  title={canSubmit ? `${t.runBtn} (${t.ctrlEnterTip})` : t.runBtn}
+                  title={
+                    !preflightReady && preflight?.blockerMessage
+                      ? preflight.blockerMessage
+                      : canSubmit
+                      ? `${t.runBtn} (${t.ctrlEnterTip})`
+                      : t.runBtn
+                  }
                   className="pressable min-h-[48px] sm:min-h-[36px] px-4 py-1.5 rounded-full bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-35 text-[var(--accent-ink)] text-[13px] font-semibold inline-flex items-center gap-1.5 shadow-xs cursor-pointer disabled:cursor-not-allowed shrink-0"
                 >
                   <Play className="w-3.5 h-3.5 fill-current shrink-0" />

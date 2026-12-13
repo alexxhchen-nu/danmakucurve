@@ -9,6 +9,8 @@ from youtube_tracks import (
     assemble_youtube_tracks,
     extract_youtube_video_id,
     fetch_youtube_api_comments,
+    fetch_youtube_keyless,
+    fetch_youtube_transcript_keyless,
     validate_youtube_api_url,
 )
 
@@ -222,3 +224,71 @@ def test_fetch_youtube_api_comments_pagination_and_ssrf_whitelist():
     with pytest.raises(RuntimeError) as excinfo:
         fetch_youtube_api_comments("dQw4w9WgXcQ", "AIzaFAKE_SECRET_123456", session=err_sess)
     assert "AIzaFAKE_SECRET_123456" not in str(excinfo.value)
+
+
+def test_fetch_youtube_keyless_transcript_and_yt_dlp(monkeypatch):
+    import types
+    import sys
+
+    class _FakeSnippet:
+        def __init__(self, start, text):
+            self.start = start
+            self.text = text
+
+    class _FakeYTTApi:
+        def fetch(self, video_id, languages=None):
+            return [
+                _FakeSnippet(42.5, "Next we knead the sourdough gently."),
+                _FakeSnippet(5.0, "Welcome to Sunday sourdough baking!"),
+            ]
+
+    fake_ytt_mod = types.ModuleType("youtube_transcript_api")
+    fake_ytt_mod.YouTubeTranscriptApi = _FakeYTTApi
+    monkeypatch.setitem(sys.modules, "youtube_transcript_api", fake_ytt_mod)
+
+    transcript = fetch_youtube_transcript_keyless("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+    assert transcript == [
+        (5.0, "Welcome to Sunday sourdough baking!"),
+        (42.5, "Next we knead the sourdough gently."),
+    ]
+
+    class _FakeYDL:
+        def __init__(self, opts):
+            self.opts = opts
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def extract_info(self, url, download=False):
+            return {
+                "id": "dQw4w9WgXcQ",
+                "title": "Sunday Sourdough Baking",
+                "duration": 180,
+                "heatmap": [
+                    {"start_time": 0, "end_time": 90, "value": 0.4},
+                    {"start_time": 90, "end_time": 180, "value": 1.0},
+                ],
+                "chapters": [{"start_time": 0, "end_time": 90, "title": "Starter"}],
+                "comments": [
+                    {"text": "At 01:35 that golden crust is amazing!", "like_count": 30},
+                    {"text": "Made this loaf for dinner, loved it!", "like_count": 5},
+                ],
+            }
+
+    fake_ydl_mod = types.ModuleType("yt_dlp")
+    fake_ydl_mod.YoutubeDL = _FakeYDL
+    monkeypatch.setitem(sys.modules, "yt_dlp", fake_ydl_mod)
+
+    bundle = fetch_youtube_keyless("https://www.youtube.com/watch?v=dQw4w9WgXcQ", max_comments=100)
+    assert bundle.video_id == "dQw4w9WgXcQ"
+    assert bundle.title == "Sunday Sourdough Baking"
+    assert bundle.duration_sec == 180.0
+    assert len(bundle.transcript) == 2
+    assert bundle.timestamped_comments == [(95.0, "At 01:35 that golden crust is amazing!")]
+    assert len(bundle.untimestamped_comments) == 1
+    assert len(bundle.heatmap) == 2 and bundle.heatmap[1].value == 1.0
+    assert len(bundle.chapters) == 1 and bundle.chapters[0].title == "Starter"
+

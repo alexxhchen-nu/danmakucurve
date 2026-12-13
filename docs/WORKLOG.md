@@ -4,6 +4,21 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-13T05:38:27-06:00` — Keyless YouTube (`yt-dlp` + `youtube-transcript-api`), 3-Step Preflight Checks, Loading State Fix & Modal v8 Cutover
+
+- **Files / Scope**: `pyproject.toml`, `modal_app.py`, `youtube_tracks.py`, `api.py`, `DanmakuCurve.ipynb`, `tests/test_alignment.py`, `tests/test_api.py`, `web/src/types.ts`, `web/src/lib/studioHelpers.ts`, `web/src/App.tsx`, `web/src/components/StartHomeStage.tsx`, `web/src/components/LeftConfigSidebar.tsx`.
+- **Key Changes & Decisions**:
+  1. **Keyless YouTube Multi-Track Extraction**: Added `[youtube]` extra (`yt-dlp>=2025.1`, `youtube-transcript-api>=1.0`), bundled into Modal `BASE_PACKAGES`, and implemented `fetch_youtube_transcript_keyless` + `fetch_youtube_keyless` in `youtube_tracks.py`. Extended `/api/health` with `capabilities` (`multitrack`, `youtube_keyless`, `youtube_server_key`, `youtube_api`) and routed `/api/analyze` + `/api/discover` through `_resolve_youtube_bundle_async` (BYO key -> keyless -> optional `DANMAKUCURVE_YOUTUBE_API_KEY` server fallback -> actionable guidance).
+  2. **Stuck-Spinner Fix & 3-Step Preflight Checklist**: Fixed `executeAnalyze` in `web/src/App.tsx` resetting `setDiscoverLoading(false)` instead of `setLoading(false)` on early return; added `evaluatePreflight(...)` (`source`, `service`, `mode`) across `StartHomeStage.tsx` and `LeftConfigSidebar.tsx` to validate backend readiness and provide 1-click remediation buttons before loading starts.
+  3. **Modal Snapshot Freshness (`copy=True`)**: Added `copy=True` to `_img.add_local_dir(..., remote_path=REMOTE_APP_DIR, copy=True)` in `modal_app.py` so `@modal.enter(snap=True)` invalidates cleanly when local modules change; deployed v8 (`im-G4OwSPCLesg1x3ZT1T6KlA`) and stopped stale warm v6 container `ta-01M9QJQHY2FGG73Y98FG148Z3R`.
+- **Verification**:
+  - Live Modal `/api/health`: HTTP `200` returning `"capabilities": {"multitrack": true, "youtube_keyless": true, "youtube_server_key": false, "youtube_api": true}`.
+  - Offline Python suite: **175 / 175 passed** (`19.50s`); post-`modal_app.py` targeted check (`test_api.py`, `test_packaging.py`, `test_css_improvements.py`): **39 / 39 passed** (`5.95s`).
+  - Frontend build (`tsc.cmd -b && vite.cmd build`, `147.12 kB` gzip) + Headless Chrome CDP (`verify_multitrack_centered_home.mjs`) -> `ALL_CDP_CHECKS_PASSED`, `0` console/page errors.
+  - OpenSpec strict validation: **13 / 13 passed**.
+
+---
+
 ## `2026-12-13T05:21:00-06:00` — Archive OpenSpec `youtube-multitrack-text`, Lock Light-Only Studio & Push
 
 - **OpenSpec Archive**: `openspec archive youtube-multitrack-text --yes` archived change to `openspec/changes/archive/2026-12-13-youtube-multitrack-text/`, updated `openspec/specs/corpus-import/spec.md` & `cross-platform-adapters/spec.md`, and created `openspec/specs/youtube-multitrack-overlay/spec.md` (**13 / 13** main specs valid under `openspec validate --all --strict`).

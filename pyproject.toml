@@ -71,6 +71,10 @@ llm = [
 vllm = [
     "vllm>=0.6",
 ]
+youtube = [
+    "yt-dlp>=2025.1",
+    "youtube-transcript-api>=1.0",
+]
 dev = [
     "pytest",
 ]

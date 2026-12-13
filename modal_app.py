@@ -47,6 +47,8 @@ BASE_PACKAGES = [
     "numpy",
     "scikit-learn>=1.3",
     "fastembed>=0.3",
+    "yt-dlp>=2025.1",
+    "youtube-transcript-api>=1.0",
 ]
 
 GPU_EXTRA_PACKAGES = [
@@ -92,6 +94,7 @@ if MODAL_GPU:
 image = _img.add_local_dir(
     ".",
     remote_path=REMOTE_APP_DIR,
+    copy=True,
     ignore=[
         ".git",
         ".venv",
