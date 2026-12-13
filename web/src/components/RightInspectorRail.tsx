@@ -1,9 +1,7 @@
 import {
-  Flame,
   MessageSquare,
   PanelRightClose,
   PanelRightOpen,
-  PieChart,
 } from "lucide-react";
 import type {
   AnalyzeResponse,
@@ -26,7 +24,6 @@ export interface RightInspectorRailProps {
   inspectorCollapsed: boolean;
   inspectorTab: "comments" | "peaks" | "breakdown";
   selectedBin: number | null;
-  emotionalTotal: number;
   onSetInspectorCollapsed: (collapsed: boolean) => void;
   onSetInspectorTab: (tab: "comments" | "peaks" | "breakdown") => void;
   onSelectBin: (idx: number | null) => void;
@@ -41,7 +38,6 @@ export function RightInspectorRail({
   inspectorCollapsed,
   inspectorTab,
   selectedBin,
-  emotionalTotal,
   onSetInspectorCollapsed,
   onSetInspectorTab,
   onSelectBin,
@@ -53,85 +49,16 @@ export function RightInspectorRail({
     <aside
       className={`rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden lg:sticky lg:top-[70px] flex flex-col ${
         inspectorCollapsed
-          ? "lg:overflow-y-hidden lg:h-auto lg:self-start"
+          ? "lg:hidden"
           : "lg:h-full lg:min-h-0"
       }`}
     >
       {inspectorCollapsed ? (
         <>
-          {/* Desktop Collapsed 56px Right Icon Rail */}
-          <div className="hidden lg:flex flex-col items-center gap-2 py-2.5 px-1">
-            <button
-              type="button"
-              onClick={() => onSetInspectorCollapsed(false)}
-              title={t.expandInspector}
-              aria-label={t.expandInspector}
-              className="pressable w-9 h-9 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
-            >
-              <PanelRightOpen className="w-4 h-4" strokeWidth={1.8} />
-            </button>
-
-            <div className="w-5 h-px bg-[var(--border-hairline)] my-0.5" />
-
-            <button
-              type="button"
-              onClick={() => {
-                onSetInspectorTab("comments");
-                onSetInspectorCollapsed(false);
-              }}
-              title={`${unitLabels.tabName} (${result.meta.total.toLocaleString()})`}
-              aria-label={unitLabels.tabName}
-              className={`relative pressable w-9 h-9 rounded-lg flex items-center justify-center cursor-pointer ${
-                inspectorTab === "comments"
-                  ? "bg-[var(--accent-soft)] text-[var(--accent-primary)]"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
-              }`}
-            >
-              <MessageSquare className="w-4 h-4" strokeWidth={1.8} />
-              {selectedBin !== null && (
-                <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[var(--accent-primary)]" />
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                onSetInspectorTab("peaks");
-                onSetInspectorCollapsed(false);
-              }}
-              title={`${t.tabPeaks} · ${result.peaks.length}`}
-              aria-label={t.tabPeaks}
-              className={`pressable w-9 h-9 rounded-lg flex items-center justify-center cursor-pointer ${
-                inspectorTab === "peaks"
-                  ? "bg-[var(--accent-soft)] text-[var(--accent-primary)]"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
-              }`}
-            >
-              <Flame className="w-4 h-4" strokeWidth={1.8} />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                onSetInspectorTab("breakdown");
-                onSetInspectorCollapsed(false);
-              }}
-              title={`${t.tabBreakdown} · ${emotionalTotal.toLocaleString()}`}
-              aria-label={t.tabBreakdown}
-              className={`pressable w-9 h-9 rounded-lg flex items-center justify-center cursor-pointer ${
-                inspectorTab === "breakdown"
-                  ? "bg-[var(--accent-soft)] text-[var(--accent-primary)]"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
-              }`}
-            >
-              <PieChart className="w-4 h-4" strokeWidth={1.8} />
-            </button>
-          </div>
-
           {/* Mobile / Tablet Compact Collapsed Bar */}
           <div className="flex lg:hidden items-center justify-between gap-2 px-3.5 py-2.5">
             <span className="inline-flex items-center gap-2 text-xs font-medium text-[var(--text-primary)] truncate">
-              <MessageSquare className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" strokeWidth={1.8} />
+              <MessageSquare className="w-3.5 h-3.5 text-[#0069A8] shrink-0" strokeWidth={1.8} />
               <span className="truncate">
                 {unitLabels.tabName} ({result.meta.total.toLocaleString()}) · {t.tabPeaks} · {t.tabBreakdown}
               </span>

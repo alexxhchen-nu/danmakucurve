@@ -6,12 +6,15 @@ import {
   ChevronDown,
   Database,
   FileJson,
+  Flame,
   Link2,
   Loader2,
+  MessageSquare,
   Music2,
   PanelLeftClose,
   PanelLeftOpen,
   Pencil,
+  PieChart,
   Play,
   PlugZap,
   Server,
@@ -35,7 +38,12 @@ import type {
 } from "../types";
 import { getCopy, localizeLabel } from "../i18n";
 import { resolveSeriesColor } from "../lib/palette";
-import { cleanSampleTitle, providerShortName, TAXONOMY_DISPLAY } from "../lib/studioHelpers";
+import {
+  cleanSampleTitle,
+  getContentUnitLabels,
+  providerShortName,
+  TAXONOMY_DISPLAY,
+} from "../lib/studioHelpers";
 import { downloadManifest } from "../utils/export";
 
 function SampleIcon({ id, active }: { id: string; active?: boolean }) {
@@ -81,6 +89,10 @@ export interface LeftConfigSidebarProps {
   preflight?: PreflightReport;
   hasPendingChanges: boolean;
   stagedSourceDiffersFromResult: boolean;
+  inspectorCollapsed?: boolean;
+  inspectorTab?: "comments" | "peaks" | "breakdown";
+  selectedBin?: number | null;
+  onToggleInspectorTab?: (tab: "comments" | "peaks" | "breakdown") => void;
   onSetSidebarCollapsed: (collapsed: boolean) => void;
   onSetSourceType: (src: SourceType) => void;
   onSelectSample: (sampleId: string) => void;
@@ -136,6 +148,10 @@ export function LeftConfigSidebar({
   preflight,
   hasPendingChanges,
   stagedSourceDiffersFromResult,
+  inspectorCollapsed = true,
+  inspectorTab = "comments",
+  selectedBin = null,
+  onToggleInspectorTab,
   onSetSidebarCollapsed,
   onSetSourceType,
   onSelectSample,
@@ -158,6 +174,7 @@ export function LeftConfigSidebar({
 }: LeftConfigSidebarProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const t = getCopy(lang);
+  const unitLabels = result ? getContentUnitLabels(result, lang) : null;
 
   return (
     <div
@@ -202,9 +219,12 @@ export function LeftConfigSidebar({
           </div>
         )}
 
-        {/* Desktop Collapsed 56px Icon Rail */}
+        {/* Desktop Collapsed 56px Unified Icon Rail */}
         {sidebarCollapsed && (
           <div className="hidden lg:flex flex-col items-center gap-2 py-1">
+            <span className="text-[10px] font-semibold tracking-wider text-[var(--text-muted)] uppercase select-none">
+              {lang === "zh" ? "输入" : "In"}
+            </span>
             <button
               type="button"
               onClick={() => onSetSidebarCollapsed(false)}
@@ -268,6 +288,64 @@ export function LeftConfigSidebar({
                 <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-[var(--bg-surface)]" />
               )}
             </button>
+
+            {result && onToggleInspectorTab && (
+              <>
+                <div className="w-5 h-px bg-[var(--border-hairline)] my-1" />
+                <div
+                  className="w-full rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-hairline)] p-1 flex flex-col items-center gap-1.5"
+                  aria-label={t.inspectorTitle}
+                >
+                  <span className="text-[10px] font-semibold tracking-wider text-[var(--text-muted)] uppercase pt-0.5 select-none">
+                    {lang === "zh" ? "结果" : "Out"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onToggleInspectorTab("comments")}
+                    title={`${unitLabels?.tabName || t.tabComments} (${result.meta.total.toLocaleString()})`}
+                    aria-label={unitLabels?.tabName || t.tabComments}
+                    className={`relative pressable w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer ${
+                      !inspectorCollapsed && inspectorTab === "comments"
+                        ? "bg-[#07A4F6]/15 text-[#0069A8] ring-1 ring-[#07A4F6]/45"
+                        : "text-[#0069A8]/80 hover:bg-[#07A4F6]/10 hover:text-[#0069A8]"
+                    }`}
+                  >
+                    <MessageSquare className="w-4 h-4" strokeWidth={1.9} />
+                    {selectedBin !== null && (
+                      <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[#07A4F6]" />
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onToggleInspectorTab("peaks")}
+                    title={`${t.tabPeaks} (${result.peaks.length})`}
+                    aria-label={t.tabPeaks}
+                    className={`pressable w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer ${
+                      !inspectorCollapsed && inspectorTab === "peaks"
+                        ? "bg-[#F17B1E]/15 text-[#B34D00] ring-1 ring-[#F17B1E]/45"
+                        : "text-[#B34D00]/80 hover:bg-[#F17B1E]/10 hover:text-[#B34D00]"
+                    }`}
+                  >
+                    <Flame className="w-4 h-4" strokeWidth={1.9} />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onToggleInspectorTab("breakdown")}
+                    title={t.tabBreakdown}
+                    aria-label={t.tabBreakdown}
+                    className={`pressable w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer ${
+                      !inspectorCollapsed && inspectorTab === "breakdown"
+                        ? "bg-[#32B39B]/15 text-[#0E7563] ring-1 ring-[#32B39B]/45"
+                        : "text-[#0E7563]/80 hover:bg-[#32B39B]/10 hover:text-[#0E7563]"
+                    }`}
+                  >
+                    <PieChart className="w-4 h-4" strokeWidth={1.9} />
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         )}
 
@@ -911,6 +989,52 @@ export function LeftConfigSidebar({
               )}
             </button>
           </div>
+
+          {result && onToggleInspectorTab && (
+            <div className="pt-2 border-t border-[var(--border-hairline)] space-y-1.5">
+              <div className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                {lang === "zh" ? "结果抽屉" : "Result Panels"}
+              </div>
+              <div className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-hairline)] p-1 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => onToggleInspectorTab("comments")}
+                  className={`pressable py-1.5 px-1.5 rounded-lg inline-flex items-center justify-center gap-1 cursor-pointer truncate ${
+                    !inspectorCollapsed && inspectorTab === "comments"
+                      ? "bg-[#07A4F6]/15 text-[#0069A8] font-semibold"
+                      : "text-[#0069A8]/85 hover:bg-[#07A4F6]/10"
+                  }`}
+                >
+                  <MessageSquare className="w-3.5 h-3.5 shrink-0" strokeWidth={1.9} />
+                  <span className="truncate">{unitLabels?.tabName || t.tabComments}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onToggleInspectorTab("peaks")}
+                  className={`pressable py-1.5 px-1.5 rounded-lg inline-flex items-center justify-center gap-1 cursor-pointer truncate ${
+                    !inspectorCollapsed && inspectorTab === "peaks"
+                      ? "bg-[#F17B1E]/15 text-[#B34D00] font-semibold"
+                      : "text-[#B34D00]/85 hover:bg-[#F17B1E]/10"
+                  }`}
+                >
+                  <Flame className="w-3.5 h-3.5 shrink-0" strokeWidth={1.9} />
+                  <span className="truncate">{t.tabPeaks}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onToggleInspectorTab("breakdown")}
+                  className={`pressable py-1.5 px-1.5 rounded-lg inline-flex items-center justify-center gap-1 cursor-pointer truncate ${
+                    !inspectorCollapsed && inspectorTab === "breakdown"
+                      ? "bg-[#32B39B]/15 text-[#0E7563] font-semibold"
+                      : "text-[#0E7563]/85 hover:bg-[#32B39B]/10"
+                  }`}
+                >
+                  <PieChart className="w-3.5 h-3.5 shrink-0" strokeWidth={1.9} />
+                  <span className="truncate">{t.tabBreakdown}</span>
+                </button>
+              </div>
+            </div>
+          )}
 
           <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
             {t.nonPoliticalNote}

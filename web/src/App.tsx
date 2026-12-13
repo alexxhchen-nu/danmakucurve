@@ -946,14 +946,17 @@ export default function App() {
     }
   };
 
-  const handleSelectPeakBin = (binIndex: number) => {
-    const next = selectedBin === binIndex ? null : binIndex;
-    setSelectedBin(next);
-    if (next !== null) {
-      setInspectorTab("comments");
-      setInspectorCollapsed(false);
-    }
-  };
+  const handleToggleInspectorTab = useCallback(
+    (tab: "comments" | "peaks" | "breakdown") => {
+      if (!inspectorCollapsed && inspectorTab === tab) {
+        setInspectorCollapsed(true);
+      } else {
+        setInspectorTab(tab);
+        setInspectorCollapsed(false);
+      }
+    },
+    [inspectorCollapsed, inspectorTab]
+  );
 
   const handleLaunchSampleFromStart = (id: string, mode: "emotion" | "topic") => {
     setSourceType("sample");
@@ -1036,15 +1039,6 @@ export default function App() {
         .sort((a, b) => b.count - a.count)[0] || result.distribution[0]
     : null;
 
-  const emotionalTotal = result
-    ? (() => {
-        const nonDefault = result.distribution
-          .filter((d) => !d.is_default && d.count > 0)
-          .reduce((sum, d) => sum + d.count, 0);
-        return nonDefault > 0 ? nonDefault : result.meta.total;
-      })()
-    : 0;
-
   const animatedTotal = useAnimatedNumber(result?.meta.total ?? 0, 380);
   const animatedDominantPct = useAnimatedNumber(
     dominantNonNeutral ? dominantNonNeutral.ratio * 100 : 0,
@@ -1068,6 +1062,7 @@ export default function App() {
         lang={lang}
         loading={loading}
         discoverLoading={discoverLoading}
+        hasResult={Boolean(result)}
         connectionState={connectionState}
         latencyMs={latencyMs}
         apiBase={apiBase}
@@ -1174,6 +1169,10 @@ export default function App() {
           preflight={preflight}
           hasPendingChanges={hasPendingChanges}
           stagedSourceDiffersFromResult={stagedSourceDiffersFromResult}
+          inspectorCollapsed={inspectorCollapsed}
+          inspectorTab={inspectorTab}
+          selectedBin={selectedBin}
+          onToggleInspectorTab={handleToggleInspectorTab}
           onSetSidebarCollapsed={setSidebarCollapsed}
           onSetSourceType={setSourceType}
           onSelectSample={handleSelectSidebarSample}
@@ -1274,26 +1273,17 @@ export default function App() {
                 <DeskHeader
                   result={result}
                   lang={lang}
-                  dark={dark}
                   taxonomyId={taxonomyId}
                   discoveryResult={discoveryResult}
                   animatedTotal={animatedTotal}
                   animatedDominantPct={animatedDominantPct}
                   dominantNonNeutral={dominantNonNeutral}
-                  selectedBin={selectedBin}
-                  inspectorCollapsed={inspectorCollapsed}
-                  inspectorTab={inspectorTab}
                   exportMenuOpen={exportMenuOpen}
                   exportMenuRef={exportMenuRef}
                   chartExportRef={chartExportRef}
                   onOpenDiscoveryReview={() => setDiscoveryReviewOpen(true)}
                   onToggleExportMenu={() => setExportMenuOpen((prev) => !prev)}
                   onCloseExportMenu={() => setExportMenuOpen(false)}
-                  onSelectPeakBin={handleSelectPeakBin}
-                  onOpenPeaksTab={() => {
-                    setInspectorTab("peaks");
-                    setInspectorCollapsed(false);
-                  }}
                 />
 
                 {/* Interactive ECharts Timeline (Async Lazy Chunk, Viewport-Locked on xl+) */}
@@ -1327,7 +1317,7 @@ export default function App() {
                 </Suspense>
               </div>
 
-              {/* Right Docked Sticky Three-Tab Inspector Rail (Collapsible to 56px on xl+) */}
+              {/* Right Docked Sticky Three-Tab Inspector Rail (opens from left rail controls) */}
               <RightInspectorRail
                 result={result}
                 lang={lang}
@@ -1337,7 +1327,6 @@ export default function App() {
                 inspectorCollapsed={inspectorCollapsed}
                 inspectorTab={inspectorTab}
                 selectedBin={selectedBin}
-                emotionalTotal={emotionalTotal}
                 onSetInspectorCollapsed={setInspectorCollapsed}
                 onSetInspectorTab={setInspectorTab}
                 onSelectBin={setSelectedBin}

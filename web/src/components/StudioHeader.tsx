@@ -8,6 +8,7 @@ export interface StudioHeaderProps {
   lang: Lang;
   loading: boolean;
   discoverLoading: boolean;
+  hasResult?: boolean;
   connectionState: "checking" | "connected" | "demo";
   latencyMs: number | null;
   apiBase: string;
@@ -22,6 +23,7 @@ export function StudioHeader({
   lang,
   loading,
   discoverLoading,
+  hasResult = false,
   connectionState,
   latencyMs,
   apiBase,
@@ -35,9 +37,9 @@ export function StudioHeader({
 
   return (
     <header className="sticky top-0 z-30 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/90 backdrop-blur-md">
-      {(loading || discoverLoading) && (
+      {(loading || discoverLoading) && hasResult && (
         <div
-          className="loading-bar-track absolute inset-x-0 bottom-0 h-[2.5px]"
+          className="loading-bar-track absolute inset-x-0 bottom-0 h-[2px]"
           role="progressbar"
           aria-label={t.runningBtn}
         >
