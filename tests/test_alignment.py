@@ -292,3 +292,37 @@ def test_fetch_youtube_keyless_transcript_and_yt_dlp(monkeypatch):
     assert len(bundle.heatmap) == 2 and bundle.heatmap[1].value == 1.0
     assert len(bundle.chapters) == 1 and bundle.chapters[0].title == "Starter"
 
+
+def test_wallclock_comment_track_and_clean_error_summary():
+    from youtube_tracks import TrackBundle, _summarize_keyless_error
+
+    bundle = TrackBundle(
+        video_id="4QO1Io4IrOE",
+        untimestamped_comments=[
+            {"text": "Latest comment", "published_at": "2026-12-10T10:00:00Z"},
+            {"text": "Earliest comment", "published_at": "2026-12-01T10:00:00Z"},
+            {"text": "Mid comment", "published_at": "2026-12-05T10:00:00Z"},
+        ],
+    )
+    p_name, rows, s_name, s_rows = bundle.resolve_tracks()
+    assert p_name == "comments_wallclock"
+    assert s_name is None
+    assert s_rows == []
+    assert [r[1] for r in rows] == ["Earliest comment", "Mid comment", "Latest comment"]
+    assert rows[0][0] == 0.0
+    assert rows[-1][0] == 100.0
+    assert 0.0 < rows[1][0] < 100.0
+
+    sub_msg = _summarize_keyless_error(
+        RuntimeError("Could not retrieve a transcript: Subtitles are disabled for this video! https://github.com/...")
+    )
+    assert sub_msg == "该视频未开启公开字幕"
+    assert "github.com" not in sub_msg
+
+    bot_msg = _summarize_keyless_error(
+        RuntimeError("ERROR: [youtube] xyz: Sign in to confirm you're not a bot. Use --cookies-from-browser")
+    )
+    assert bot_msg == "云端机房 IP 触发了 YouTube 人机校验"
+    assert "--cookies" not in bot_msg
+
+

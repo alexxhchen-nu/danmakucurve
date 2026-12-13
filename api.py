@@ -1051,10 +1051,18 @@ def create_app() -> FastAPI:
                 lang=lang,
             )
 
+        is_wallclock = bool(bundle is not None and bundle.primary_track_name == "comments_wallclock")
+        effective_relative_progress = bool(relative_progress or is_wallclock)
+
         max_primary_t = max((float(r[0]) for r in labeled), default=0.0)
         max_sec_t = max((float(r[0]) for r in secondary_labeled), default=0.0)
         bundle_dur = float(bundle.duration_sec) if (bundle and bundle.duration_sec is not None) else 0.0
-        duration_sec = max(max_primary_t, max_sec_t, bundle_dur)
+        duration_sec = 100.0 if is_wallclock else max(max_primary_t, max_sec_t, bundle_dur)
+
+        if is_wallclock and bundle is not None:
+            bundle.warnings.append(
+                "该视频未开启字幕且评论区不含时间戳，当前横轴按评论发布先后顺序（0%–100%）展示情绪演进；补充 .srt/.vtt 字幕文件可对齐视频播放进度。"
+            )
 
         try:
             actual_bin_sec, is_auto_bin = resolve_bin_sec(labeled, bin_sec=bin_sec, duration=duration_sec)
@@ -1062,7 +1070,7 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
         n_bins_rel = 20
-        if relative_progress:
+        if effective_relative_progress:
             starts, counts = bin_relative_progress(labeled, n_bins=n_bins_rel, taxonomy=taxonomy, duration=duration_sec)
             n_bins = len(starts)
             step = 100.0 / n_bins_rel
@@ -1090,14 +1098,14 @@ def create_app() -> FastAPI:
             sec = float(row[0])
             text = str(row[1])
             lab = str(row[2])
-            if relative_progress:
+            if effective_relative_progress:
                 b_idx = 0 if duration_sec <= 0 else min(int((sec / duration_sec) * n_bins_rel), n_bins - 1)
             else:
                 b_idx = min(int(sec // actual_bin_sec), n_bins - 1)
             entry = {
                 "index": idx,
                 "sec": round(sec, 2),
-                "time_str": _fmt_mmss(sec),
+                "time_str": f"{int(round(sec))}%" if is_wallclock else _fmt_mmss(sec),
                 "text": text,
                 "label": lab,
                 "bin_index": b_idx,
@@ -1131,7 +1139,7 @@ def create_app() -> FastAPI:
             taxonomy=taxonomy,
             top_k=3,
             max_quotes=3,
-            relative_progress=relative_progress,
+            relative_progress=effective_relative_progress,
             n_bins=n_bins_rel,
         )
 
@@ -1160,7 +1168,7 @@ def create_app() -> FastAPI:
             model_id=chosen_model,
             bin_sec=actual_bin_sec,
             auto_bin=is_auto_bin,
-            relative_progress=relative_progress,
+            relative_progress=effective_relative_progress,
             n_bins=n_bins_rel,
             total_records=total_count,
             label_counts=dict(dist_counter),
@@ -1181,7 +1189,7 @@ def create_app() -> FastAPI:
                 "duration_str": _fmt_mmss(duration_sec),
                 "bin_sec": actual_bin_sec,
                 "auto_bin": is_auto_bin,
-                "relative_progress": bool(relative_progress),
+                "relative_progress": bool(effective_relative_progress),
                 "backend": backend_clean,
                 "model_name": chosen_model,
                 "elapsed_sec": elapsed_sec,
@@ -1211,7 +1219,7 @@ def create_app() -> FastAPI:
         }
 
         if secondary_labeled and secondary_track_name:
-            if relative_progress:
+            if effective_relative_progress:
                 _, sec_counts = bin_relative_progress(
                     secondary_labeled, n_bins=n_bins_rel, taxonomy=taxonomy, duration=duration_sec
                 )
@@ -1241,7 +1249,7 @@ def create_app() -> FastAPI:
                 starts,
                 bin_sec=actual_bin_sec,
                 duration_sec=duration_sec,
-                relative_progress=relative_progress,
+                relative_progress=effective_relative_progress,
                 n_bins=n_bins_rel,
             )
             response_payload["heatmap"] = {
@@ -1256,7 +1264,7 @@ def create_app() -> FastAPI:
                 bundle.chapters,
                 bin_sec=actual_bin_sec,
                 duration_sec=duration_sec,
-                relative_progress=relative_progress,
+                relative_progress=effective_relative_progress,
                 n_bins=n_bins_rel,
                 total_bins=n_bins,
             )

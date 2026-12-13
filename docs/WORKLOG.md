@@ -4,6 +4,20 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-13T05:49:50-06:00` — Wall-Clock Timeline Fallback for Untimestamped YouTube Comments & Concise Keyless Errors (Modal v9 Live)
+
+- **Base Pushed Commit**: `d13351b` pushed to `origin/main` (`7f7a9c7..d13351b`).
+- **Files / Scope**: `youtube_tracks.py`, `api.py`, `web/src/i18n.ts`, `tests/test_alignment.py`, `tests/test_api.py`, `DanmakuCurve.ipynb`, `HANDOFF.md`, `docs/WORKLOG.md`.
+- **Key Changes & Decisions**:
+  1. **Wall-Clock Timeline Fallback (`youtube_tracks.py`, `api.py`)**: Added `_parse_published_unix`, `TrackBundle.get_wallclock_comment_track()`, and `"comments_wallclock"` fallback in `TrackBundle.resolve_tracks()`. In `/api/analyze`, `comments_wallclock` forces `effective_relative_progress = True` over `duration_sec = 100.0` (20 percentage bins, `time_str` formatted as `<n>%`) and attaches a clear disclosure notice to `bundle.warnings`.
+  2. **Concise Error Translation & Unified Sidebar Label (`youtube_tracks.py`, `web/src/i18n.ts`)**: Added `_summarize_keyless_error()` in `fetch_youtube_keyless()` to translate verbose `youtube-transcript-api` / `yt-dlp` exceptions into short Chinese explanations; renamed `tabBilibili` to `视频链接` / `Video URL` and updated URL placeholders for both Bilibili and YouTube.
+- **Verification**:
+  - Offline Python suite: **177 / 177 passed** (`26.12s`, `.venv\Scripts\python.exe -m pytest tests -q --tb=short --no-header`).
+  - Frontend build: `web/` `.\node_modules\.bin\tsc.cmd -b && .\node_modules\.bin\vite.cmd build` (`13.61s`, `index.js` `147.14 kB` gzip) -> **0 errors**.
+  - Live Modal v9 E2E (`POST /api/analyze`, `source_type=youtube`, `url=https://www.youtube.com/watch?v=4QO1Io4IrOE`, `backend=semantic`): HTTP `200`, `total: 299`, `relative_progress: true`, `n_bins: 20`, `peaks_count: 3`, `primary_track: "comments_wallclock"`.
+
+---
+
 ## `2026-12-13T05:38:27-06:00` — Keyless YouTube (`yt-dlp` + `youtube-transcript-api`), 3-Step Preflight Checks, Loading State Fix & Modal v8 Cutover
 
 - **Files / Scope**: `pyproject.toml`, `modal_app.py`, `youtube_tracks.py`, `api.py`, `DanmakuCurve.ipynb`, `tests/test_alignment.py`, `tests/test_api.py`, `web/src/types.ts`, `web/src/lib/studioHelpers.ts`, `web/src/App.tsx`, `web/src/components/StartHomeStage.tsx`, `web/src/components/LeftConfigSidebar.tsx`.

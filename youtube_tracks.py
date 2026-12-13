@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
+from datetime import datetime
 import math
 import os
 import re
@@ -88,6 +89,42 @@ class TrackBundle:
         merged.sort(key=lambda r: r[0])
         return merged
 
+    def get_wallclock_comment_track(self) -> list[tuple[float, str]]:
+        """当无字幕且评论无时间戳时，按发布时间戳（或原始顺序）映射至 0.0–100.0 相对进度轴。"""
+        parsed: list[tuple[int, float | None, str]] = []
+        for idx, item in enumerate(self.untimestamped_comments):
+            if not isinstance(item, dict):
+                continue
+            text = str(item.get("text") or "").strip()
+            if not text:
+                continue
+            ts = _parse_published_unix(item.get("published_at") or item.get("publishedAt") or item.get("timestamp"))
+            parsed.append((idx, ts, text))
+        if not parsed:
+            return []
+
+        valid_ts = [ts for _, ts, _ in parsed if ts is not None]
+        if len(valid_ts) >= 2 and max(valid_ts) > min(valid_ts):
+            ts_min = min(valid_ts)
+            ts_span = max(valid_ts) - ts_min
+            # 有明确发布时间的评论按时间正序排列，缺失时间的条目排在末尾 100.0
+            ordered = sorted(
+                parsed,
+                key=lambda row: (0 if row[1] is not None else 1, row[1] if row[1] is not None else 0.0, row[0]),
+            )
+            return [
+                (
+                    round(((ts - ts_min) / ts_span) * 100.0, 3) if ts is not None else 100.0,
+                    txt,
+                )
+                for _, ts, txt in ordered
+            ]
+
+        n = len(parsed)
+        if n == 1:
+            return [(0.0, parsed[0][2])]
+        return [(round((i / (n - 1)) * 100.0, 3), row[2]) for i, row in enumerate(parsed)]
+
     def resolve_tracks(self) -> tuple[str, list[tuple[float, str]], str | None, list[tuple[float, str]]]:
         """返回 (primary_name, primary_rows, secondary_name, secondary_rows)。"""
         comment_rows = self.get_comment_track()
@@ -100,6 +137,10 @@ class TrackBundle:
             return "comments", comment_rows, sec_name, list(self.transcript)
         if self.transcript:
             return "transcript", list(self.transcript), None, []
+        if self.untimestamped_comments:
+            wallclock_rows = self.get_wallclock_comment_track()
+            if wallclock_rows:
+                return "comments_wallclock", wallclock_rows, None, []
         return "empty", [], None, []
 
     def to_summary_dict(self) -> dict:
@@ -523,6 +564,42 @@ def fetch_youtube_api_comments(
     }
 
 
+def _parse_published_unix(val) -> float | None:
+    """将数字 Unix 秒或 ISO-8601 时间字符串解析为有限浮点秒数。"""
+    if val is None or isinstance(val, bool):
+        return None
+    if isinstance(val, (int, float)):
+        v = float(val)
+        return v if math.isfinite(v) else None
+    s = str(val).strip()
+    if not s:
+        return None
+    try:
+        v = float(s)
+        return v if math.isfinite(v) else None
+    except ValueError:
+        pass
+    try:
+        iso = s[:-1] + "+00:00" if s.endswith(("Z", "z")) else s
+        return datetime.fromisoformat(iso).timestamp()
+    except ValueError:
+        return None
+
+
+def _summarize_keyless_error(exc: Exception) -> str:
+    """将 yt-dlp / youtube-transcript-api 冗长英文报错提炼为简洁中文说明。"""
+    raw = str(exc or "").strip()
+    low = raw.lower()
+    if "subtitles are disabled" in low or "transcriptsdisabled" in low:
+        return "该视频未开启公开字幕"
+    if "notranscriptfound" in low or "no transcripts were found" in low or "未能获取视频" in raw:
+        return "未找到可用字幕轨道"
+    if "sign in to confirm you're not a bot" in low or "blocking requests from your ip" in low:
+        return "云端机房 IP 触发了 YouTube 人机校验"
+    first_line = raw.splitlines()[0].strip() if raw else type(exc).__name__
+    return first_line[:120]
+
+
 def fetch_youtube_transcript_keyless(
     video_url_or_id: str,
     *,
@@ -608,7 +685,7 @@ def fetch_youtube_keyless(
         try:
             bundle.transcript = fetch_youtube_transcript_keyless(video_id, languages=languages)
         except Exception as exc:
-            bundle.warnings.append(f"字幕抓取跳过: {exc}")
+            bundle.warnings.append(f"字幕抓取跳过: {_summarize_keyless_error(exc)}")
 
     try:
         import yt_dlp  # type: ignore
@@ -655,7 +732,7 @@ def fetch_youtube_keyless(
                         for c in parsed["chapters"]
                     ]
         except Exception as exc:
-            bundle.warnings.append(f"yt-dlp 抓取跳过: {exc}")
+            bundle.warnings.append(f"yt-dlp 抓取跳过: {_summarize_keyless_error(exc)}")
 
     p_name, p_rows, s_name, _ = bundle.resolve_tracks()
     bundle.primary_track_name = p_name

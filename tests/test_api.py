@@ -789,6 +789,43 @@ def test_health_capabilities_and_keyless_youtube_analyze_with_server_fallback(mo
     assert server_secret not in json.dumps(r_fb.json()["manifest"])
 
 
+def test_youtube_untimestamped_comments_fallback_to_wallclock_timeline(monkeypatch):
+    from youtube_tracks import TrackBundle
+
+    def _fake_untimestamped(*args, **kwargs):
+        return TrackBundle(
+            video_id="4QO1Io4IrOE",
+            title="Documentary Without Captions",
+            duration_sec=600.0,
+            untimestamped_comments=[
+                {"text": "哈哈太真实了", "published_at": 1700000000},
+                {"text": "为什么会这样？", "published_at": 1700005000},
+                {"text": "感动破防了", "published_at": 1700010000},
+            ],
+            warnings=["字幕抓取跳过: 该视频未开启公开字幕"],
+        )
+
+    monkeypatch.setattr("api.fetch_youtube_keyless", _fake_untimestamped)
+    resp = client.post(
+        "/api/analyze",
+        data={
+            "source_type": "youtube",
+            "url": "https://www.youtube.com/watch?v=4QO1Io4IrOE",
+            "taxonomy_id": "zh_danmaku_5",
+            "backend": "rule",
+        },
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["meta"]["relative_progress"] is True
+    assert data["timeline"]["n_bins"] == 20
+    assert data["timeline"]["axis_labels"][0].endswith("%")
+    assert data["manifest"]["multitrack"]["primary_track"] == "comments_wallclock"
+    assert data["comments"][0]["time_str"].endswith("%")
+    assert any("发布先后顺序" in w for w in data["manifest"]["multitrack"]["warnings"])
+
+
+
 
 
 

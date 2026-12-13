@@ -1,21 +1,26 @@
 # HANDOFF.md — Live Session Handoff
 
-- **Last Updated**: `2026-12-13T05:38:27-06:00`
-- **Branch / Sync**: `main` (pushed keyless YouTube `yt-dlp` + `youtube-transcript-api` backend, 3-step preflight checks & stuck-spinner fix, plus Modal v8 live deployment on top of `7f7a9c7`; live PyPI release remains `v1.4.3` @ `fe16d52`, tag `v1.4.3`)
+- **Last Updated**: `2026-12-13T05:49:50-06:00`
+- **Branch / Sync**: `main` (pushed YouTube `comments_wallclock` timeline fallback, concise error summaries, unified URL tab labels, plus Modal v9 live deployment on top of `d13351b`; live PyPI release remains `v1.4.3` @ `fe16d52`, tag `v1.4.3`)
 - **Latest Live Release**: `v1.4.3` (tag `v1.4.3` @ `fe16d52`)
   - Online Studio: https://danmakucurve-studio.pages.dev
-  - Default Live Cloud Backend (Modal): https://alexxhchen-nu--danmakucurve-api-danmakuapiservice-serve.us-east.modal.run (`version: "1.4.3"`, Modal v8 live with `capabilities: {multitrack: true, youtube_keyless: true, youtube_server_key: false, youtube_api: true}`)
+  - Default Live Cloud Backend (Modal): https://alexxhchen-nu--danmakucurve-api-danmakuapiservice-serve.us-east.modal.run (`version: "1.4.3"`, Modal v9 live with `capabilities: {multitrack: true, youtube_keyless: true, youtube_server_key: false, youtube_api: true}`)
   - PyPI: https://pypi.org/project/danmakucurve/1.4.3/
   - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.4.3
   - User Tutorial & Specs: `docs/tutorial.md`, `docs/web-deploy.md`, `docs/README.md`, `DESIGN.md`, `docs/releases/v1.4.3.md`, `docs/specs/0001-dynamic-category-discovery.md`, `docs/specs/0002-youtube-text-alignment-rfc.md`, `docs/dynamic-discovery-flow.html`
 - **Verification Baseline**:
-  - Offline tests: **175 / 175 passed** (`.venv\Scripts\python.exe -m pytest tests -q --tb=short --no-header`, plus `39 / 39` targeted `test_api` + `test_packaging` + `test_css_improvements` after `modal_app.py` `copy=True` update)
+  - Offline tests: **177 / 177 passed** (`.venv\Scripts\python.exe -m pytest tests -q --tb=short --no-header`)
   - Design Spec Lint: `npx @google/design.md lint DESIGN.md` **passed (exit 0)**
-  - Frontend build & audit: `web/` (`tsc -b && vite build` on Vite `8.4.2` / TS `7.0.2`) zero errors (`index.js` `147.12 kB` gzip + async `echarts.js` `199.03 kB` gzip + `EmotionChart.js` `4.30 kB` gzip); `npm audit --omit=dev` **0 vulnerabilities** (`echarts` `6.1.0`); Lighthouse **Accessibility 100 / Best Practices 100 / SEO 100 / Agentic Browsing 100** on both Desktop (`1440x900`) and Mobile (`390x844`, `0` undersized `<48x48` controls)
+  - Frontend build & audit: `web/` (`tsc -b && vite build` on Vite `8.4.2` / TS `7.0.2`) zero errors (`index.js` `147.14 kB` gzip + async `echarts.js` `199.03 kB` gzip + `EmotionChart.js` `4.30 kB` gzip); `npm audit --omit=dev` **0 vulnerabilities** (`echarts` `6.1.0`); Lighthouse **Accessibility 100 / Best Practices 100 / SEO 100 / Agentic Browsing 100** on both Desktop (`1440x900`) and Mobile (`390x844`, `0` undersized `<48x48` controls)
   - OpenSpec: **13 / 13 main specs passed** (`openspec validate --all --strict`, with `2026-12-13-youtube-multitrack-text` archived and `youtube-multitrack-overlay` merged)
   - GitHub Actions CI: Python 3.10, 3.11, 3.12 passing (`49075479120`); PyPI OIDC Trusted Publisher (`pypi` environment) verified live across `v1.1.0`..`v1.4.3` (`49075583852`)
 
 ## 1. What Is Complete & Shipped
+
+- **Wall-Clock Timeline Fallback, Concise Keyless Errors & Unified URL Tab Labels (Modal v9 live)**:
+  - **Untimestamped Comment Fallback (`youtube_tracks.py`, `api.py`)**: Added `_parse_published_unix`, `TrackBundle.get_wallclock_comment_track`, and `comments_wallclock` resolution inside `TrackBundle.resolve_tracks()` so YouTube videos with captions disabled and no inline timestamps still analyze cleanly along a 0%–100% comment-publication timeline (`20` relative bins, disclosure notice appended to `manifest.multitrack.warnings`).
+  - **Concise Keyless Error Summaries & Sidebar Label (`youtube_tracks.py`, `web/src/i18n.ts`)**: Added `_summarize_keyless_error` to map verbose `youtube-transcript-api` / `yt-dlp` exceptions into crisp Chinese summaries; updated sidebar URL tab (`tabBilibili` -> `视频链接` / `Video URL`) and placeholder to cover both Bilibili and YouTube links.
+  - **Verification**: Offline `177 / 177` pytest (`test_alignment.py`, `test_api.py`), `web/` `tsc.cmd -b && vite.cmd build` (`147.14 kB` gzip, 0 errors), and live Modal v9 `POST /api/analyze` (`source_type=youtube`, `url=...4QO1Io4IrOE`, `backend=semantic`) verified HTTP `200` (`total: 299`, `n_bins: 20`, `peaks_count: 3`, `primary_track: "comments_wallclock"`).
 
 - **Keyless YouTube Backend (`yt-dlp` + `youtube-transcript-api`), 3-Step Preflight Checks & Loading Fix (Modal v8 live)**:
   - **Keyless YouTube Extraction (`youtube_tracks.py`, `api.py`, `pyproject.toml`, `modal_app.py`)**: Added `[youtube]` extra (`yt-dlp>=2025.1`, `youtube-transcript-api>=1.0`) and bundled both in Modal `BASE_PACKAGES` with `copy=True` snapshot invalidation; added `fetch_youtube_transcript_keyless` and `fetch_youtube_keyless` returning multi-track `TrackBundle` (transcript + `heatmap` + `chapters` + top comments); extended `/api/health` with `capabilities` (`multitrack`, `youtube_keyless`, `youtube_server_key`, `youtube_api`); added `_resolve_youtube_bundle_async` shared by `/api/analyze` and `/api/discover` (BYO key -> keyless default -> optional `DANMAKUCURVE_YOUTUBE_API_KEY` server fallback -> actionable guidance).
