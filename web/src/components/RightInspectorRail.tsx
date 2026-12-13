@@ -1,5 +1,8 @@
 import {
+  AlertTriangle,
+  Clock,
   Flame,
+  Info,
   MessageSquare,
   PanelRightClose,
   PanelRightOpen,
@@ -8,14 +11,17 @@ import {
 import type {
   AnalyzeResponse,
   CustomTaxonomyRow,
+  DistributionItem,
   Lang,
   PresetsResponse,
 } from "../types";
-import { getCopy } from "../i18n";
+import { getCopy, localizeLabel } from "../i18n";
 import { getContentUnitLabels } from "../lib/studioHelpers";
 import { CommentInspector } from "./CommentInspector";
 import { PeakCards } from "./PeakCards";
 import { EmotionDonutCard } from "./EmotionDonutCard";
+
+export type InspectorTab = "overview" | "comments" | "peaks" | "breakdown";
 
 export interface RightInspectorRailProps {
   result: AnalyzeResponse;
@@ -24,10 +30,13 @@ export interface RightInspectorRailProps {
   presets: PresetsResponse;
   customRows: CustomTaxonomyRow[];
   inspectorCollapsed: boolean;
-  inspectorTab: "comments" | "peaks" | "breakdown";
+  inspectorTab: InspectorTab;
   selectedBin: number | null;
+  animatedTotal: number;
+  animatedDominantPct: number;
+  dominantNonNeutral: DistributionItem | null;
   onSetInspectorCollapsed: (collapsed: boolean) => void;
-  onSetInspectorTab: (tab: "comments" | "peaks" | "breakdown") => void;
+  onSetInspectorTab: (tab: InspectorTab) => void;
   onSelectBin: (idx: number | null) => void;
 }
 
@@ -40,12 +49,32 @@ export function RightInspectorRail({
   inspectorCollapsed,
   inspectorTab,
   selectedBin,
+  animatedTotal,
+  animatedDominantPct,
+  dominantNonNeutral,
   onSetInspectorCollapsed,
   onSetInspectorTab,
   onSelectBin,
 }: RightInspectorRailProps) {
   const t = getCopy(lang);
   const unitLabels = getContentUnitLabels(result, lang);
+  const isWallclock = unitLabels.primaryTrack === "comments_wallclock";
+  const hasSparsity = result.sparsity.is_sparse && result.sparsity.warnings.length > 0;
+
+  const multitrack =
+    result.manifest &&
+    typeof result.manifest === "object" &&
+    "multitrack" in result.manifest &&
+    result.manifest.multitrack &&
+    typeof result.manifest.multitrack === "object"
+      ? (result.manifest.multitrack as Record<string, unknown>)
+      : null;
+  const warnings =
+    multitrack && Array.isArray(multitrack.warnings)
+      ? (multitrack.warnings as string[]).filter((w) => typeof w === "string" && w.trim())
+      : [];
+
+  const overviewLabel = lang === "zh" ? "概览" : "Overview";
 
   return (
     <aside
@@ -70,6 +99,26 @@ export function RightInspectorRail({
             </button>
 
             <div className="w-5 h-px bg-[var(--border-strong)]/60 my-0.5" />
+
+            <button
+              type="button"
+              onClick={() => {
+                onSetInspectorTab("overview");
+                onSetInspectorCollapsed(false);
+              }}
+              title={overviewLabel}
+              aria-label={overviewLabel}
+              className={`relative pressable w-9 h-9 rounded-lg flex items-center justify-center cursor-pointer ${
+                inspectorTab === "overview"
+                  ? "bg-[#6B47FF]/15 text-[#4924D9] ring-1 ring-[#6B47FF]/45"
+                  : "text-[#4924D9]/85 hover:bg-[#6B47FF]/12 hover:text-[#4924D9]"
+              }`}
+            >
+              <Info className="w-4 h-4" strokeWidth={1.9} />
+              {hasSparsity && (
+                <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-amber-500" />
+              )}
+            </button>
 
             <button
               type="button"
@@ -152,14 +201,27 @@ export function RightInspectorRail({
             <div
               role="tablist"
               aria-label={t.inspectorTitle}
-              className="flex-1 grid grid-cols-3 min-w-0"
+              className="flex-1 grid grid-cols-4 min-w-0"
             >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={inspectorTab === "overview"}
+                onClick={() => onSetInspectorTab("overview")}
+                className={`pressable min-h-[44px] sm:min-h-[40px] px-1.5 py-2 text-xs truncate cursor-pointer ${
+                  inspectorTab === "overview"
+                    ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold shadow-[inset_0_-2px_0_var(--accent-primary)]"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                {overviewLabel}
+              </button>
               <button
                 type="button"
                 role="tab"
                 aria-selected={inspectorTab === "comments"}
                 onClick={() => onSetInspectorTab("comments")}
-                className={`pressable min-h-[44px] sm:min-h-[40px] px-2 py-2 text-xs truncate cursor-pointer ${
+                className={`pressable min-h-[44px] sm:min-h-[40px] px-1.5 py-2 text-xs truncate cursor-pointer ${
                   inspectorTab === "comments"
                     ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold shadow-[inset_0_-2px_0_var(--accent-primary)]"
                     : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -172,7 +234,7 @@ export function RightInspectorRail({
                 role="tab"
                 aria-selected={inspectorTab === "peaks"}
                 onClick={() => onSetInspectorTab("peaks")}
-                className={`pressable min-h-[44px] sm:min-h-[40px] px-2 py-2 text-xs truncate cursor-pointer ${
+                className={`pressable min-h-[44px] sm:min-h-[40px] px-1.5 py-2 text-xs truncate cursor-pointer ${
                   inspectorTab === "peaks"
                     ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold shadow-[inset_0_-2px_0_var(--accent-primary)]"
                     : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -186,7 +248,7 @@ export function RightInspectorRail({
                 role="tab"
                 aria-selected={inspectorTab === "breakdown"}
                 onClick={() => onSetInspectorTab("breakdown")}
-                className={`pressable min-h-[44px] sm:min-h-[40px] px-2 py-2 text-xs truncate cursor-pointer ${
+                className={`pressable min-h-[44px] sm:min-h-[40px] px-1.5 py-2 text-xs truncate cursor-pointer ${
                   inspectorTab === "breakdown"
                     ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold shadow-[inset_0_-2px_0_var(--accent-primary)]"
                     : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -206,7 +268,119 @@ export function RightInspectorRail({
             </button>
           </div>
 
-          {inspectorTab === "comments" ? (
+          {inspectorTab === "overview" ? (
+            <div className="min-h-0 flex-1 overflow-y-auto p-3.5 space-y-3.5 text-xs">
+              <div className="space-y-1">
+                <div className="text-[11px] font-medium text-[var(--text-muted)]">
+                  {lang === "zh" ? "完整标题" : "Title"}
+                </div>
+                <div className="text-sm font-semibold text-[var(--text-primary)] leading-snug break-words">
+                  {result.meta.title || t.chartTitle}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <div className="p-2.5 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-hairline)] space-y-1">
+                  <div className="flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
+                    <MessageSquare className="w-3 h-3 text-[#0069A8] shrink-0" />
+                    <span className="truncate">{unitLabels.tabName}</span>
+                  </div>
+                  <div className="font-semibold text-sm text-[var(--text-primary)] tabular-nums">
+                    {Math.round(animatedTotal).toLocaleString()}
+                  </div>
+                </div>
+
+                <div className="p-2.5 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-hairline)] space-y-1">
+                  <div className="flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
+                    <Clock className="w-3 h-3 text-[var(--text-secondary)] shrink-0" />
+                    <span className="truncate">{t.kpiDuration}</span>
+                  </div>
+                  <div className="font-semibold text-sm text-[var(--text-primary)] tabular-nums">
+                    {result.meta.duration_str}
+                  </div>
+                </div>
+
+                <div className="p-2.5 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-hairline)] space-y-1">
+                  <div className="flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
+                    <Flame className="w-3 h-3 text-[#B34D00] shrink-0" />
+                    <span className="truncate">{t.kpiDominant}</span>
+                  </div>
+                  <div
+                    className="font-semibold text-xs leading-tight truncate tabular-nums"
+                    style={{ color: dominantNonNeutral?.color || "var(--text-primary)" }}
+                    title={
+                      dominantNonNeutral
+                        ? `${localizeLabel(dominantNonNeutral.label, lang)} ${animatedDominantPct.toFixed(1)}%`
+                        : ""
+                    }
+                  >
+                    {dominantNonNeutral
+                      ? `${localizeLabel(dominantNonNeutral.label, lang)} ${animatedDominantPct.toFixed(0)}%`
+                      : "—"}
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)]/70 p-3 grid grid-cols-2 gap-x-3 gap-y-2 text-[11px]">
+                <div>
+                  <div className="text-[var(--text-muted)]">{lang === "zh" ? "来源格式" : "Source"}</div>
+                  <div className="font-medium text-[var(--text-primary)] mt-0.5">
+                    {result.meta.source_format || result.meta.source_type}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[var(--text-muted)]">{lang === "zh" ? "分箱策略" : "Binning"}</div>
+                  <div className="font-medium text-[var(--text-primary)] mt-0.5">
+                    {result.meta.relative_progress
+                      ? `${result.timeline.n_bins} ${lang === "zh" ? "段进度" : "progress bins"}`
+                      : `${result.meta.bin_sec}s × ${result.timeline.n_bins}`}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[var(--text-muted)]">{lang === "zh" ? "计分方式" : "Scoring"}</div>
+                  <div className="font-medium text-[var(--text-primary)] mt-0.5">
+                    {result.meta.backend}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[var(--text-muted)]">{lang === "zh" ? "时间轴" : "Timeline"}</div>
+                  <div className="font-medium text-[var(--text-primary)] mt-0.5">
+                    {isWallclock
+                      ? lang === "zh"
+                        ? "发布顺序 0%–100%"
+                        : "Posted order 0%–100%"
+                      : lang === "zh"
+                      ? "视频播放秒数"
+                      : "Playback seconds"}
+                  </div>
+                </div>
+              </div>
+
+              {warnings.length > 0 && (
+                <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/70 p-3 space-y-1.5 text-[11px] text-[var(--text-secondary)]">
+                  {warnings.map((w, i) => (
+                    <div key={`w-${i}`} className="leading-relaxed">
+                      • {w}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {hasSparsity && (
+                <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 space-y-1 text-[11px] text-amber-900">
+                  <div className="flex items-center gap-1.5 font-semibold text-amber-800">
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                    <span>{unitLabels.sparsityTitle}</span>
+                  </div>
+                  {result.sparsity.warnings.map((w, i) => (
+                    <div key={`s-${i}`} className="leading-relaxed">
+                      {w}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : inspectorTab === "comments" ? (
             <div className="min-h-0 flex-1 flex flex-col overflow-hidden">
               <CommentInspector
                 docked

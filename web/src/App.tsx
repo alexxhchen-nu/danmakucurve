@@ -37,7 +37,7 @@ import { BrandIdentIntro } from "./components/BrandIdentIntro";
 import { StudioHeader } from "./components/StudioHeader";
 import { LeftConfigSidebar } from "./components/LeftConfigSidebar";
 import { DeskHeader } from "./components/DeskHeader";
-import { RightInspectorRail } from "./components/RightInspectorRail";
+import { RightInspectorRail, type InspectorTab } from "./components/RightInspectorRail";
 import { AnalysisProgressStage } from "./components/AnalysisProgressStage";
 import { runWithViewTransition } from "./lib/motion";
 import {
@@ -131,7 +131,7 @@ export default function App() {
   const [showNeutral, setShowNeutral] = useState<boolean>(false);
   const [selectedBin, setSelectedBin] = useState<number | null>(null);
   const [focusedTaxLabel, setFocusedTaxLabel] = useState<string | null>(null);
-  const [inspectorTab, setInspectorTab] = useState<"comments" | "peaks" | "breakdown">("comments");
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>("comments");
   const [exportMenuOpen, setExportMenuOpen] = useState<boolean>(false);
 
   const exportMenuRef = useRef<HTMLDivElement | null>(null);
@@ -1270,12 +1270,13 @@ export default function App() {
                   lang={lang}
                   taxonomyId={taxonomyId}
                   discoveryResult={discoveryResult}
-                  animatedTotal={animatedTotal}
-                  animatedDominantPct={animatedDominantPct}
-                  dominantNonNeutral={dominantNonNeutral}
                   exportMenuOpen={exportMenuOpen}
                   exportMenuRef={exportMenuRef}
                   chartExportRef={chartExportRef}
+                  onOpenOverview={() => {
+                    setInspectorTab("overview");
+                    setInspectorCollapsed(false);
+                  }}
                   onOpenDiscoveryReview={() => setDiscoveryReviewOpen(true)}
                   onToggleExportMenu={() => setExportMenuOpen((prev) => !prev)}
                   onCloseExportMenu={() => setExportMenuOpen(false)}
@@ -1313,7 +1314,7 @@ export default function App() {
                 </Suspense>
               </div>
 
-              {/* Right Docked Sticky Three-Tab Inspector Rail (opens from left rail controls) */}
+              {/* Right Docked Sticky Four-Tab Inspector Rail */}
               <RightInspectorRail
                 result={result}
                 lang={lang}
@@ -1323,6 +1324,9 @@ export default function App() {
                 inspectorCollapsed={inspectorCollapsed}
                 inspectorTab={inspectorTab}
                 selectedBin={selectedBin}
+                animatedTotal={animatedTotal}
+                animatedDominantPct={animatedDominantPct}
+                dominantNonNeutral={dominantNonNeutral}
                 onSetInspectorCollapsed={setInspectorCollapsed}
                 onSetInspectorTab={setInspectorTab}
                 onSelectBin={setSelectedBin}

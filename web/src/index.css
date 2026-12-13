@@ -72,6 +72,13 @@ body {
   text-wrap: balance;
 }
 
+.font-display.truncate {
+  text-wrap: nowrap;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .font-mono-num {
   font-family: var(--font-body);
   font-variant-numeric: tabular-nums;
@@ -331,6 +338,19 @@ p {
   border-radius: 999px;
 }
 
+@keyframes hourglass-turn {
+  0%, 72% {
+    transform: rotate(0deg);
+  }
+  88%, 100% {
+    transform: rotate(180deg);
+  }
+}
+
+.animate-hourglass {
+  animation: hourglass-turn 3.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
 /* Accessibility: respect prefers-reduced-motion (flatten transforms/springs, keep gentle opacity) */
 @media (prefers-reduced-motion: reduce) {
   .pressable,
@@ -349,7 +369,8 @@ p {
   .animate-stage-delay-2,
   .animate-chip-pop,
   .loading-bar-fill,
-  .animate-spin {
+  .animate-spin,
+  .animate-hourglass {
     animation: none !important;
     opacity: 1 !important;
     transform: none !important;

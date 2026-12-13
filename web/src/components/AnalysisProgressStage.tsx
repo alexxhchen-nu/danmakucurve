@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, Clock, Loader2 } from "lucide-react";
+import { Check, Hourglass, Loader2 } from "lucide-react";
 import type { BackendType, Lang, SourceType } from "../types";
 
 export interface AnalysisProgressStageProps {
@@ -208,12 +208,12 @@ function DotWaveProgressCanvas() {
             }
           }
 
-          const blend = Math.min(1, bestWeight * 0.92);
+          const blend = Math.min(1, bestWeight * 0.72);
           const red = Math.round(BASE_DOT_RGB[0] + (bestRgb[0] - BASE_DOT_RGB[0]) * blend);
           const green = Math.round(BASE_DOT_RGB[1] + (bestRgb[1] - BASE_DOT_RGB[1]) * blend);
           const blue = Math.round(BASE_DOT_RGB[2] + (bestRgb[2] - BASE_DOT_RGB[2]) * blend);
-          const alpha = (0.32 + blend * 0.56) * edgeAlpha;
-          const radius = 1.45 + blend * 1.45;
+          const alpha = (0.14 + blend * 0.28) * edgeAlpha;
+          const radius = 1.2 + blend * 1.05;
 
           ctx.fillStyle = `rgba(${red}, ${green}, ${blue}, ${alpha.toFixed(3)})`;
           ctx.beginPath();
@@ -315,7 +315,7 @@ export function AnalysisProgressStage({
               }
               className="font-mono-num shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-hairline)] text-[11px] font-semibold text-[var(--text-secondary)]"
             >
-              <Clock className="w-3 h-3 text-[var(--text-muted)]" />
+              <Hourglass className="w-3 h-3 text-[var(--text-muted)] animate-hourglass" />
               <span>
                 {lang === "zh" ? "已用" : "Elapsed"} {formatElapsed(elapsedSec)}
               </span>
@@ -361,19 +361,25 @@ export function AnalysisProgressStage({
                       </div>
                     </div>
                   </div>
-                  <span className="text-[11px] font-mono-num text-[var(--text-muted)] shrink-0">
-                    {isDone
-                      ? lang === "zh"
-                        ? "已完成"
-                        : "Done"
-                      : isActive
-                      ? lang === "zh"
-                        ? "处理中"
-                        : "Running"
-                      : lang === "zh"
-                      ? "等待中"
-                      : "Pending"}
-                  </span>
+                  {isDone ? (
+                    <span className="text-[11px] font-mono-num font-medium px-2 py-0.5 rounded-full bg-[#32B39B]/14 text-[#0E7563] shrink-0">
+                      {lang === "zh" ? "已完成" : "Done"}
+                    </span>
+                  ) : (
+                    <span
+                      className={`text-[11px] font-mono-num shrink-0 ${
+                        isActive ? "text-[var(--text-primary)] font-medium" : "text-[var(--text-muted)]"
+                      }`}
+                    >
+                      {isActive
+                        ? lang === "zh"
+                          ? "处理中"
+                          : "Running"
+                        : lang === "zh"
+                        ? "等待中"
+                        : "Pending"}
+                    </span>
+                  )}
                 </li>
               );
             })}
@@ -382,13 +388,9 @@ export function AnalysisProgressStage({
 
         {/* Dynamic SPEED Color-Wave Dot-Matrix Canvas anchored at bottom */}
         <div
-          className="w-full pt-4 border-t border-dashed border-[var(--border-hairline)] space-y-2"
+          className="w-full pt-3 border-t border-dashed border-[var(--border-hairline)]"
           aria-hidden="true"
         >
-          <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)] px-1">
-            <span>{lang === "zh" ? "图表画布预热中..." : "Preparing chart canvas..."}</span>
-            <span>{lang === "zh" ? "情绪时间轴" : "Emotion timeline"}</span>
-          </div>
           <DotWaveProgressCanvas />
         </div>
       </section>
