@@ -1,23 +1,23 @@
 export const FLEXOKI_SERIES_LIGHT = [
-  "#c24d00", // vivid tangerine
-  "#007d8a", // electric cyan-teal
-  "#0052e5", // electric cobalt
-  "#d41145", // signal crimson
-  "#0d8528", // vivid emerald
-  "#b8008f", // vivid magenta
-  "#5229e0", // electric indigo
-  "#c91818", // signal vermilion
+  "#f17b1e", // retro nectarine
+  "#07a4f6", // fresh blue
+  "#32b39b", // turquoise fantasies
+  "#f1280a", // rage red
+  "#eab814", // pot of gold
+  "#e52484", // pop magenta
+  "#6b47ff", // pop indigo
+  "#1fb355", // signal green
 ] as const;
 
 export const FLEXOKI_SERIES_DARK = [
-  "#ff9914", // vivid tangerine dark
-  "#00e5d1", // electric cyan-teal dark
-  "#4fa3ff", // electric cobalt dark
-  "#ff4d79", // signal crimson dark
-  "#3be05b", // vivid emerald dark
-  "#ff5cd6", // vivid magenta dark
-  "#9e7bff", // electric indigo dark
-  "#ff5a52", // signal vermilion dark
+  "#ff9138", // retro nectarine dark
+  "#33b8ff", // fresh blue dark
+  "#5ce0c6", // turquoise fantasies dark
+  "#ff5238", // rage red dark
+  "#f5c428", // pot of gold dark
+  "#ff5cac", // pop magenta dark
+  "#9b80ff", // pop indigo dark
+  "#47de7e", // signal green dark
 ] as const;
 
 export const VIVID_SERIES_LIGHT = FLEXOKI_SERIES_LIGHT;
@@ -27,18 +27,33 @@ export const FLEXOKI_NEUTRAL_LIGHT = "#71717a";
 export const FLEXOKI_NEUTRAL_DARK = "#a1a1aa";
 
 const LIGHT_TO_DARK_MAP: Record<string, string> = {
-  "#c24d00": "#ff9914",
-  "#007d8a": "#00e5d1",
-  "#0052e5": "#4fa3ff",
-  "#d41145": "#ff4d79",
-  "#0d8528": "#3be05b",
-  "#b8008f": "#ff5cd6",
-  "#5229e0": "#9e7bff",
-  "#c91818": "#ff5a52",
+  "#f17b1e": "#ff9138",
+  "#07a4f6": "#33b8ff",
+  "#32b39b": "#5ce0c6",
+  "#f1280a": "#ff5238",
+  "#eab814": "#f5c428",
+  "#e52484": "#ff5cac",
+  "#6b47ff": "#9b80ff",
+  "#1fb355": "#47de7e",
   "#71717a": "#a1a1aa",
   "#878580": "#a1a1aa",
   "#a1a1aa": "#a1a1aa",
   "#94a3b8": "#a1a1aa",
+};
+
+const LIGHT_BADGE_TEXT_MAP: Record<string, string> = {
+  "#f17b1e": "#b34d00",
+  "#07a4f6": "#0069a8",
+  "#32b39b": "#0e7563",
+  "#f1280a": "#c21c03",
+  "#eab814": "#8f6900",
+  "#e52484": "#ad105e",
+  "#6b47ff": "#4924d9",
+  "#1fb355": "#0f7836",
+  "#71717a": "#52525b",
+  "#878580": "#52525b",
+  "#a1a1aa": "#52525b",
+  "#94a3b8": "#52525b",
 };
 
 const NEUTRAL_HEX_SET = new Set(["#71717a", "#878580", "#a1a1aa", "#94a3b8", "#9f9d96"]);
@@ -72,6 +87,24 @@ export function resolveSeriesColor(
     return FLEXOKI_NEUTRAL_LIGHT;
   }
   return cleaned;
+}
+
+/**
+ * Resolve readable WCAG AA text ink for tinted light/dark pill badges.
+ * In dark mode uses bright series ink (`>= 5.8:1` on `#121215`); in light mode maps
+ * canonical bright swatches to deepened AA inks (`>= 5.0:1` on white).
+ */
+export function resolveBadgeTextColor(
+  hex: string | undefined,
+  dark: boolean,
+  isNeutral = false
+): string {
+  if (dark) {
+    return resolveSeriesColor(hex, true, isNeutral);
+  }
+  const resolved = resolveSeriesColor(hex, false, isNeutral);
+  const lower = resolved.toLowerCase();
+  return LIGHT_BADGE_TEXT_MAP[lower] || (isNeutral ? "#52525b" : resolved);
 }
 
 /**

@@ -9,10 +9,10 @@ from matplotlib import font_manager
 
 from label import LABELS
 
-# 高饱和双模主色（OKLCH 高纯度 + 色盲可分辨校验）
-COLORS = {"开心": "#c24d00", "惊讶": "#007d8a", "感动": "#0052e5",
-          "愤怒": "#d41145", "无感": "#71717a"}
-BAR = "#e4e4e7"  # 每段弹幕总数的底色（中性发丝灰）
+# SPEED 高对比双模主色（Retro Nectarine / Fresh Blue / Turquoise / Rage Red）
+COLORS = {"开心": "#f17b1e", "惊讶": "#07a4f6", "感动": "#32b39b",
+          "愤怒": "#f1280a", "无感": "#71717a"}
+BAR = "#e1e8ee"  # 每段弹幕总数的底色（冷调浅灰）
 
 _CJK = ["WenQuanYi Zen Hei", "Noto Sans CJK SC", "Noto Sans CJK JP", "Noto Sans SC", "PingFang SC",
         "Microsoft YaHei", "SimHei", "Heiti SC", "Source Han Sans SC"]

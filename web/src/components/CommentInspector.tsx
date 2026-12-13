@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Search, X, Clock } from "lucide-react";
 import type { AnalyzeResponse, Lang } from "../types";
 import { getCopy, localizeLabel } from "../i18n";
-import { getContrastInk, resolveSeriesColor } from "../lib/palette";
+import { getContrastInk, resolveBadgeTextColor, resolveSeriesColor } from "../lib/palette";
 
 interface CommentInspectorProps {
   result: AnalyzeResponse;
@@ -204,11 +204,9 @@ export function CommentInspector({
         ) : (
           <div className="flex-1 min-h-0 overflow-y-auto max-h-[420px] xl:max-h-none divide-y divide-[var(--border-hairline)] rounded-lg border border-[var(--border-hairline)]">
             {pageItems.map((c) => {
-              const color = resolveSeriesColor(
-                colors[c.label],
-                dark,
-                c.label === result.meta.taxonomy.default_label
-              );
+              const isDefaultLabel = c.label === result.meta.taxonomy.default_label;
+              const color = resolveSeriesColor(colors[c.label], dark, isDefaultLabel);
+              const badgeText = resolveBadgeTextColor(colors[c.label], dark, isDefaultLabel);
               return (
                 <div
                   key={c.index}
@@ -221,8 +219,8 @@ export function CommentInspector({
                     <span
                       className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0"
                       style={{
-                        backgroundColor: `${color}1f`,
-                        color,
+                        backgroundColor: `${color}22`,
+                        color: badgeText,
                       }}
                     >
                       <span
@@ -391,11 +389,9 @@ export function CommentInspector({
             </thead>
             <tbody className="divide-y divide-[var(--border-hairline)]">
               {pageItems.map((c) => {
-                const color = resolveSeriesColor(
-                  colors[c.label],
-                  dark,
-                  c.label === result.meta.taxonomy.default_label
-                );
+                const isDefaultLabel = c.label === result.meta.taxonomy.default_label;
+                const color = resolveSeriesColor(colors[c.label], dark, isDefaultLabel);
+                const badgeText = resolveBadgeTextColor(colors[c.label], dark, isDefaultLabel);
                 return (
                   <tr
                     key={c.index}
@@ -408,8 +404,8 @@ export function CommentInspector({
                       <span
                         className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium"
                         style={{
-                          backgroundColor: `${color}1f`,
-                          color,
+                          backgroundColor: `${color}22`,
+                          color: badgeText,
                         }}
                       >
                         <span

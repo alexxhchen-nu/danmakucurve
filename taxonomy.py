@@ -11,14 +11,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 BUILTIN_DIR = os.path.join(HERE, "taxonomies")
 
 DEFAULT_PALETTE = [
-    "#c24d00",  # vivid tangerine
-    "#007d8a",  # electric cyan-teal
-    "#0052e5",  # electric cobalt
-    "#d41145",  # signal crimson
-    "#0d8528",  # vivid emerald
-    "#b8008f",  # vivid magenta
-    "#5229e0",  # electric indigo
-    "#c91818",  # signal vermilion
+    "#f17b1e",  # retro nectarine
+    "#07a4f6",  # fresh blue
+    "#32b39b",  # turquoise fantasies
+    "#f1280a",  # rage red
+    "#eab814",  # pot of gold
+    "#e52484",  # pop magenta
+    "#6b47ff",  # pop indigo
+    "#1fb355",  # signal green
 ]
 DEFAULT_NEUTRAL_COLOR = "#71717a"
 

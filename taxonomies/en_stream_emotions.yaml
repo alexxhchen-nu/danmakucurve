@@ -6,19 +6,19 @@ labels:
   - name: Joy
     description: Laughter, amusement, hype, praise, affection
     examples: [lol, lmao, haha, pog, love this, wholesome]
-    color: "#c24d00"
+    color: "#f17b1e"
   - name: Surprise
     description: Shock, disbelief, amazement, impressive skill
     examples: [omg, wtf, no way, insane, woah]
-    color: "#007d8a"
+    color: "#07a4f6"
   - name: Moved
     description: Emotional, heartwarming, gratitude, nostalgia, tears
     examples: [crying, heartwarming, respect, thank you, nostalgic]
-    color: "#0052e5"
+    color: "#32b39b"
   - name: Anger
     description: Frustration, criticism, annoyance, hostility
     examples: [terrible, worst, scam, hate, trash]
-    color: "#d41145"
+    color: "#f1280a"
   - name: Neutral
     description: Plain factual comment, question, or greeting without clear emotion
     examples: [first, hello, what song is this]

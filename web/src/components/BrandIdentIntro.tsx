@@ -9,21 +9,21 @@ interface BrandIdentIntroProps {
 }
 
 const STREAKS_ZH = [
-  { text: "哈哈哈", side: "left", top: "24%", offset: "4%", delay: 0.03, color: "#ff9914" },
-  { text: "天才", side: "right", top: "26%", offset: "5%", delay: 0.065, color: "#00e5d1" },
-  { text: "前方高能", side: "left", top: "50%", offset: "0%", delay: 0.1, color: "#00e5d1" },
-  { text: "？？？", side: "right", top: "52%", offset: "1%", delay: 0.13, color: "#4fa3ff" },
-  { text: "泪目", side: "left", top: "75%", offset: "7%", delay: 0.16, color: "#ff4d79" },
-  { text: "名场面", side: "right", top: "74%", offset: "6%", delay: 0.19, color: "#ff4d79" },
+  { text: "哈哈哈", side: "left", top: "24%", offset: "4%", delay: 0.03, color: "#f5c428" },
+  { text: "天才", side: "right", top: "26%", offset: "5%", delay: 0.065, color: "#5ce0c6" },
+  { text: "前方高能", side: "left", top: "50%", offset: "0%", delay: 0.1, color: "#f17b1e" },
+  { text: "？？？", side: "right", top: "52%", offset: "1%", delay: 0.13, color: "#33b8ff" },
+  { text: "泪目", side: "left", top: "75%", offset: "7%", delay: 0.16, color: "#ff5238" },
+  { text: "名场面", side: "right", top: "74%", offset: "6%", delay: 0.19, color: "#f5c428" },
 ] as const;
 
 const STREAKS_EN = [
-  { text: "LMAO", side: "left", top: "24%", offset: "4%", delay: 0.03, color: "#ff9914" },
-  { text: "GENIUS", side: "right", top: "26%", offset: "5%", delay: 0.065, color: "#00e5d1" },
-  { text: "WAIT WHAT", side: "left", top: "50%", offset: "0%", delay: 0.1, color: "#00e5d1" },
-  { text: "???", side: "right", top: "52%", offset: "1%", delay: 0.13, color: "#4fa3ff" },
-  { text: "CHILLS", side: "left", top: "75%", offset: "7%", delay: 0.16, color: "#ff4d79" },
-  { text: "PEAK", side: "right", top: "74%", offset: "6%", delay: 0.19, color: "#ff4d79" },
+  { text: "LMAO", side: "left", top: "24%", offset: "4%", delay: 0.03, color: "#f5c428" },
+  { text: "GENIUS", side: "right", top: "26%", offset: "5%", delay: 0.065, color: "#5ce0c6" },
+  { text: "WAIT WHAT", side: "left", top: "50%", offset: "0%", delay: 0.1, color: "#f17b1e" },
+  { text: "???", side: "right", top: "52%", offset: "1%", delay: 0.13, color: "#33b8ff" },
+  { text: "CHILLS", side: "left", top: "75%", offset: "7%", delay: 0.16, color: "#ff5238" },
+  { text: "PEAK", side: "right", top: "74%", offset: "6%", delay: 0.19, color: "#f5c428" },
 ] as const;
 
 /**
@@ -152,10 +152,10 @@ export function BrandIdentIntro({ lang, onComplete }: BrandIdentIntroProps) {
                 <stop offset="100%" stopColor="#e4e4e7" />
               </linearGradient>
               <linearGradient id="ident-crest-grad" x1="0%" y1="0%" x2="100%" y2="0%">
-                <stop offset="0%" stopColor="#ff9914" />
-                <stop offset="48%" stopColor="#ffffff" />
-                <stop offset="72%" stopColor="#e4e4e7" />
-                <stop offset="100%" stopColor="#00e5d1" />
+                <stop offset="0%" stopColor="#f1280a" />
+                <stop offset="36%" stopColor="#f17b1e" />
+                <stop offset="68%" stopColor="#f5c428" />
+                <stop offset="100%" stopColor="#07a4f6" />
               </linearGradient>
               <linearGradient id="ident-area-grad" x1="0%" y1="0%" x2="0%" y2="100%">
                 <stop offset="0%" stopColor="#ffffff" stopOpacity="0.22" />
@@ -255,8 +255,8 @@ export function BrandIdentIntro({ lang, onComplete }: BrandIdentIntroProps) {
               <motion.path
                 d="M 38 126 C 58 124, 70 112, 84 114 C 96 116, 106 92, 118 94 C 132 96, 145 116, 162 114"
                 fill="none"
-                stroke="#ff4d79"
-                strokeOpacity="0.72"
+                stroke="#ff5238"
+                strokeOpacity="0.78"
                 strokeWidth="1.6"
                 strokeLinecap="round"
                 initial={{ pathLength: 0 }}
@@ -267,8 +267,8 @@ export function BrandIdentIntro({ lang, onComplete }: BrandIdentIntroProps) {
               <motion.path
                 d="M 38 122 C 55 120, 68 98, 80 102 C 92 106, 97 72, 106 74 C 116 76, 130 110, 162 104"
                 fill="none"
-                stroke="#4fa3ff"
-                strokeOpacity="0.82"
+                stroke="#33b8ff"
+                strokeOpacity="0.86"
                 strokeWidth="1.8"
                 strokeLinecap="round"
                 initial={{ pathLength: 0 }}

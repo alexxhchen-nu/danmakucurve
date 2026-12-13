@@ -6,19 +6,19 @@ labels:
   - name: 开心
     description: 好笑、玩梗、可爱、喜欢、调侃
     examples: [哈哈哈, 笑死, 2333, 没绷住, 可爱]
-    color: "#c24d00"
+    color: "#f17b1e"
   - name: 惊讶
     description: 意外、震惊、佩服、没想到
     examples: [卧槽, 居然, 牛, 666, 离谱]
-    color: "#007d8a"
+    color: "#07a4f6"
   - name: 感动
     description: 泪目、暖心、感谢、致敬、心疼
     examples: [泪目, 破防, 暖心, 致敬, 好心人]
-    color: "#0052e5"
+    color: "#32b39b"
   - name: 愤怒
     description: 生气、嫌弃、骂人、数落
     examples: [气死, 无语, 恶心, 缺德, 浪费]
-    color: "#d41145"
+    color: "#f1280a"
   - name: 无感
     description: 陈述、提问、刷屏，看不出明显情绪
     examples: [今天下雨了, 前排, 打卡]

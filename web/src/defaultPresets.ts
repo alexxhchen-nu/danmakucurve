@@ -40,10 +40,10 @@ export const DEFAULT_PRESETS: PresetsResponse = {
       labels: ["开心", "惊讶", "感动", "愤怒", "无感"],
       default_label: "无感",
       colors: {
-        开心: "#c24d00",
-        惊讶: "#007d8a",
-        感动: "#0052e5",
-        愤怒: "#d41145",
+        开心: "#f17b1e",
+        惊讶: "#07a4f6",
+        感动: "#32b39b",
+        愤怒: "#f1280a",
         无感: "#71717a",
       },
       descriptions: {
@@ -68,10 +68,10 @@ export const DEFAULT_PRESETS: PresetsResponse = {
       labels: ["Joy", "Surprise", "Moved", "Anger", "Neutral"],
       default_label: "Neutral",
       colors: {
-        Joy: "#c24d00",
-        Surprise: "#007d8a",
-        Moved: "#0052e5",
-        Anger: "#d41145",
+        Joy: "#f17b1e",
+        Surprise: "#07a4f6",
+        Moved: "#32b39b",
+        Anger: "#f1280a",
         Neutral: "#71717a",
       },
       descriptions: {
@@ -96,10 +96,10 @@ export const DEFAULT_PRESETS: PresetsResponse = {
       labels: ["Confused", "Insight", "Question", "Engagement", "Neutral"],
       default_label: "Neutral",
       colors: {
-        Confused: "#d41145",
-        Insight: "#c24d00",
-        Question: "#007d8a",
-        Engagement: "#0052e5",
+        Confused: "#f1280a",
+        Insight: "#f17b1e",
+        Question: "#07a4f6",
+        Engagement: "#32b39b",
         Neutral: "#71717a",
       },
       descriptions: {

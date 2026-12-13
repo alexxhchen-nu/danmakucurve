@@ -24,21 +24,21 @@ DanmakuCurve Studio turns high-density, time-aligned video comments (danmaku) in
 | `--accent-ink` | `#FFFFFF` | `#09090B` | High-contrast ink inside `--accent-primary` buttons |
 | `--accent-soft` | `rgba(9, 9, 11, 0.06)` | `rgba(255, 255, 255, 0.10)` | Active pill tint & subtle dropzone wash |
 
-### Semantic Series Palette (High-Saturation Vivid Dual-Mode)
-Engineered for maximum contrast against DanmakuCurve's Monochrome Black & White UI chrome (`#FFFFFF` Light / `#121215` Dark), with high OKLCH chroma (`0.16–0.25`), WCAG AA contrast (`>= 4.5:1`), and zero violet-slop dominance (`web/src/lib/palette.ts`). Solid colored badges and peak pins automatically adapt ink via `getContrastInk()`, and the navbar / browser tab brand emblem (`BrandMark.tsx` & `web/public/favicon.svg`) renders the multi-wave resonance crest over an obsidian `#09090B` square.
+### Semantic Series Palette (SPEED Retro-Pop Dual-Mode)
+Engineered from high-contrast retro-pop editorial swatches (`#F17B1E` Retro Nectarine, `#07A4F6` Fresh Blue, `#32B39B` Turquoise, `#F1280A` Rage Red, `#F5C428` Pot of Gold) anchored against DanmakuCurve's Monochrome Black & White UI chrome (`#FFFFFF` Light / `#121215` Dark), with boosted Dark Studio twins (`CR >= 5.80:1`) and deepened Light-mode tinted badge inks (`CR >= 5.01:1` via `resolveBadgeTextColor()` in `web/src/lib/palette.ts`). Solid colored badges and peak pins automatically adapt ink via `getContrastInk()`, and the navbar / browser tab brand emblem (`BrandMark.tsx` & `web/public/favicon.svg`) renders the multi-wave resonance crest over an obsidian `#09090B` square.
 
-| Slot | Emotion / Role | Light Ink (`#FFFFFF` surface, YAML & Matplotlib) | Dark Vivid Ink (`#121215` surface) |
-|---|---|---|---|
-| 0 | `开心` / `Joy` / `Insight` (Vivid Tangerine) | `#C24D00` | `#FF9914` |
-| 1 | `惊讶` / `Surprise` / `Question` (Electric Cyan-Teal) | `#007D8A` | `#00E5D1` |
-| 2 | `感动` / `Moved` / `Engagement` (Electric Cobalt) | `#0052E5` | `#4FA3FF` |
-| 3 | `愤怒` / `Anger` / `Confused` (Signal Crimson) | `#D41145` | `#FF4D79` |
-| 4 | Extra Series 5 (Vivid Emerald) | `#0D8528` | `#3BE05B` |
-| 5 | Extra Series 6 (Vivid Magenta) | `#B8008F` | `#FF5CD6` |
-| 6 | Extra Series 7 (Electric Indigo) | `#5229E0` | `#9E7BFF` |
-| 7 | Extra Series 8 (Signal Vermilion) | `#C91818` | `#FF5A52` |
-| Neutral | `无感` / `Neutral` / Baseline (Crisp Zinc) | `#71717A` | `#A1A1AA` |
-| Backdrop | Matplotlib Total Volume Bar (`curve.py`) | `#E4E4E7` | — |
+| Slot | Emotion / Role | Canonical / Light Stroke (`#FFFFFF`, YAML & Matplotlib) | Dark Vivid Ink (`#121215` surface) | Light Tinted-Badge Text Ink |
+|---|---|---|---|---|
+| 0 | `开心` / `Joy` / `Insight` (Retro Nectarine) | `#F17B1E` | `#FF9138` | `#B34D00` |
+| 1 | `惊讶` / `Surprise` / `Question` (Fresh Blue) | `#07A4F6` | `#33B8FF` | `#0069A8` |
+| 2 | `感动` / `Moved` / `Engagement` (Turquoise) | `#32B39B` | `#5CE0C6` | `#0E7563` |
+| 3 | `愤怒` / `Anger` / `Confused` (Rage Red) | `#F1280A` | `#FF5238` | `#C21C03` |
+| 4 | Extra Series 5 (Pot of Gold) | `#EAB814` | `#F5C428` | `#8F6900` |
+| 5 | Extra Series 6 (Pop Magenta) | `#E52484` | `#FF5CAC` | `#AD105E` |
+| 6 | Extra Series 7 (Pop Indigo) | `#6B47FF` | `#9B80FF` | `#4924D9` |
+| 7 | Extra Series 8 (Signal Green) | `#1FB355` | `#47DE7E` | `#0F7836` |
+| Neutral | `无感` / `Neutral` / Baseline (Crisp Zinc) | `#71717A` | `#A1A1AA` | `#52525B` |
+| Backdrop | Matplotlib Total Volume Bar (`curve.py`) | `#E1E8EE` | — | — |
 
 ## 3. Typography Scale
 

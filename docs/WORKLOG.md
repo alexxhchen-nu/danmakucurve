@@ -4,6 +4,20 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-12T23:56:00-06:00` — SPEED Retro-Pop High-Contrast Dual-Mode Palette & Brand Emblem Sync
+
+- **Files / Scope**: `web/src/lib/palette.ts`, `web/src/components/CommentInspector.tsx`, `web/public/favicon.svg`, `web/index.html`, `web/src/components/BrandMark.tsx`, `web/src/components/BrandIdentIntro.tsx`, `web/src/App.tsx`, `web/src/defaultPresets.ts`, `web/src/utils/browserDirectAi.ts`, `web/public/demo/*.json`, `taxonomy.py`, `curve.py`, `taxonomies/*.yaml`, `DanmakuCurve.ipynb`, `DESIGN.md`, `docs/studio_preview.png`, `HANDOFF.md`, `docs/WORKLOG.md`.
+- **Key Changes & Decisions**:
+  1. Adopted the user's SPEED retro-pop swatch family across the full stack (`#f17b1e` Retro Nectarine, `#07a4f6` Fresh Blue, `#32b39b` Turquoise, `#f1280a` Rage Red, `#eab814` Pot of Gold, `#e52484` Pop Magenta, `#6b47ff` Pop Indigo, `#1fb355` Signal Green, `#71717a` Zinc, plus `#e1e8ee` cool gray bar in `curve.py`), paired with bright Dark Studio twins (`#ff9138`, `#33b8ff`, `#5ce0c6`, `#ff5238`, `#f5c428`) while preserving Monochrome B&W UI chrome.
+  2. Added `resolveBadgeTextColor()` in `web/src/lib/palette.ts` and wired it into `CommentInspector.tsx` so Light Studio tinted comment pills preserve vibrant `#22` washes while rendering WCAG AA (`>= 5.01:1`) text inks.
+  3. Updated `web/public/favicon.svg?v=4`, `<BrandMark />`, and `BrandIdentIntro` to feature the `#f1280a -> #f17b1e -> #f5c428 -> #07a4f6` primary wave with `#5ce0c6` turquoise harmony and Pot of Gold peak beacon, and rebuilt `DanmakuCurve.ipynb` via `make_notebook.py`.
+- **Verification**:
+  - Offline suite & OpenSpec: **154 / 154 passed** (`pytest tests -q`), **12 / 12 passed** (`openspec validate --all --strict`).
+  - Frontend build: `web/` `.\node_modules\.bin\tsc.cmd -b && .\node_modules\.bin\vite.cmd build` (`index.js` `141.01 kB` gzip + `echarts.js` `195.16 kB` gzip, `dist/favicon.svg` present) -> **0 errors**.
+  - Headless Chrome CDP (`1440x900` & `1366x768`): `/favicon.svg?v=4` HTTP `200`; `BrandMark` rendered; Start Home waveforms `["#f1280a","#07a4f6","#f17b1e","#32b39b"]`; Light Joy pill `rgb(9,9,11)` on `rgb(241,123,30)`; Dark Joy pill `rgb(9,9,11)` on `rgb(255,145,56)`; Dark Peak badges `rgb(9,9,11)` on `rgb(51,184,255)` & `rgb(92,224,198)`; `0` scroll overflow and `0` console/page errors.
+
+---
+
 ## `2026-12-12T23:26:00-06:00` — High-Saturation Dual-Mode Contrast Palette & Website BrandMark / Favicon
 
 - **Files / Scope**: `web/public/favicon.svg`, `web/index.html`, `web/src/components/BrandMark.tsx`, `web/src/components/BrandIdentIntro.tsx`, `web/src/lib/palette.ts`, `web/src/defaultPresets.ts`, `web/public/demo/*.json`, `web/src/utils/browserDirectAi.ts`, `web/src/utils/export.ts`, `web/src/App.tsx`, `taxonomies/*.yaml`, `taxonomy.py`, `curve.py`, `api.py`, `app.py`, `DanmakuCurve.ipynb`, `DESIGN.md`, `docs/studio_preview.png`, `HANDOFF.md`, `docs/WORKLOG.md`.
