@@ -38,6 +38,7 @@ import { StudioHeader } from "./components/StudioHeader";
 import { LeftConfigSidebar } from "./components/LeftConfigSidebar";
 import { DeskHeader } from "./components/DeskHeader";
 import { RightInspectorRail } from "./components/RightInspectorRail";
+import { AnalysisProgressStage } from "./components/AnalysisProgressStage";
 import { runWithViewTransition } from "./lib/motion";
 import {
   DEFAULT_CUSTOM_ROWS,
@@ -1199,8 +1200,8 @@ export default function App() {
 
         {/* Main Analytical Stage */}
         <main className={`flex flex-col gap-3 min-w-0 ${result ? "lg:h-[calc(100vh-88px)]" : ""}`}>
-          {/* Inline Loading Status Bar */}
-          {(loading || discoverLoading) && (
+          {/* Inline Loading Status Bar (when updating an active chart) */}
+          {(loading || discoverLoading) && result && (
             <div className="animate-stage-enter rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3 space-y-2">
               <div className="flex items-center justify-between gap-2 text-xs">
                 <div className="flex items-center gap-2 font-medium text-[var(--text-primary)]">
@@ -1209,9 +1210,13 @@ export default function App() {
                 </div>
                 <span className="text-[11px] text-[var(--text-muted)]">
                   {sourceType === "bilibili"
-                    ? lang === "zh"
+                    ? isYoutubeUrl(bilibiliUrl)
+                      ? lang === "zh"
+                        ? "正在拉取并分析 YouTube 评论..."
+                        : "Fetching & scoring YouTube comments..."
+                      : lang === "zh"
                       ? "正在拉取并归类 B 站弹幕..."
-                      : "Fetching & scoring Bilibili comments..."
+                      : "Fetching & scoring Bilibili danmaku..."
                     : lang === "zh"
                     ? "正在计算情绪曲线与高点..."
                     : "Computing emotion timeline & peaks..."}
@@ -1237,12 +1242,23 @@ export default function App() {
             </div>
           )}
 
-          {/* Loading Skeleton */}
-          {loading && !result && (
-            <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-12 flex flex-col items-center justify-center gap-3">
-              <Loader2 className="w-7 h-7 animate-spin text-[var(--accent-primary)]" />
-              <div className="text-sm text-[var(--text-secondary)]">{t.runningBtn}</div>
-            </section>
+          {/* Rich 4-Step Monochrome Pipeline Card (initial load when no chart is rendered yet) */}
+          {(loading || discoverLoading) && !result && (
+            <AnalysisProgressStage
+              lang={lang}
+              isDiscovering={discoverLoading}
+              sourceType={sourceType}
+              isYoutube={sourceType === "bilibili" && isYoutubeUrl(bilibiliUrl)}
+              backend={backend}
+              discoverMaxCategories={discoverMaxCategories}
+              sourceLabel={
+                sourceType === "bilibili"
+                  ? bilibiliUrl.trim()
+                  : sourceType === "upload"
+                  ? uploadedFile?.name || ""
+                  : sampleId
+              }
+            />
           )}
 
           {/* Results Editing Desk: Fixed-Height Middle Curve + Compact Peak Strip, Right 3-Tab Inspector */}
