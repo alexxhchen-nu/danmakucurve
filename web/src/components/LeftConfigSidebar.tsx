@@ -2,6 +2,7 @@ import { useRef, type RefObject } from "react";
 import {
   AlertTriangle,
   Cat,
+  Check,
   CheckCircle2,
   ChevronDown,
   Database,
@@ -44,6 +45,7 @@ import { getCopy, localizeLabel } from "../i18n";
 import { resolveSeriesColor } from "../lib/palette";
 import {
   cleanSampleTitle,
+  isYoutubeUrl,
   providerShortName,
   TAXONOMY_DISPLAY,
 } from "../lib/studioHelpers";
@@ -124,6 +126,7 @@ export interface LeftConfigSidebarProps {
   onExportPng?: () => void;
   compareSlots?: CompareVideoSlot[];
   compareMode?: boolean;
+  activeCompareSlotId?: string | null;
   extraCompareDrafts?: CompareInputDraft[];
   onAddCompareDraft?: () => void;
   onUpdateCompareDraft?: (id: string, patch: Partial<CompareInputDraft>) => void;
@@ -199,6 +202,7 @@ export function LeftConfigSidebar({
   onExportPng,
   compareSlots = [],
   compareMode = false,
+  activeCompareSlotId = null,
   extraCompareDrafts = [],
   onAddCompareDraft,
   onUpdateCompareDraft,
@@ -485,15 +489,7 @@ export function LeftConfigSidebar({
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
                 <Database className="w-3.5 h-3.5 text-[var(--text-muted)]" strokeWidth={1.8} />
-                <span>{t.sourceHeading}</span>
-                {extraCompareDrafts.length > 0 && (
-                  <span
-                    className="inline-flex items-center justify-center w-4 h-4 rounded text-[10px] font-bold text-white"
-                    style={{ backgroundColor: COMPARE_SLOT_COLORS[0] }}
-                  >
-                    A
-                  </span>
-                )}
+                <span>{extraCompareDrafts.length > 0 ? (lang === "zh" ? "对比视频列表" : "Videos to Compare") : t.sourceHeading}</span>
               </div>
               {extraCompareDrafts.length > 0 && (
                 <span className="text-[11px] font-medium text-[var(--text-muted)] tabular-nums">
@@ -513,6 +509,147 @@ export function LeftConfigSidebar({
               )}
             </div>
 
+            {extraCompareDrafts.length > 0 ? (
+              /* Symmetric A Card matching B..E cards below when Multi-Video Compare is active */
+              (() => {
+                const slotA = compareSlots[0];
+                const isViewingA = !compareMode && Boolean(slotA && slotA.id === activeCompareSlotId);
+                const aTab: "url" | "sample" | "upload" =
+                  sourceType === "sample" ? "sample" : sourceType === "upload" ? "upload" : "url";
+                const aPlatform =
+                  aTab === "sample"
+                    ? lang === "zh"
+                      ? "示例"
+                      : "Sample"
+                    : aTab === "upload"
+                    ? lang === "zh"
+                      ? "文件"
+                      : "File"
+                    : isYoutubeUrl(bilibiliUrl)
+                    ? "YouTube"
+                    : bilibiliUrl.trim()
+                    ? lang === "zh"
+                      ? "B站"
+                      : "Bilibili"
+                    : lang === "zh"
+                    ? "待填"
+                    : "Empty";
+                return (
+                  <div
+                    className={`relative rounded-xl border p-2.5 pl-3.5 space-y-2 transition-colors overflow-hidden ${
+                      isViewingA
+                        ? "border-[var(--border-strong)] bg-[var(--bg-subtle)]/85 shadow-xs"
+                        : "border-[var(--border-hairline)] bg-[var(--bg-surface)]"
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`absolute left-0 top-2 bottom-2 rounded-r transition-all ${
+                        isViewingA ? "w-[4px]" : "w-[3px]"
+                      }`}
+                      style={{ backgroundColor: COMPARE_SLOT_COLORS[0] }}
+                    />
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--text-primary)] min-w-0">
+                        <span
+                          className="w-4 h-4 rounded text-[10px] font-bold text-white inline-flex items-center justify-center shrink-0"
+                          style={{ backgroundColor: COMPARE_SLOT_COLORS[0] }}
+                        >
+                          A
+                        </span>
+                        <span className="shrink-0">{lang === "zh" ? "视频 A" : "Video A"}</span>
+                        <span className="px-1.5 py-0.2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[10px] font-medium text-[var(--text-secondary)] shrink-0">
+                          {aPlatform}
+                        </span>
+                        {isViewingA && (
+                          <span className="px-1.5 py-0.2 rounded-full bg-[var(--accent-primary)] text-[var(--accent-ink)] text-[9.5px] font-semibold shrink-0">
+                            {lang === "zh" ? "查看中" : "Viewing"}
+                          </span>
+                        )}
+                      </span>
+
+                      <div className="inline-flex rounded-md bg-[var(--bg-subtle)] p-0.5 text-[10px] shrink-0">
+                        {(
+                          [
+                            { id: "url", src: "bilibili" as SourceType, label: lang === "zh" ? "链接" : "URL" },
+                            { id: "sample", src: "sample" as SourceType, label: lang === "zh" ? "示例" : "Sample" },
+                            { id: "upload", src: "upload" as SourceType, label: lang === "zh" ? "文件" : "File" },
+                          ] as const
+                        ).map((k) => (
+                          <button
+                            key={k.id}
+                            type="button"
+                            onClick={() => onSetSourceType(k.src)}
+                            className={`px-1.5 py-0.5 rounded cursor-pointer ${
+                              aTab === k.id
+                                ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold shadow-2xs"
+                                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                            }`}
+                          >
+                            {k.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {aTab === "url" && (
+                      <input
+                        type="text"
+                        value={bilibiliUrl}
+                        onChange={(e) => onChangeBilibiliUrl(e.target.value)}
+                        placeholder={t.bilibiliPlaceholder}
+                        className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
+                      />
+                    )}
+
+                    {aTab === "sample" && (
+                      <select
+                        value={sampleId}
+                        onChange={(e) => onSelectSample(e.target.value)}
+                        className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
+                      >
+                        {(presets?.samples || []).map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {cleanSampleTitle(lang === "zh" ? s.title_zh : s.title_en)} ({s.bvid})
+                          </option>
+                        ))}
+                      </select>
+                    )}
+
+                    {aTab === "upload" && (
+                      <label className="block w-full rounded-lg border border-dashed border-[var(--border-strong)] bg-[var(--bg-subtle)]/60 hover:bg-[var(--bg-subtle)] px-2.5 py-2 text-[11px] text-[var(--text-secondary)] cursor-pointer truncate">
+                        <input
+                          type="file"
+                          accept=".xml,.csv,.jsonl,.ndjson,.json,.srt,.vtt"
+                          className="hidden"
+                          onChange={(e) => onSelectFile(e.target.files?.[0] || null)}
+                        />
+                        {uploadedFile
+                          ? `${uploadedFile.name} (${(uploadedFile.size / 1024).toFixed(1)} KB)`
+                          : lang === "zh"
+                          ? "点击选择弹幕 / 字幕文件..."
+                          : "Pick danmaku / subtitle file..."}
+                      </label>
+                    )}
+
+                    {slotA && (
+                      <button
+                        type="button"
+                        onClick={() => onFocusCompareSlot?.(slotA.id)}
+                        title={slotA.result.meta.title}
+                        className="w-full flex items-center gap-1 text-[11px] font-medium text-emerald-700 hover:underline text-left cursor-pointer truncate"
+                      >
+                        <Check className="w-3 h-3 shrink-0" />
+                        <span className="truncate">
+                          {slotA.result.meta.title} · {slotA.result.meta.total.toLocaleString()} {lang === "zh" ? "条" : ""}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                );
+              })()
+            ) : (
+            <>
             <div className="grid grid-cols-3 gap-1 rounded-lg bg-[var(--bg-subtle)] p-1 text-xs">
               {(
                 [
@@ -686,34 +823,71 @@ export function LeftConfigSidebar({
                   )}
               </div>
             )}
+            </>
+            )}
 
-            {/* Colored B..E Compare Input Slots (Mixpanel / Fey pattern) */}
+            {/* Colored B..E Compare Input Slots (Symmetric with Card A + Soft Active State) */}
             {extraCompareDrafts.map((draft, idx) => {
               const slotColor =
                 COMPARE_SLOT_COLORS[(idx + 1) % COMPARE_SLOT_COLORS.length];
               const letter = String.fromCharCode(66 + idx);
+              const matchedSlot = compareSlots[idx + 1];
+              const isViewingSlot =
+                !compareMode && Boolean(matchedSlot && matchedSlot.id === activeCompareSlotId);
+              const slotPlatform =
+                draft.sourceType === "sample"
+                  ? lang === "zh"
+                    ? "示例"
+                    : "Sample"
+                  : draft.sourceType === "upload"
+                  ? lang === "zh"
+                    ? "文件"
+                    : "File"
+                  : isYoutubeUrl(draft.url)
+                  ? "YouTube"
+                  : draft.url.trim()
+                  ? lang === "zh"
+                    ? "B站"
+                    : "Bilibili"
+                  : lang === "zh"
+                  ? "待填"
+                  : "Empty";
               return (
                 <div
                   key={draft.id}
-                  className="relative rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2.5 pl-3.5 space-y-2 overflow-hidden"
+                  className={`relative rounded-xl border p-2.5 pl-3.5 space-y-2 transition-colors overflow-hidden ${
+                    isViewingSlot
+                      ? "border-[var(--border-strong)] bg-[var(--bg-subtle)]/85 shadow-xs"
+                      : "border-[var(--border-hairline)] bg-[var(--bg-surface)]"
+                  }`}
                 >
                   <span
                     aria-hidden="true"
-                    className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r"
+                    className={`absolute left-0 top-2 bottom-2 rounded-r transition-all ${
+                      isViewingSlot ? "w-[4px]" : "w-[3px]"
+                    }`}
                     style={{ backgroundColor: slotColor }}
                   />
                   <div className="flex items-center justify-between gap-1.5">
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--text-primary)]">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--text-primary)] min-w-0">
                       <span
-                        className="w-4 h-4 rounded text-[10px] font-bold text-white inline-flex items-center justify-center"
+                        className="w-4 h-4 rounded text-[10px] font-bold text-white inline-flex items-center justify-center shrink-0"
                         style={{ backgroundColor: slotColor }}
                       >
                         {letter}
                       </span>
-                      <span>{lang === "zh" ? `对比视频 ${letter}` : `Video ${letter}`}</span>
+                      <span className="shrink-0">{lang === "zh" ? `视频 ${letter}` : `Video ${letter}`}</span>
+                      <span className="px-1.5 py-0.2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[10px] font-medium text-[var(--text-secondary)] shrink-0">
+                        {slotPlatform}
+                      </span>
+                      {isViewingSlot && (
+                        <span className="px-1.5 py-0.2 rounded-full bg-[var(--accent-primary)] text-[var(--accent-ink)] text-[9.5px] font-semibold shrink-0">
+                          {lang === "zh" ? "查看中" : "Viewing"}
+                        </span>
+                      )}
                     </span>
 
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1 shrink-0">
                       <div className="inline-flex rounded-md bg-[var(--bg-subtle)] p-0.5 text-[10px]">
                         {(
                           [
@@ -791,6 +965,20 @@ export function LeftConfigSidebar({
                         ? "点击选择弹幕 / 字幕文件..."
                         : "Pick danmaku / subtitle file..."}
                     </label>
+                  )}
+
+                  {matchedSlot && (
+                    <button
+                      type="button"
+                      onClick={() => onFocusCompareSlot?.(matchedSlot.id)}
+                      title={matchedSlot.result.meta.title}
+                      className="w-full flex items-center gap-1 text-[11px] font-medium text-emerald-700 hover:underline text-left cursor-pointer truncate"
+                    >
+                      <Check className="w-3 h-3 shrink-0" />
+                      <span className="truncate">
+                        {matchedSlot.result.meta.title} · {matchedSlot.result.meta.total.toLocaleString()} {lang === "zh" ? "条" : ""}
+                      </span>
+                    </button>
                   )}
                 </div>
               );

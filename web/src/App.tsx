@@ -10,7 +10,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { AnimatePresence, MotionConfig } from "motion/react";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { AlertCircle, Layers, Loader2 } from "lucide-react";
 import type {
   AnalyzeResponse,
   BackendType,
@@ -558,7 +558,17 @@ export default function App() {
       }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    const activeCompareSlotId =
+    !compareMode && result
+      ? compareSlots.find(
+          (s) =>
+            s.result === result ||
+            (s.result.meta.source_ref === result.meta.source_ref &&
+              s.result.meta.title === result.meta.title)
+        )?.id ?? null
+      : null;
+
+  return () => window.removeEventListener("keydown", onKeyDown);
   }, [exportMenuOpen]);
 
   useEffect(() => {
@@ -569,7 +579,17 @@ export default function App() {
       }
     };
     document.addEventListener("mousedown", onPointerDown);
-    return () => document.removeEventListener("mousedown", onPointerDown);
+    const activeCompareSlotId =
+    !compareMode && result
+      ? compareSlots.find(
+          (s) =>
+            s.result === result ||
+            (s.result.meta.source_ref === result.meta.source_ref &&
+              s.result.meta.title === result.meta.title)
+        )?.id ?? null
+      : null;
+
+  return () => document.removeEventListener("mousedown", onPointerDown);
   }, [exportMenuOpen]);
 
   const loadBackendInfo = useCallback(async (base: string) => {
@@ -1588,6 +1608,16 @@ export default function App() {
     380
   );
 
+  const activeCompareSlotId =
+    !compareMode && result
+      ? compareSlots.find(
+          (s) =>
+            s.result === result ||
+            (s.result.meta.source_ref === result.meta.source_ref &&
+              s.result.meta.title === result.meta.title)
+        )?.id ?? null
+      : null;
+
   return (
     <MotionConfig reducedMotion="user">
     <div className="min-h-screen flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
@@ -1755,6 +1785,7 @@ export default function App() {
           onExportPng={() => chartExportRef.current?.()}
           compareSlots={compareSlots}
           compareMode={compareMode}
+          activeCompareSlotId={activeCompareSlotId}
           extraCompareDrafts={extraCompareDrafts}
           onAddCompareDraft={handleAddCompareDraft}
           onUpdateCompareDraft={handleUpdateCompareDraft}
@@ -1821,6 +1852,62 @@ export default function App() {
               backend={backend}
               discoverMaxCategories={discoverMaxCategories}
             />
+          )}
+
+          {/* Top Scope Switcher Bar (All Compare vs Individual A / B / C Videos) */}
+          {compareSlots.length >= 2 && (
+            <div
+              role="tablist"
+              aria-label={lang === "zh" ? "切换对比视图或单条视频" : "Switch between All Compare or single video"}
+              className="shrink-0 flex items-center gap-1.5 p-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-x-auto"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={compareMode}
+                onClick={() => setCompareMode(true)}
+                className={`pressable shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
+                  compareMode
+                    ? "bg-[var(--accent-primary)] text-[var(--accent-ink)] font-semibold shadow-2xs"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {lang === "zh"
+                    ? `全部对比 (${compareSlots.length})`
+                    : `All Compare (${compareSlots.length})`}
+                </span>
+              </button>
+
+              {compareSlots.map((slot, idx) => {
+                const isSlotActive = !compareMode && slot.id === activeCompareSlotId;
+                const letter = String.fromCharCode(65 + idx);
+                const rawTitle = slot.result.meta.title || `${lang === "zh" ? "视频" : "Video"} ${letter}`;
+                const shortName = rawTitle.length > 18 ? `${rawTitle.slice(0, 18)}…` : rawTitle;
+                return (
+                  <button
+                    key={slot.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSlotActive}
+                    title={rawTitle}
+                    onClick={() => handleFocusCompareSlot(slot.id)}
+                    className={`pressable shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors ${
+                      isSlotActive
+                        ? "bg-[var(--accent-primary)] text-[var(--accent-ink)] font-semibold shadow-2xs"
+                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                    }`}
+                  >
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-black/10"
+                      style={{ backgroundColor: slot.color }}
+                    />
+                    <span>{letter} · {shortName}</span>
+                  </button>
+                );
+              })}
+            </div>
           )}
 
           {/* Multi-Video Compare Workspace vs Single-Video Editing Desk */}

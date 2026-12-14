@@ -8,6 +8,7 @@ import {
   Pencil,
   Play,
   PlugZap,
+  Plus,
   SlidersHorizontal,
   Wand2,
   X,
@@ -104,6 +105,37 @@ export function StartHomeStage({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [dragging, setDragging] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
+  const [homeMode, setHomeMode] = useState<"single" | "multi">(() =>
+    parseMultiVideoUrls(bilibiliUrl).length >= 2 ? "multi" : "single"
+  );
+  const [multiRows, setMultiRows] = useState<string[]>(() => {
+    const existing = parseMultiVideoUrls(bilibiliUrl);
+    if (existing.length >= 2) return existing;
+    return [existing[0] || "", ""];
+  });
+
+  const syncMultiRows = (nextRows: string[]) => {
+    setMultiRows(nextRows);
+    onChangeBilibiliUrl(nextRows.map((s) => s.trim()).filter(Boolean).join("\n"));
+  };
+
+  const handleSwitchHomeMode = (nextMode: "single" | "multi") => {
+    if (nextMode === homeMode) return;
+    if (nextMode === "multi") {
+      if (uploadedFile) {
+        if (onSelectFiles) onSelectFiles([]);
+        else onSelectFile(null);
+      }
+      const parsed = parseMultiVideoUrls(bilibiliUrl);
+      const seeded = parsed.length >= 2 ? parsed : [parsed[0] || "", ""];
+      setMultiRows(seeded);
+      setHomeMode("multi");
+    } else {
+      const cleaned = multiRows.map((s) => s.trim()).filter(Boolean);
+      onChangeBilibiliUrl(cleaned[0] || "");
+      setHomeMode("single");
+    }
+  };
 
   const totalFiles = (uploadedFile ? 1 : 0) + extraFiles.length;
   const parsedUrls = uploadedFile ? [] : parseMultiVideoUrls(bilibiliUrl);
@@ -155,10 +187,49 @@ export function StartHomeStage({
             </h1>
             <p className="text-sm text-[var(--text-secondary)] max-w-[64ch] mx-auto">
               {isZh
-                ? "支持单条分析，或一次粘贴 2–5 条 B 站 / YouTube 链接跨平台同屏对比，也可拖入弹幕与字幕文件。"
-                : "Analyze one video, or paste 2–5 Bilibili & YouTube links (one per line) to compare across platforms."}
+                ? "选上方模式即可单条精看，或同时填入 2–5 条 B 站 / YouTube 链接跨平台同屏对比。"
+                : "Choose Single Video or Multi-Video Compare (2–5 Bilibili & YouTube links across platforms)."}
             </p>
           </div>
+
+          <div className="space-y-0">
+            {/* Emergent-Style Attached Mode Tabs */}
+            <div className="flex justify-center">
+              <div
+                role="tablist"
+                aria-label={isZh ? "分析模式" : "Analysis Mode"}
+                className="inline-flex items-center gap-1 rounded-t-2xl border border-b-0 border-[var(--border-hairline)] bg-[var(--bg-subtle)]/90 p-1 relative z-10 -mb-px"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={homeMode === "single"}
+                  onClick={() => handleSwitchHomeMode("single")}
+                  className={`pressable inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-medium cursor-pointer transition-all ${
+                    homeMode === "single"
+                      ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold shadow-xs"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  <Play className="w-3 h-3 fill-current" />
+                  <span>{isZh ? "单视频分析" : "Single Video"}</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={homeMode === "multi"}
+                  onClick={() => handleSwitchHomeMode("multi")}
+                  className={`pressable inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-medium cursor-pointer transition-all ${
+                    homeMode === "multi"
+                      ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold shadow-xs"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>{isZh ? "多视频对比 (2–5 条)" : "Compare (2–5 Videos)"}</span>
+                </button>
+              </div>
+            </div>
 
           <PromptComposer
             dragging={dragging}
@@ -222,61 +293,113 @@ export function StartHomeStage({
               </div>
             )}
 
-            {/* Main URL / BV Auto-Resizing Textarea */}
-            <label htmlFor="start-omnibox-input" className="sr-only">
-              {isZh ? "B 站或 YouTube 视频链接 / BV 号" : "Bilibili or YouTube URL / BV ID"}
-            </label>
-            <PromptComposerTextarea
-              id="start-omnibox-input"
-              value={bilibiliUrl}
-              placeholder={
-                isZh
-                  ? "粘贴 1 条或多条 B 站 / YouTube 链接（换行分隔即可跨平台对比），或拖入 XML / SRT / VTT 文件..."
-                  : "Paste 1 or more Bilibili / YouTube URLs (one per line to compare), or drop XML / SRT / VTT files..."
-              }
-              ariaDescribedBy={canSubmit ? "start-ready-strip" : "start-omnibox-hint"}
-              clearLabel={isZh ? "清空输入" : "Clear input"}
-              canSubmit={canSubmit}
-              onChange={onChangeBilibiliUrl}
-              onSubmitShortcut={onSubmitStart}
-              onClear={() => onChangeBilibiliUrl("")}
-            />
-
-            {/* Detected Multi-Video / Cross-Platform URL Chips */}
-            {isMultiUrl && (
-              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                {parsedUrls.map((u, idx) => {
+            {homeMode === "single" ? (
+              <>
+                <label htmlFor="start-omnibox-input" className="sr-only">
+                  {isZh ? "B 站或 YouTube 视频链接 / BV 号" : "Bilibili or YouTube URL / BV ID"}
+                </label>
+                <PromptComposerTextarea
+                  id="start-omnibox-input"
+                  value={bilibiliUrl}
+                  placeholder={
+                    isZh
+                      ? "粘贴 B 站 / YouTube 链接或 BV 号，也可拖入 XML / SRT / VTT / .info.json..."
+                      : "Paste a Bilibili or YouTube URL, or drop XML / SRT / VTT / .info.json files..."
+                  }
+                  ariaDescribedBy={canSubmit ? "start-ready-strip" : "start-omnibox-hint"}
+                  clearLabel={isZh ? "清空输入" : "Clear input"}
+                  canSubmit={canSubmit}
+                  onChange={(val) => {
+                    const multi = parseMultiVideoUrls(val);
+                    if (multi.length >= 2) {
+                      setMultiRows(multi);
+                      setHomeMode("multi");
+                      onChangeBilibiliUrl(multi.join("\n"));
+                    } else {
+                      onChangeBilibiliUrl(val);
+                    }
+                  }}
+                  onSubmitShortcut={onSubmitStart}
+                  onClear={() => onChangeBilibiliUrl("")}
+                />
+              </>
+            ) : (
+              <div className="space-y-2 pt-0.5 pb-1.5">
+                {multiRows.map((val, idx) => {
                   const color = COMPARE_SLOT_COLORS[idx % COMPARE_SLOT_COLORS.length];
                   const letter = String.fromCharCode(65 + idx);
-                  const platLabel = isYoutubeUrl(u) ? "YouTube" : isZh ? "B站" : "Bilibili";
-                  const compactUrl = u.replace(/^https?:\/\/(www\.)?/i, "");
+                  const trimmed = val.trim();
+                  const platLabel = !trimmed
+                    ? isZh
+                      ? "待填写"
+                      : "Empty"
+                    : isYoutubeUrl(trimmed)
+                    ? "YouTube"
+                    : isZh
+                    ? "B站"
+                    : "Bilibili";
                   return (
-                    <span
-                      key={`${u}-${idx}`}
-                      className="inline-flex items-center gap-1.5 text-[11px] pl-1.5 pr-2 py-0.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)] max-w-[230px]"
+                    <div
+                      key={idx}
+                      className="relative flex items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/65 focus-within:border-[var(--border-strong)] focus-within:bg-[var(--bg-surface)] px-2.5 pl-3.5 py-1.5 transition-colors overflow-hidden"
                     >
                       <span
-                        className="w-4 h-4 rounded-full text-[10px] font-bold text-white inline-flex items-center justify-center shrink-0"
+                        aria-hidden="true"
+                        className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r"
+                        style={{ backgroundColor: color }}
+                      />
+                      <span
+                        className="w-5 h-5 rounded-md text-[11px] font-bold text-white inline-flex items-center justify-center shrink-0"
                         style={{ backgroundColor: color }}
                       >
                         {letter}
                       </span>
-                      <span className="font-semibold shrink-0">{platLabel}</span>
-                      <span className="truncate text-[var(--text-muted)]">{compactUrl}</span>
-                      <button
-                        type="button"
-                        aria-label={isZh ? `移除 ${u}` : `Remove ${u}`}
-                        onClick={() => {
-                          const next = parsedUrls.filter((_, i) => i !== idx);
-                          onChangeBilibiliUrl(next.join("\n"));
+                      <input
+                        type="text"
+                        value={val}
+                        onChange={(e) => {
+                          const next = multiRows.slice();
+                          next[idx] = e.target.value;
+                          syncMultiRows(next);
                         }}
-                        className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </span>
+                        placeholder={
+                          isZh
+                            ? `粘贴第 ${idx + 1} 条 B 站 / YouTube 链接`
+                            : `Paste Bilibili / YouTube URL #${idx + 1}`
+                        }
+                        className="flex-1 min-w-0 bg-transparent text-xs sm:text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+                      />
+                      <span className="shrink-0 text-[10.5px] font-medium px-2 py-0.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)]">
+                        {platLabel}
+                      </span>
+                      {multiRows.length > 2 && (
+                        <button
+                          type="button"
+                          aria-label={isZh ? `移除视频 ${letter}` : `Remove Video ${letter}`}
+                          onClick={() => syncMultiRows(multiRows.filter((_, i) => i !== idx))}
+                          className="p-0.5 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer shrink-0"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   );
                 })}
+
+                {multiRows.length < 5 && (
+                  <button
+                    type="button"
+                    onClick={() => syncMultiRows([...multiRows, ""])}
+                    className="pressable inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-[var(--text-primary)] cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+                    <span>
+                      {isZh
+                        ? `添加第 ${multiRows.length + 1} 条视频 (${multiRows.length}/5)`
+                        : `Add Video #${multiRows.length + 1} (${multiRows.length}/5)`}
+                    </span>
+                  </button>
+                )}
               </div>
             )}
 
@@ -615,6 +738,7 @@ export function StartHomeStage({
               </div>
             )}
           </PromptComposer>
+          </div>
 
           {!canSubmit && (
             <p
