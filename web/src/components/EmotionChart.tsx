@@ -1,7 +1,6 @@
 import {
   useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -12,10 +11,8 @@ import * as echarts from "echarts/core";
 import {
   BarChart,
   LineChart,
-  ScatterChart,
   type BarSeriesOption,
   type LineSeriesOption,
-  type ScatterSeriesOption,
 } from "echarts/charts";
 import {
   DataZoomComponent,
@@ -38,19 +35,15 @@ import {
   ChevronDown,
   ChevronsUpDown,
   Download,
-  GripHorizontal,
   RotateCcw,
   SlidersHorizontal,
-  Sparkles,
 } from "lucide-react";
 import type { AnalyzeResponse, Lang } from "../types";
 import { getCopy, localizeLabel } from "../i18n";
 import {
-  formatSecLabel,
-  recommendChartMode,
+  getAutoChartHeightPx,
   smoothSeriesGaussian,
   type ChartHeightPreset,
-  type ChartViewMode,
 } from "../lib/chartModes";
 import { getContrastInk, resolveSeriesColor } from "../lib/palette";
 import { getContentUnitLabels } from "../lib/studioHelpers";
@@ -59,7 +52,6 @@ import { downloadDataUrl, sanitizeStem } from "../utils/export";
 echarts.use([
   LineChart,
   BarChart,
-  ScatterChart,
   GridComponent,
   TooltipComponent,
   LegendComponent,
@@ -73,7 +65,6 @@ echarts.use([
 type ChartOption = echarts.ComposeOption<
   | LineSeriesOption
   | BarSeriesOption
-  | ScatterSeriesOption
   | GridComponentOption
   | TooltipComponentOption
   | LegendComponentOption
@@ -137,10 +128,8 @@ export function EmotionChart({
   const hasChapters = Boolean(result.chapters?.length);
   const hasComparison = Boolean(result.comparison_track);
 
-  const recommendation = useMemo(() => recommendChartMode(result), [result]);
+  const autoHeightPx = getAutoChartHeightPx(result);
 
-  const [viewMode, setViewMode] = useState<ChartViewMode>(() => recommendation.mode);
-  const [userOverrodeMode, setUserOverrodeMode] = useState<boolean>(false);
   const [heightPreset, setHeightPreset] = useState<ChartHeightPreset>("auto");
   const [manualHeightPx, setManualHeightPx] = useState<number | null>(null);
   const [isDraggingHeight, setIsDraggingHeight] = useState<boolean>(false);
@@ -152,17 +141,17 @@ export function EmotionChart({
   const [showChapters, setShowChapters] = useState<boolean>(true);
   const [optionsOpen, setOptionsOpen] = useState<boolean>(false);
   const optionsMenuRef = useRef<HTMLDivElement | null>(null);
+  const heightTrackRef = useRef<HTMLDivElement | null>(null);
+  const [measuredStageH, setMeasuredStageH] = useState<number>(380);
 
   useEffect(() => {
-    setViewMode(recommendation.mode);
-    setUserOverrodeMode(false);
     setHeightPreset("auto");
     setManualHeightPx(null);
     setUseHeatmapBars(result.heatmap?.active_backdrop === "heatmap");
     setShowCompareTrack(true);
     setShowChapters(true);
     setOptionsOpen(false);
-  }, [result, recommendation.mode]);
+  }, [result]);
 
   useEffect(() => {
     if (!optionsOpen) return;
@@ -192,9 +181,16 @@ export function EmotionChart({
     let rafId = 0;
     const handleResize = () => {
       cancelAnimationFrame(rafId);
-      rafId = requestAnimationFrame(() => instance.resize());
+      rafId = requestAnimationFrame(() => {
+        instance.resize();
+        const h = Math.round(el.getBoundingClientRect().height);
+        if (h > 0) {
+          setMeasuredStageH((prev) => (prev === h ? prev : h));
+        }
+      });
     };
     window.addEventListener("resize", handleResize);
+    handleResize();
 
     const observer =
       typeof ResizeObserver !== "undefined" ? new ResizeObserver(handleResize) : null;
@@ -213,7 +209,7 @@ export function EmotionChart({
     const chart = chartRef.current;
     if (!chart) return;
 
-    const { timeline, meta, peaks, comments } = result;
+    const { timeline, meta, peaks } = result;
     const { labels, default_label, colors } = meta.taxonomy;
     const visibleLabels = showNeutral ? labels : labels.filter((l) => l !== default_label);
 
@@ -223,332 +219,16 @@ export function EmotionChart({
     const barColor = dark ? "rgba(255, 255, 255, 0.09)" : "rgba(9, 9, 11, 0.07)";
     const tooltipBg = dark ? "rgba(18, 18, 21, 0.97)" : "rgba(255, 255, 255, 0.98)";
     const tooltipBorder = dark ? "#3f3f46" : "#e4e4e7";
-    const durationSec = Math.max(meta.duration_sec, 1);
 
-    const chapterMarkLinesSec = (() => {
-      if (!hasChapters || !showChapters || !result.chapters?.length) return [];
-      const out: Array<{ name: string; xAxis: number }> = [];
-      let lastSec = -999;
-      for (const ch of result.chapters) {
-        if (ch.start_time - lastSec < 30) continue;
-        lastSec = ch.start_time;
-        const cleanTitle = ch.title.length > 12 ? `${ch.title.slice(0, 12)}…` : ch.title;
-        out.push({ name: cleanTitle, xAxis: ch.start_time });
-      }
-      return out;
-    })();
-
-    // --- Discrete Time-Axis Modes: Swimlane & Beeswarm ---
-    if (viewMode === "swimlane" || viewMode === "beeswarm") {
-      const allowed = new Set(visibleLabels);
-      const filteredComments = comments.filter((c) => allowed.has(c.label)).slice(0, 350);
-
-      if (viewMode === "swimlane") {
-        const yCategories = visibleLabels.map((l) => localizeLabel(l, lang));
-        const series: ScatterSeriesOption[] = visibleLabels.map((lab, laneIdx) => {
-          const lineColor = resolveSeriesColor(colors[lab], dark, lab === default_label);
-          const displayLab = localizeLabel(lab, lang);
-          const laneComments = filteredComments.filter((c) => c.label === lab);
-
-          return {
-            name: displayLab,
-            type: "scatter",
-            symbolSize: (val: any) => {
-              const isSelected =
-                selectedBin !== null &&
-                typeof val === "object" &&
-                val !== null &&
-                val.binIndex === selectedBin;
-              if (isSelected) return 15;
-              return filteredComments.length <= 35 ? 12 : 8.5;
-            },
-            itemStyle: {
-              color: lineColor,
-              borderColor: dark ? "#18181b" : "#ffffff",
-              borderWidth: 1.5,
-              opacity: 0.92,
-            },
-            markLine:
-              laneIdx === 0 && chapterMarkLinesSec.length > 0
-                ? {
-                    silent: true,
-                    symbol: ["none", "none"],
-                    lineStyle: {
-                      color: dark ? "rgba(255,255,255,0.25)" : "rgba(9,9,11,0.2)",
-                      type: "dashed",
-                      width: 1,
-                    },
-                    label: {
-                      show: true,
-                      position: "insideEndTop",
-                      color: mutedColor,
-                      fontSize: 10,
-                      formatter: (p: any) => String(p?.name || ""),
-                    },
-                    data: chapterMarkLinesSec,
-                  }
-                : undefined,
-            data: laneComments.map((c) => {
-              const xVal = meta.relative_progress
-                ? Number(((c.sec / durationSec) * 100).toFixed(2))
-                : c.sec;
-              const isSel = selectedBin !== null && c.bin_index === selectedBin;
-              return {
-                value: [xVal, laneIdx],
-                binIndex: c.bin_index,
-                timeStr: c.time_str,
-                labelName: displayLab,
-                text: c.text,
-                itemStyle:
-                  selectedBin !== null && !isSel
-                    ? { opacity: 0.25 }
-                    : isSel
-                    ? { borderColor: textColor, borderWidth: 2.5, opacity: 1 }
-                    : undefined,
-              };
-            }),
-          };
-        });
-
-        const option: ChartOption = {
-          backgroundColor: "transparent",
-          animationDuration: 360,
-          grid: {
-            left: 88,
-            right: 26,
-            top: 46,
-            bottom: 58,
-          },
-          legend: {
-            top: 4,
-            left: 0,
-            icon: "circle",
-            itemWidth: 10,
-            itemHeight: 10,
-            textStyle: { color: textColor, fontSize: 12 },
-          },
-          tooltip: {
-            trigger: "item",
-            backgroundColor: tooltipBg,
-            borderColor: tooltipBorder,
-            borderWidth: 1,
-            padding: [9, 12],
-            textStyle: { color: textColor, fontSize: 12 },
-            formatter: (params: any) => {
-              const d = params?.data || {};
-              return `<div style="max-width:260px;">
-                <div style="display:flex;justify-content:space-between;gap:12px;margin-bottom:4px;">
-                  <strong style="font-variant-numeric:tabular-nums;">${escapeHtml(String(d.timeStr || ""))}</strong>
-                  <span style="color:${escapeHtml(String(params.color || textColor))};font-weight:600;">${escapeHtml(String(d.labelName || ""))}</span>
-                </div>
-                <div style="font-size:11.5px;color:${mutedColor};white-space:normal;line-height:1.45;">
-                  ${escapeHtml(String(d.text || ""))}
-                </div>
-              </div>`;
-            },
-          },
-          xAxis: {
-            type: "value",
-            min: 0,
-            max: meta.relative_progress ? 100 : durationSec,
-            axisLine: { lineStyle: { color: splitLineColor } },
-            splitLine: { lineStyle: { color: splitLineColor } },
-            axisLabel: {
-              color: mutedColor,
-              fontSize: 11,
-              formatter: (v: number) =>
-                meta.relative_progress ? `${Math.round(v)}%` : formatSecLabel(v),
-            },
-          },
-          yAxis: {
-            type: "category",
-            data: yCategories,
-            axisLine: { show: false },
-            axisTick: { show: false },
-            axisLabel: { color: textColor, fontSize: 11.5, fontWeight: 500 },
-            splitArea: {
-              show: true,
-              areaStyle: {
-                color: dark
-                  ? ["rgba(255,255,255,0.02)", "rgba(255,255,255,0.04)"]
-                  : ["rgba(9,9,11,0.015)", "rgba(9,9,11,0.035)"],
-              },
-            },
-          },
-          dataZoom: [
-            { type: "inside", xAxisIndex: 0, start: 0, end: 100 },
-            {
-              type: "slider",
-              xAxisIndex: 0,
-              height: 18,
-              bottom: 10,
-              borderColor: splitLineColor,
-              fillerColor: dark ? "rgba(255,255,255,0.14)" : "rgba(9,9,11,0.10)",
-              handleStyle: { color: dark ? "#fafafa" : "#111111" },
-              textStyle: { color: mutedColor, fontSize: 10 },
-            },
-          ],
-          series,
-        };
-
-        chart.setOption(option, true);
-        chart.off("click");
-        chart.on("click", (params: any) => {
-          const idx = params?.data?.binIndex;
-          if (typeof idx === "number") {
-            onSelectBin(idx === selectedBin ? null : idx);
-          }
-        });
-        return;
-      }
-
-      // Beeswarm bubble strip along single horizontal rail
-      const railSeries: ScatterSeriesOption[] = visibleLabels.map((lab, sIdx) => {
-        const lineColor = resolveSeriesColor(colors[lab], dark, lab === default_label);
-        const displayLab = localizeLabel(lab, lang);
-        const laneComments = filteredComments.filter((c) => c.label === lab);
-
-        return {
-          name: displayLab,
-          type: "scatter",
-          symbolSize: () => (filteredComments.length <= 20 ? 15 : 10),
-          itemStyle: {
-            color: lineColor,
-            borderColor: dark ? "#18181b" : "#ffffff",
-            borderWidth: 1.5,
-            opacity: 0.88,
-          },
-          markLine:
-            sIdx === 0
-              ? {
-                  silent: true,
-                  symbol: ["none", "none"],
-                  lineStyle: {
-                    color: dark ? "rgba(255,255,255,0.22)" : "rgba(9,9,11,0.18)",
-                    width: 2,
-                    type: "solid",
-                  },
-                  label: { show: false },
-                  data: [{ yAxis: 0 }],
-                }
-              : undefined,
-          data: laneComments.map((c, idx) => {
-            const xVal = meta.relative_progress
-              ? Number(((c.sec / durationSec) * 100).toFixed(2))
-              : c.sec;
-            const sign = idx % 2 === 0 ? 1 : -1;
-            const tier = 0.75 + (idx % 3) * 0.85;
-            const isSel = selectedBin !== null && c.bin_index === selectedBin;
-            return {
-              value: [xVal, Number((sign * tier).toFixed(2))],
-              binIndex: c.bin_index,
-              timeStr: c.time_str,
-              labelName: displayLab,
-              text: c.text,
-              itemStyle:
-                selectedBin !== null && !isSel
-                  ? { opacity: 0.22 }
-                  : isSel
-                  ? { borderColor: textColor, borderWidth: 2.5, opacity: 1 }
-                  : undefined,
-            };
-          }),
-        };
-      });
-
-      const beeswarmOption: ChartOption = {
-        backgroundColor: "transparent",
-        animationDuration: 360,
-        grid: {
-          left: 30,
-          right: 26,
-          top: 48,
-          bottom: 58,
-        },
-        legend: {
-          top: 4,
-          left: 0,
-          icon: "circle",
-          itemWidth: 10,
-          itemHeight: 10,
-          textStyle: { color: textColor, fontSize: 12 },
-        },
-        tooltip: {
-          trigger: "item",
-          backgroundColor: tooltipBg,
-          borderColor: tooltipBorder,
-          borderWidth: 1,
-          padding: [9, 12],
-          textStyle: { color: textColor, fontSize: 12 },
-          formatter: (params: any) => {
-            const d = params?.data || {};
-            return `<div style="max-width:260px;">
-              <div style="display:flex;justify-content:space-between;gap:12px;margin-bottom:4px;">
-                <strong style="font-variant-numeric:tabular-nums;">${escapeHtml(String(d.timeStr || ""))}</strong>
-                <span style="color:${escapeHtml(String(params.color || textColor))};font-weight:600;">${escapeHtml(String(d.labelName || ""))}</span>
-              </div>
-              <div style="font-size:11.5px;color:${mutedColor};white-space:normal;line-height:1.45;">
-                ${escapeHtml(String(d.text || ""))}
-              </div>
-            </div>`;
-          },
-        },
-        xAxis: {
-          type: "value",
-          min: 0,
-          max: meta.relative_progress ? 100 : durationSec,
-          axisLine: { lineStyle: { color: splitLineColor } },
-          splitLine: { lineStyle: { color: splitLineColor } },
-          axisLabel: {
-            color: mutedColor,
-            fontSize: 11,
-            formatter: (v: number) =>
-              meta.relative_progress ? `${Math.round(v)}%` : formatSecLabel(v),
-          },
-        },
-        yAxis: {
-          type: "value",
-          min: -4,
-          max: 4,
-          show: false,
-        },
-        dataZoom: [
-          { type: "inside", xAxisIndex: 0, start: 0, end: 100 },
-          {
-            type: "slider",
-            xAxisIndex: 0,
-            height: 18,
-            bottom: 10,
-            borderColor: splitLineColor,
-            fillerColor: dark ? "rgba(255,255,255,0.14)" : "rgba(9,9,11,0.10)",
-            handleStyle: { color: dark ? "#fafafa" : "#111111" },
-            textStyle: { color: mutedColor, fontSize: 10 },
-          },
-        ],
-        series: railSeries,
-      };
-
-      chart.setOption(beeswarmOption, true);
-      chart.off("click");
-      chart.on("click", (params: any) => {
-        const idx = params?.data?.binIndex;
-        if (typeof idx === "number") {
-          onSelectBin(idx === selectedBin ? null : idx);
-        }
-      });
-      return;
-    }
-
-    // --- Binned Category-X Modes: Smooth KDE Hills & Lollipop Stems ---
+    // Smooth KDE Hills + Background Density Bars
     const activeHeatmap = hasHeatmap && useHeatmapBars;
     const secondaryAxisName = activeHeatmap ? t.backdropHeatmapLabel : unitLabels.totalBarName;
     const barSeriesData = activeHeatmap
       ? (result.heatmap?.bin_values || []).map((v) => Number((v * 100).toFixed(1)))
       : timeline.totals;
 
-    const series: Array<BarSeriesOption | LineSeriesOption | ScatterSeriesOption> = [];
-    if (viewMode === "kde") {
-      series.push({
+    const series: Array<BarSeriesOption | LineSeriesOption> = [
+      {
         name: secondaryAxisName,
         type: "bar",
         yAxisIndex: 1,
@@ -564,8 +244,8 @@ export function EmotionChart({
         },
         data: barSeriesData,
         z: 1,
-      });
-    }
+      },
+    ];
 
     const markAreaData: any[] = [];
     if (selectedBin !== null && selectedBin >= 0 && selectedBin < timeline.axis_labels.length) {
@@ -893,7 +573,6 @@ export function EmotionChart({
       }
     });
   }, [
-    viewMode,
     result,
     lang,
     dark,
@@ -996,34 +675,35 @@ export function EmotionChart({
       ? manualHeightPx
       : heightPreset !== "auto"
       ? PRESET_HEIGHTS[heightPreset]
-      : recommendation.autoHeightPx;
-
-  const isCustomOrOverridden =
-    userOverrodeMode || manualHeightPx !== null || heightPreset !== "auto";
-
-  const handleResetAuto = () => {
-    setViewMode(recommendation.mode);
-    setUserOverrodeMode(false);
-    setHeightPreset("auto");
-    setManualHeightPx(null);
-  };
+      : autoHeightPx;
 
   const stageRef = useRef<HTMLDivElement | null>(null);
 
+  const mapClientYToHeight = (clientY: number): number => {
+    const rect = heightTrackRef.current?.getBoundingClientRect();
+    if (!rect || rect.height <= 0) return 380;
+    const ratio = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+    return Math.max(220, Math.min(600, Math.round(220 + ratio * (600 - 220))));
+  };
+
   const handleResizePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
-    const startY = e.clientY;
-    const measured = stageRef.current?.getBoundingClientRect().height || 380;
-    const startH = Math.round(effectiveHeightPx ?? measured);
+    e.preventDefault();
     setIsDraggingHeight(true);
+    setManualHeightPx(mapClientYToHeight(e.clientY));
+    const prevCursor = document.body.style.cursor;
+    const prevUserSelect = document.body.style.userSelect;
+    document.body.style.cursor = "ns-resize";
+    document.body.style.userSelect = "none";
 
     const onMove = (ev: PointerEvent) => {
-      const nextH = Math.max(220, Math.min(600, Math.round(startH + (ev.clientY - startY))));
-      setManualHeightPx(nextH);
+      setManualHeightPx(mapClientYToHeight(ev.clientY));
     };
 
     const onUp = () => {
       setIsDraggingHeight(false);
+      document.body.style.cursor = prevCursor;
+      document.body.style.userSelect = prevUserSelect;
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
@@ -1037,12 +717,16 @@ export function EmotionChart({
   const handleResizeKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
     e.preventDefault();
-    const current = Math.round(
-      effectiveHeightPx ?? stageRef.current?.getBoundingClientRect().height ?? 380
-    );
+    const current = Math.round(effectiveHeightPx ?? measuredStageH);
     const delta = e.key === "ArrowDown" ? 24 : -24;
     setManualHeightPx(Math.max(220, Math.min(600, current + delta)));
   };
+
+  const currentHeightPx = Math.max(
+    220,
+    Math.min(600, Math.round(effectiveHeightPx ?? measuredStageH))
+  );
+  const sliderRatio = Math.max(0, Math.min(1, (currentHeightPx - 220) / (600 - 220)));
 
   const activeOptionsCount =
     (showNeutral ? 1 : 0) +
@@ -1050,12 +734,6 @@ export function EmotionChart({
     (hasComparison && showCompareTrack ? 1 : 0) +
     (hasChapters && showChapters ? 1 : 0) +
     (heightPreset !== "auto" || manualHeightPx !== null ? 1 : 0);
-
-  const modeOptions: ReadonlyArray<{ id: ChartViewMode; labelZh: string; labelEn: string }> = [
-    { id: "kde", labelZh: "山丘", labelEn: "Hills" },
-    { id: "swimlane", labelZh: "泳道", labelEn: "Lanes" },
-    { id: "beeswarm", labelZh: "气泡", labelEn: "Bubbles" },
-  ];
 
   const heightPresetOptions: ReadonlyArray<{
     id: ChartHeightPreset;
@@ -1072,9 +750,9 @@ export function EmotionChart({
     <section
       className={`${
         embedded
-          ? "px-4 pt-3 pb-0 rounded-b-xl flex-1 min-h-0 flex flex-col bg-[var(--bg-surface)] overflow-hidden"
+          ? "px-4 pt-3 pb-3 rounded-b-xl flex-1 min-h-0 flex flex-col bg-[var(--bg-surface)] overflow-hidden"
           : `rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden ${
-              compactHeader ? "pt-3.5 sm:pt-4 px-3.5 sm:px-4" : "pt-4 sm:pt-5 px-4 sm:px-5"
+              compactHeader ? "pt-3.5 sm:pt-4 px-3.5 sm:px-4 pb-3" : "pt-4 sm:pt-5 px-4 sm:px-5 pb-3"
             } ${fillHeight ? "lg:flex-1 lg:min-h-0 flex flex-col" : ""}`
       }`}
     >
@@ -1083,86 +761,41 @@ export function EmotionChart({
           compactHeader ? "items-center mb-2" : "items-start mb-3 gap-3"
         }`}
       >
-        <div className="min-w-0 flex flex-wrap items-center gap-2">
+        <div className="min-w-0">
           {!compactHeader && (
-            <h2 className="font-display text-lg text-[var(--text-primary)] mr-1">
+            <h2 className="font-display text-lg text-[var(--text-primary)] mb-0.5">
               {result.meta.title || t.chartTitle}
             </h2>
           )}
-          {isCustomOrOverridden ? (
-            <span className="inline-flex items-center gap-1.5 text-[11px] px-2.5 py-0.5 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-hairline)] text-[var(--text-secondary)]">
-              <span>{lang === "zh" ? "已按当前选择显示" : "Custom view"}</span>
-              <button
-                type="button"
-                onClick={handleResetAuto}
-                className="font-semibold text-[var(--accent-primary)] hover:underline cursor-pointer"
-              >
-                {lang === "zh" ? "恢复智能" : "Reset Auto"}
-              </button>
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-sky-500/10 border border-sky-500/25 text-sky-700">
-              <Sparkles className="w-3 h-3 shrink-0" />
-              <span>{lang === "zh" ? recommendation.reasonZh : recommendation.reasonEn}</span>
-            </span>
-          )}
+          <p className="text-xs text-[var(--text-muted)]">{unitLabels.chartHint}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* 3-Mode Smart Chart Switcher: 山丘 | 泳道 | 气泡 */}
-          <div
-            role="tablist"
-            aria-label={lang === "zh" ? "图表视图切换" : "Chart view modes"}
-            className="inline-flex rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-0.5 text-xs"
-          >
-            {modeOptions.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                role="tab"
-                aria-selected={viewMode === opt.id}
-                onClick={() => {
-                  setViewMode(opt.id);
-                  setUserOverrodeMode(opt.id !== recommendation.mode);
-                }}
-                className={`pressable px-2.5 py-1 rounded-md cursor-pointer ${
-                  viewMode === opt.id
-                    ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold shadow-xs"
-                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                {lang === "zh" ? opt.labelZh : opt.labelEn}
-              </button>
-            ))}
+          {/* Count vs Proportion segmented switch */}
+          <div className="inline-flex rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-0.5 text-xs">
+            <button
+              type="button"
+              onClick={() => onToggleProportion(false)}
+              className={`pressable px-2.5 py-1 rounded-md cursor-pointer ${
+                !proportion
+                  ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium shadow-xs"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              {t.viewCount}
+            </button>
+            <button
+              type="button"
+              onClick={() => onToggleProportion(true)}
+              className={`pressable px-2.5 py-1 rounded-md cursor-pointer ${
+                proportion
+                  ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium shadow-xs"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              {t.viewProportion}
+            </button>
           </div>
-
-          {/* Count vs Proportion segmented switch (for KDE Hills) */}
-          {viewMode === "kde" && (
-            <div className="inline-flex rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-0.5 text-xs">
-              <button
-                type="button"
-                onClick={() => onToggleProportion(false)}
-                className={`pressable px-2.5 py-1 rounded-md cursor-pointer ${
-                  !proportion
-                    ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium shadow-xs"
-                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                {t.viewCount}
-              </button>
-              <button
-                type="button"
-                onClick={() => onToggleProportion(true)}
-                className={`pressable px-2.5 py-1 rounded-md cursor-pointer ${
-                  proportion
-                    ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium shadow-xs"
-                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                {t.viewProportion}
-              </button>
-            </div>
-          )}
 
           {/* Consolidated Display, Height Presets & Overlay Options Dropdown */}
           <div className="relative" ref={optionsMenuRef}>
@@ -1298,70 +931,77 @@ export function EmotionChart({
         </div>
       </div>
 
-      {/* Resizable Chart Canvas Stage */}
+      {/* Resizable Chart Canvas Stage + Right-Side Vertical Height Slider */}
       <div
-        ref={stageRef}
-        style={effectiveHeightPx !== null ? { height: `${effectiveHeightPx}px` } : undefined}
-        className={`w-full min-h-[220px] ${
-          effectiveHeightPx !== null
-            ? "shrink-0"
-            : fillHeight
-            ? "h-[340px] sm:h-[390px] lg:h-auto lg:flex-1 lg:min-h-0"
-            : compactHeader
-            ? "h-[330px] sm:h-[385px]"
-            : "h-[380px] sm:h-[430px]"
+        className={`flex items-stretch gap-2 w-full ${
+          effectiveHeightPx === null && fillHeight ? "flex-1 min-h-0" : ""
         }`}
       >
-        <div ref={containerRef} className="w-full h-full" />
-      </div>
-
-      {/* Intuitive Tactile Bottom Height-Adjustment Handle */}
-      <div
-        role="separator"
-        aria-orientation="horizontal"
-        aria-label={lang === "zh" ? "拖拽调整图表高度" : "Drag to resize chart height"}
-        tabIndex={0}
-        onPointerDown={handleResizePointerDown}
-        onDoubleClick={() => {
-          setManualHeightPx(null);
-          setHeightPreset("auto");
-        }}
-        onKeyDown={handleResizeKeyDown}
-        title={
-          lang === "zh"
-            ? "按住上下拖拽调整画布高度，双击恢复自动适配"
-            : "Drag up or down to resize height; double-click to reset"
-        }
-        className={`group -mx-4 mt-2 h-6 shrink-0 flex items-center justify-center border-t border-[var(--border-hairline)] cursor-ns-resize select-none transition-colors ${
-          isDraggingHeight
-            ? "bg-[var(--bg-subtle)]"
-            : "bg-[var(--bg-subtle)]/40 hover:bg-[var(--bg-subtle)]"
-        }`}
-      >
-        <span
-          className={`inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-[10.5px] font-medium border transition-all ${
-            isDraggingHeight
-              ? "bg-[var(--accent-primary)] text-[var(--accent-ink)] border-[var(--accent-primary)] shadow-xs"
-              : "bg-[var(--bg-surface)] text-[var(--text-muted)] border-[var(--border-hairline)] group-hover:border-[var(--border-strong)] group-hover:text-[var(--text-primary)]"
+        <div
+          ref={stageRef}
+          style={effectiveHeightPx !== null ? { height: `${effectiveHeightPx}px` } : undefined}
+          className={`flex-1 min-w-0 min-h-[220px] ${
+            effectiveHeightPx !== null
+              ? "shrink-0"
+              : fillHeight
+              ? "h-[340px] sm:h-[390px] lg:h-auto lg:min-h-0"
+              : compactHeader
+              ? "h-[330px] sm:h-[385px]"
+              : "h-[380px] sm:h-[430px]"
           }`}
         >
-          <GripHorizontal className="w-3 h-3 shrink-0" />
-          <ChevronsUpDown className="w-3 h-3 shrink-0" />
-          <span className="font-mono-num">
-            {isDraggingHeight
-              ? `${effectiveHeightPx ?? Math.round(stageRef.current?.getBoundingClientRect().height ?? 380)}px`
-              : manualHeightPx !== null || heightPreset !== "auto"
-              ? `${effectiveHeightPx}px`
+          <div ref={containerRef} className="w-full h-full" />
+        </div>
+
+        {/* Vertical Chart Height Slider Rail */}
+        <div className="w-7 shrink-0 flex flex-col items-center justify-center gap-1.5 py-2 select-none">
+          <div
+            ref={heightTrackRef}
+            role="slider"
+            aria-orientation="vertical"
+            aria-valuemin={220}
+            aria-valuemax={600}
+            aria-valuenow={currentHeightPx}
+            aria-label={lang === "zh" ? "上下拖动调整图表高度" : "Drag vertically to adjust chart height"}
+            tabIndex={0}
+            onPointerDown={handleResizePointerDown}
+            onKeyDown={handleResizeKeyDown}
+            onDoubleClick={() => {
+              setManualHeightPx(null);
+              setHeightPreset("auto");
+            }}
+            title={
+              lang === "zh"
+                ? "上下拖动调整图表高度，双击恢复自动"
+                : "Drag vertically to adjust chart height; double-click to reset"
+            }
+            className="group relative w-5 flex-1 max-h-[220px] min-h-[110px] flex items-center justify-center cursor-ns-resize"
+          >
+            <div className="w-1 h-full rounded-full bg-[var(--bg-subtle)] border border-[var(--border-hairline)] overflow-hidden relative">
+              <div
+                style={{ height: `${sliderRatio * 100}%` }}
+                className="w-full bg-[var(--text-primary)]/25"
+              />
+            </div>
+            <div
+              style={{ top: `${sliderRatio * 100}%` }}
+              className={`absolute left-1/2 -translate-x-1/2 -translate-y-1/2 w-5 h-6 rounded-full border flex items-center justify-center transition-colors ${
+                isDraggingHeight
+                  ? "bg-[var(--accent-primary)] text-[var(--accent-ink)] border-[var(--accent-primary)] shadow-xs"
+                  : "bg-[var(--bg-surface)] text-[var(--text-muted)] border-[var(--border-hairline)] group-hover:border-[var(--border-strong)] group-hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <ChevronsUpDown className="w-3 h-3" />
+            </div>
+          </div>
+          <span className="text-[10px] font-mono-num text-[var(--text-muted)] leading-none">
+            {isDraggingHeight || manualHeightPx !== null || heightPreset !== "auto"
+              ? `${currentHeightPx}`
               : lang === "zh"
-              ? "拖拽调高"
-              : "Drag height"}
+              ? "自动"
+              : "Auto"}
           </span>
-          {!isDraggingHeight && (
-            <span className="hidden group-hover:inline text-[10px] opacity-75">
-              {lang === "zh" ? "· 双击还原" : "· dbl-click auto"}
-            </span>
-          )}
-        </span>
+        </div>
       </div>
     </section>
   );

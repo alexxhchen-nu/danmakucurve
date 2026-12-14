@@ -1,44 +1,9 @@
 import type { AnalyzeResponse } from "../types";
 
-export type ChartViewMode = "kde" | "swimlane" | "beeswarm";
 export type ChartHeightPreset = "auto" | "compact" | "standard" | "tall";
 
-export interface SmartChartRecommendation {
-  mode: ChartViewMode;
-  autoHeightPx: number | null;
-  reasonZh: string;
-  reasonEn: string;
-}
-
-export function recommendChartMode(result: AnalyzeResponse): SmartChartRecommendation {
-  const total = result.meta.total;
-  const nonEmpty = result.sparsity.non_empty_ratio;
-  const maxBin = result.timeline.totals.reduce((acc, v) => (v > acc ? v : acc), 0);
-
-  if (total <= 12 || nonEmpty < 0.2) {
-    return {
-      mode: "beeswarm",
-      autoHeightPx: 320,
-      reasonZh: `仅 ${total} 条，已自动切换气泡时间轴`,
-      reasonEn: `${total} items — auto Bubbles view`,
-    };
-  }
-
-  if (total <= 50 || maxBin <= 3 || nonEmpty < 0.35) {
-    return {
-      mode: "swimlane",
-      autoHeightPx: 360,
-      reasonZh: `离散分布（${total} 条），已自动切换情绪泳道`,
-      reasonEn: `Sparse (${total} items) — auto Swimlane`,
-    };
-  }
-
-  return {
-    mode: "kde",
-    autoHeightPx: null,
-    reasonZh: `${total.toLocaleString()} 条高频序列，已启用平滑山丘`,
-    reasonEn: `${total.toLocaleString()} items — Smooth Hills`,
-  };
+export function getAutoChartHeightPx(result: AnalyzeResponse): number | null {
+  return result.sparsity.is_sparse ? 360 : null;
 }
 
 /**
@@ -74,15 +39,4 @@ export function smoothSeriesGaussian(values: number[], sigmaBins = 1.25): number
   if (origMax <= 0 || rawMax <= 0) return raw;
   const scale = origMax / rawMax;
   return raw.map((v) => Number((v * scale).toFixed(2)));
-}
-
-export function formatSecLabel(sec: number): string {
-  const clamped = Math.max(0, Math.round(sec));
-  const h = Math.floor(clamped / 3600);
-  const m = Math.floor((clamped % 3600) / 60);
-  const s = clamped % 60;
-  if (h > 0) {
-    return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-  }
-  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }

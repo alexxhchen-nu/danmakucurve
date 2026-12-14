@@ -1,4 +1,14 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { AnimatePresence, MotionConfig } from "motion/react";
 import { AlertCircle, Loader2 } from "lucide-react";
 import type {
@@ -71,6 +81,16 @@ export default function App() {
       return false;
     }
   });
+  const [inspectorWidth, setInspectorWidth] = useState<number>(() => {
+    try {
+      const raw = Number(localStorage.getItem("danmakucurve_inspector_width"));
+      if (Number.isFinite(raw) && raw >= 260 && raw <= 520) return Math.round(raw);
+    } catch {
+      // ignore
+    }
+    return 360;
+  });
+  const [isResizingInspector, setIsResizingInspector] = useState<boolean>(false);
 
   // Backend connection state
   const [apiBase, setApiBase] = useState<string>(() => getStoredApiBase());
@@ -162,6 +182,51 @@ export default function App() {
       // ignore
     }
   }, [inspectorCollapsed]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("danmakucurve_inspector_width", String(inspectorWidth));
+    } catch {
+      // ignore
+    }
+  }, [inspectorWidth]);
+
+  const handleInspectorResizePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || inspectorCollapsed) return;
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = inspectorWidth;
+    setIsResizingInspector(true);
+    const prevCursor = document.body.style.cursor;
+    const prevUserSelect = document.body.style.userSelect;
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+
+    const onMove = (ev: PointerEvent) => {
+      const nextW = Math.max(260, Math.min(520, Math.round(startW + (startX - ev.clientX))));
+      setInspectorWidth(nextW);
+    };
+
+    const onUp = () => {
+      setIsResizingInspector(false);
+      document.body.style.cursor = prevCursor;
+      document.body.style.userSelect = prevUserSelect;
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  };
+
+  const handleInspectorResizeKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    const delta = e.key === "ArrowLeft" ? 24 : -24;
+    setInspectorWidth((prev) => Math.max(260, Math.min(520, prev + delta)));
+  };
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1251,7 +1316,9 @@ export default function App() {
             <div
               key={`${result.meta.source_ref}-${result.meta.elapsed_sec}`}
               data-inspector-collapsed={inspectorCollapsed ? "true" : "false"}
-              className="desk-grid animate-stage-enter grid grid-cols-1 gap-4 items-start lg:flex-1 lg:min-h-0 lg:items-stretch"
+              data-resizing={isResizingInspector ? "true" : "false"}
+              style={{ "--inspector-width": `${inspectorWidth}px` } as CSSProperties}
+              className="desk-grid animate-stage-enter grid grid-cols-1 gap-4 lg:gap-0 items-start lg:flex-1 lg:min-h-0 lg:items-stretch"
             >
               {/* Center Unified Flush Full-Height Analytical Card */}
               <div className="min-w-0 flex flex-col lg:h-full lg:min-h-0 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
@@ -1304,6 +1371,42 @@ export default function App() {
                   />
                 </Suspense>
               </div>
+
+              {/* Desktop Horizontal Width Divider Between Center Chart & Right Inspector */}
+              {!inspectorCollapsed ? (
+                <div
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-valuenow={inspectorWidth}
+                  aria-valuemin={260}
+                  aria-valuemax={520}
+                  aria-label={
+                    lang === "zh"
+                      ? "左右拖拽调整图表与侧栏宽度"
+                      : "Drag horizontally to resize panel width"
+                  }
+                  tabIndex={0}
+                  onPointerDown={handleInspectorResizePointerDown}
+                  onDoubleClick={() => setInspectorWidth(360)}
+                  onKeyDown={handleInspectorResizeKeyDown}
+                  title={
+                    lang === "zh"
+                      ? "左右拖拽调整侧栏宽度，双击还原默认"
+                      : "Drag left or right to resize inspector width; double-click to reset"
+                  }
+                  className="hidden lg:flex items-center justify-center cursor-col-resize select-none group"
+                >
+                  <div
+                    className={`w-1 rounded-full transition-all ${
+                      isResizingInspector
+                        ? "h-14 bg-[var(--accent-primary)]"
+                        : "h-10 bg-[var(--border-hairline)] group-hover:h-14 group-hover:bg-[var(--text-primary)]/45"
+                    }`}
+                  />
+                </div>
+              ) : (
+                <div className="hidden lg:block" aria-hidden="true" />
+              )}
 
               {/* Right Docked Sticky Four-Tab Inspector Rail */}
               <RightInspectorRail
