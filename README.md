@@ -52,7 +52,7 @@
 
 | Track | Best For | Start in 30 Seconds |
 |---|---|---|
-| **Online Studio** | Non-developers, quick exploration, zero install | Open **[danmakucurve-studio.pages.dev](https://danmakucurve-studio.pages.dev)** — monochrome light-only Editing Desk over a subtle interactive danmaku backdrop, with keyless YouTube & Bilibili URL analysis, smooth KDE Hills curves, directional height/width resize handles, dual-thumb time-range slider, expandable diagnostics, and PNG/CSV/JSON export |
+| **Online Studio** | Non-developers, quick exploration, zero install | Open **[danmakucurve-studio.pages.dev](https://danmakucurve-studio.pages.dev)** — monochrome light-only Editing Desk over a subtle interactive danmaku backdrop, with keyless YouTube & Bilibili URL analysis, Multi-Video Compare (2–5 videos cross-platform overlay on unified `0%–100%` progress timeline & cross-video summary CSV export), smooth KDE Hills curves, directional height/width resize handles, dual-thumb time-range slider, expandable diagnostics, and PNG/CSV/JSON export |
 | **Local / Colab / Modal Engine** | High-throughput local runs, BGE/MinILM semantic auto-discovery, Qwen GPU, or External LLM API | Run `uvx --from "danmakucurve[api,discover,youtube]" danmakucurve-api --port 8000`, deploy `modal_app.py`, or launch free Colab T4 GPU via [docs/web-deploy.md](docs/web-deploy.md) |
 | **CLI & Python** | Batch studies, proportion calibration, cross-genre validation | `uvx danmakucurve --help` or `pip install danmakucurve` |
 
@@ -153,7 +153,7 @@ flowchart LR
 
 | 方式 | 适合人群 | 30 秒上手 |
 |---|---|---|
-| **在线 Studio 工作台** | 非技术用户、快速体验、零安装 | 直接打开 **[danmakucurve-studio.pages.dev](https://danmakucurve-studio.pages.dev)**，采用高对比极简黑白工作台搭配 SPEED 高饱和山丘曲线，免配置贴入 B 站 / YouTube 链接即可分析，支持左右双栏展开折叠（`[` / `]`）、方向拖拽调高调宽、双滑块时间轴、可展开概览诊断与 PNG/CSV/JSON 导出 |
+| **在线 Studio 工作台** | 非技术用户、快速体验、零安装 | 直接打开 **[danmakucurve-studio.pages.dev](https://danmakucurve-studio.pages.dev)**，采用高对比极简黑白工作台搭配 SPEED 高饱和山丘曲线，免配置贴入 B 站 / YouTube 链接即可单条精看或同屏对比 2–5 条跨平台视频（统一 `0%–100%` 进度时间轴叠加与汇总 CSV 导出），支持左右双栏展开折叠（`[` / `]`）、方向拖拽调高调宽、双滑块时间轴、可展开概览诊断与 PNG/CSV/JSON 导出 |
 | **连接本机 / Colab / Modal 引擎** | 大规模本地分析、语义自动识别、跑 Qwen 或外部大模型 | 本机运行 `uvx --from "danmakucurve[api,discover,youtube]" danmakucurve-api --port 8000`，部署 `modal_app.py`，或按 [部署手册](docs/web-deploy.md) 一键启动免费 Colab T4 GPU |
 | **命令行与 Python** | 论文级批量分析、比例校准、跨垂类验证 | `uvx danmakucurve --help` 或 `pip install danmakucurve` |
 

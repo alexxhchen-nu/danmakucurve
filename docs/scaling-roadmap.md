@@ -6,8 +6,8 @@
 
 ## 1. 当前项目状态与实测视频基线
 
-- **已具备能力（v1.4.3 当前基线）**：平台无关语料导入（`importers.py`，支持 B 站 XML、通用 CSV 与 JSONL）、跨平台适配器（`adapters.py`，YouTube Live Chat / Twitch VOD / Niconico）、外部 YAML 标签体系与三套内置模板（`taxonomy.py`、`taxonomies/*.yaml`）、两阶段多语句向量动态类别发现与保序余弦软概率打分（`discover.py`、`fastembed` ONNX + `embedding_cache`）、按时长自适应分箱 / 0%–100% 相对进度轴 / 稀疏度告警 / 白话峰值摘要（`curve.py`）、自动生成实验复现清单 `run_manifest.json`（`manifest.py`）、本地 SQLite WAL 缓存与断点续跑（`cache.py`、`batch.py`）、5 类及自定义标签 softmax 软概率导出（`llm_label.py`、`vllm_label.py`）、可选 CPU 轻量学生蒸馏与比例校准（`distill.py`、`calibrate.py`、`validate.py`）、React + ECharts 零滚动现代 Web Studio（`web/`）与 FastAPI / Modal 无服务器云端后端（`api.py`、`modal_app.py`）、Gradio 零代码网页版与标准 PyPI 打包（`app.py`、`pyproject.toml`）、Colab 自动显存选型笔记本（`DanmakuCurve.ipynb`）。
-- **离线测试与规范校验覆盖**：154 项 `pytest` 全量通过，12 份 OpenSpec 主规范 `openspec validate --all --strict` 全量通过。
+- **已具备能力（v1.5.0 当前基线）**：平台无关语料导入（`importers.py`，支持 B 站 XML、通用 CSV 与 JSONL）、跨平台适配器（`adapters.py`，YouTube Live Chat / Twitch VOD / Niconico）、免 Key YouTube 多轨抓取与语义/时间轴对齐（`youtube_tracks.py`，支持 `yt-dlp`、`youtube-transcript-api`、`.srt`/`.vtt`/`.info.json` 热力图与章节、壁钟时间轴兜底及可选 Data API v3 兜底）、外部 YAML 标签体系与三套内置模板（`taxonomy.py`、`taxonomies/*.yaml`）、两阶段多语句向量动态类别发现与保序余弦软概率打分（`discover.py`、`fastembed` ONNX + `embedding_cache`）、按时长自适应分箱 / 0%–100% 相对进度轴 / 稀疏度告警 / 白话峰值摘要（`curve.py`）、自动生成实验复现清单 `run_manifest.json`（`manifest.py`）、本地 SQLite WAL 缓存与断点续跑（`cache.py`、`batch.py`）、5 类及自定义标签 softmax 软概率导出（`llm_label.py`、`vllm_label.py`）、可选 CPU 轻量学生蒸馏与比例校准（`distill.py`、`calibrate.py`、`validate.py`）、React + ECharts 浅色极简现代 Web Studio（`web/`，含多视频 2–5 条跨平台 `0%–100%` 同屏对比与 KDE Hills 曲线）与 FastAPI / Modal 无服务器云端后端（`api.py`、`modal_app.py`）、Gradio 零代码网页版与标准 PyPI 打包（`app.py`、`pyproject.toml`）、Colab 自动显存选型笔记本（`DanmakuCurve.ipynb`）。
+- **离线测试与规范校验覆盖**：177 项 `pytest` 全量通过，13 份 OpenSpec 主规范 `openspec validate --all --strict` 全量通过。
 
 ### 已验证视频时长与弹幕密度对照
 
@@ -82,6 +82,9 @@
 - [x] **结果解读体验优化**：在情绪曲线与表格旁提供更直观的读图引导、峰值原因定位提示和面向非技术用户的结论解读模块。
 - [x] **交互流程与完整用户旅程（User Journey）**：梳理从首次打开页面、零门槛体验样例、导入个人数据、切换语言/模式到导出复用的完整路径，完善空状态、加载态与报错引导。
 - [x] **动态类别发现与自适应标签推荐（Future Tech）**：升级为两阶段流程——先对视频弹幕做轻量主题与情绪探测，自动发现并列出候选分类（不再局限于固定模板），再由用户确认或微调后执行全量打分。
+- [x] **免 Key YouTube 多轨分析（`v1.5.0`）**：支持 `yt-dlp` 与 `youtube-transcript-api` 免 Key 抓取，`.srt`/`.vtt`/`.info.json` 导入、重播热力图与章节叠加、无时间戳评论壁钟时间轴兜底及可选 Data API v3 兜底。
+- [x] **多视频同屏对比工作区（2–5 条跨平台，`v1.5.0` Step 1）**：支持在浅色极简工作室同屏加载 B 站、YouTube、内置示例与本地文件，按统一 `0%–100%` 进度时间轴叠加情绪曲线并导出跨视频汇总 CSV / 2x PNG。
+- [ ] **10–100+ 批量语料分析模式（Step 2 待办）**：打通 `batch.py` 与 `POST /api/batch`，支持研究级批量队列聚合均值曲线与整包 ZIP 导出。
 
 ---
 

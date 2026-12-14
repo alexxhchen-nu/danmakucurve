@@ -4,6 +4,19 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-14T00:18:00-06:00` — Repo Cleanup (`a518772`), Multi-Video Compare Step 1 (`f3fb9c9..929588d`) & `v1.5.0` Release Prep
+
+- **Base Pushed Commits**: `a518772..929588d` pushed to `origin/main` (plus `v1.5.0` version bump, release docs, and notebook sync).
+- **Files / Scope**: `api.py`, `tests/test_api.py`, `pyproject.toml`, `CITATION.cff`, `manifest.py`, `AGENTS.md`, `README.md`, `HANDOFF.md`, `docs/WORKLOG.md`, `docs/scaling-roadmap.md`, `docs/releases/v1.5.0.md`, `.gitignore`, `DanmakuCurve.ipynb`, `web/package.json`, `web/package-lock.json`, `web/src/App.tsx`, `web/src/index.css`, `web/src/types.ts`, `web/src/i18n.ts`, `web/src/lib/compareUtils.ts`, `web/src/utils/export.ts`, `web/src/components/CompareWorkspace.tsx`, `web/src/components/StartHomeStage.tsx`, `web/src/components/LeftConfigSidebar.tsx`, `web/src/components/EmotionChart.tsx`, `web/src/components/RightInspectorRail.tsx`, `web/src/components/CommentInspector.tsx`.
+- **Key Changes & Decisions**:
+  1. **Repo Cleanup & Defensive YouTube Routing (`a518772`)**: Untracked `.agents/` and `.compound-engineering/` via `.gitignore`, added `_normalize_url_source_type` in `api.py` to prevent YouTube URLs from hitting the Bilibili parser, relaxed CI `youtube_keyless` assertion to support minimal CI environments without optional `[youtube]` extras, and refreshed `README.md` / SVG banners.
+  2. **Multi-Video Cross-Platform Compare Mode (`f3fb9c9..929588d`)**: Implemented 2–5 video cross-platform overlay on unified `0%–100%` progress timeline (`CompareWorkspace.tsx`, `compareUtils.ts`), UTF-8 BOM formula-sanitized summary CSV (`downloadCompareCsv`), Start Home attached mode tabs with explicit A/B/C slots and 3-video sample pill, chart-toolbar `+ 对比` quick popover, symmetric A/B/C sidebar cards with soft `查看中` active state, Top Scope Switcher Bar (`全部对比` / `A` / `B` / `C`), compact `复制链接` button, and resolved flex/grid scroll locks across all side panels.
+  3. **Release `v1.5.0` Sync**: Bumped version across `pyproject.toml`, `CITATION.cff`, `manifest.py`, `web/package.json`, and `web/package-lock.json`; wrote bilingual `docs/releases/v1.5.0.md`; updated `README.md` and `docs/scaling-roadmap.md`; rebuilt `DanmakuCurve.ipynb` via `make_notebook.py`.
+- **Verification**:
+  - Offline Python suite, strict OpenSpec validation, `web/` `tsc -b && vite build`, wheel package inspection, and GitHub Actions CI + PyPI OIDC publish (see `v1.5.0` release verification).
+
+---
+
 ## `2026-12-13T19:45:00-06:00` — Studio Editing Desk Polish (`0fa9d90..42472a2`) & README/Theme Doc Sync
 
 - **Base Pushed Commit**: `42472a2` pushed to `origin/main` (`0fa9d90..42472a2`), plus local README / SVG banner / continuity sync.
