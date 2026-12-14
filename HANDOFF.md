@@ -1,13 +1,13 @@
 # HANDOFF.md — Live Session Handoff
 
-- **Last Updated**: `2026-12-14T00:31:30-06:00`
-- **Branch / Sync**: `main` (pushed `v1.5.0` release `3b574f2`, `CompareWorkspace` hover/quote fix `1eeabe9`, and Option C Step 2 Batch Corpus Mode `ce297bd` to `origin/main`)
-- **Latest Live Release**: `v1.5.0` (tag `v1.5.0` @ `3b574f2`; Modal cloud backend synced live on `1.5.0` with `POST /api/batch`)
+- **Last Updated**: `2026-12-14T00:46:00-06:00`
+- **Branch / Sync**: `main` (ready to tag & release `v1.6.0`: Batch Corpus Mode `ce297bd`, `CompareWorkspace` hover/quote fix `1eeabe9`, `Eye`/`EyeOff` traces toggle `acea629`, and Start Home caption cleanup `1d39231`)
+- **Latest Live Release**: `v1.6.0` (tag `v1.6.0`; Modal cloud backend synced on `1.6.0` with `POST /api/batch`)
   - Online Studio: https://danmakucurve-studio.pages.dev
-  - Default Live Cloud Backend (Modal): https://alexxhchen-nu--danmakucurve-api-danmakuapiservice-serve.us-east.modal.run (`version: "1.5.0"`, deployed with `$env:MODAL_SECRET_NAME="danmakucurve-youtube"`, `capabilities: {multitrack: true, youtube_keyless: true, youtube_server_key: true, youtube_api: true, batch: true}`)
-  - PyPI: https://pypi.org/project/danmakucurve/1.5.0/
-  - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.5.0
-  - User Tutorial & Specs: `docs/tutorial.md`, `docs/web-deploy.md`, `docs/README.md`, `DESIGN.md`, `docs/releases/v1.5.0.md`, `docs/specs/0001-dynamic-category-discovery.md`, `docs/specs/0002-youtube-text-alignment-rfc.md`, `docs/dynamic-discovery-flow.html`
+  - Default Live Cloud Backend (Modal): https://alexxhchen-nu--danmakucurve-api-danmakuapiservice-serve.us-east.modal.run (`version: "1.6.0"`, deployed with `$env:MODAL_SECRET_NAME="danmakucurve-youtube"`, `capabilities: {multitrack: true, youtube_keyless: true, youtube_server_key: true, youtube_api: true, batch: true}`)
+  - PyPI: https://pypi.org/project/danmakucurve/1.6.0/
+  - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.6.0
+  - User Tutorial & Specs: `docs/tutorial.md`, `docs/web-deploy.md`, `docs/README.md`, `DESIGN.md`, `docs/releases/v1.6.0.md`, `docs/specs/0001-dynamic-category-discovery.md`, `docs/specs/0002-youtube-text-alignment-rfc.md`, `docs/dynamic-discovery-flow.html`
 - **Verification Baseline**:
   - Offline tests: **178 / 178 passed** (`.venv\Scripts\python.exe -m pytest tests -q --tb=short --no-header`, including `test_batch_endpoint_samples_and_partial_failure`)
   - Design Spec Lint: `npx @google/design.md lint DESIGN.md` **passed (exit 0)**
@@ -16,6 +16,11 @@
   - GitHub Actions CI: Python 3.10, 3.11, 3.12 passing (`49075479120`); PyPI OIDC Trusted Publisher (`pypi` environment) verified live across `v1.1.0`..`v1.4.3` (`49075583852`)
 
 ## 1. What Is Complete & Shipped
+
+- **v1.6.0 Release — Batch Corpus Mode, `CompareWorkspace` Fix & Studio Polish (`1eeabe9..v1.6.0`)**:
+  - **10–100+ Batch Corpus Mode (`ce297bd`)**: `POST /api/batch` + `BatchCorpusWorkspace.tsx` + pure-TS PKZIP `zipExport.ts` + Start Home 3rd tab (`批量语料 (10–100+)`), including `Eye`/`EyeOff` trace toggle (`acea629`).
+  - **Studio UX Polish (`1eeabe9`, `1d39231`)**: Replaced `CompareWorkspace.tsx` card-hover chart rebuilds with ECharts `dispatchAction` highlighting, fixed 3rd-line quote bleed, and removed redundant helper caption `#start-omnibox-hint` below `StartHomeStage.tsx`.
+  - **Release Sync**: Bumped 3-way Python version (`pyproject.toml`, `CITATION.cff`, `manifest.py`), `web/package.json`, `web/package-lock.json`, and `AGENTS.md` to `1.6.0`; rebuilt `DanmakuCurve.ipynb`; published bilingual `docs/releases/v1.6.0.md`, PyPI `1.6.0`, GitHub Release `v1.6.0`, and Modal `1.6.0`.
 
 - **Option C Step 2 — 10–100+ Batch Corpus Mode & Live Modal `v1.5.0` Sync (`1eeabe9..ce297bd`)**:
   - **Batch Corpus Backend (`api.py`, `tests/test_api.py`, `DanmakuCurve.ipynb`)**: Added `capabilities.batch = True` and fault-tolerant `POST /api/batch` supporting up to `100` deduplicated targets (sample IDs/BVIDs, Bilibili/YouTube URLs via `_normalize_url_source_type`, and local uploads `.xml`/`.csv`/`.json`/`.srt`/`.vtt`/`.info.json`) executed with `asyncio.Semaphore(4)`, resampled onto unified `0%–100%` progress bins (`n_bins = 20`) with corpus-level `mean`, `std`, `p25`, and `p75` bands. Verified `178 / 178` pytest and `13 / 13` strict OpenSpec checks.
@@ -90,8 +95,8 @@
 
 ## 2. Next Up (Active Backlog)
 
-1. **Tag & Release `v1.6.0` (When Ready)**: Bundle Option C Step 2 (`POST /api/batch`, `BatchCorpusWorkspace`, `zipExport.ts`) into a clean PyPI / GitHub Release `v1.6.0` once user-verified on `https://danmakucurve-studio.pages.dev`.
-2. **Optional Cloud GPU Allocation**: Only if keyless server-side Qwen2.5 inference is needed for external visitors, run `MODAL_GPU=T4 uvx --from modal modal deploy modal_app.py`.
+1. **Optional Single-Video Drill-Down from Batch Queue**: If desired in a future release, add click-to-inspect on any row in `BatchCorpusWorkspace` to jump directly into the single-video Editing Desk.
+2. **Optional Cloud GPU Allocation**: Only if keyless server-side Qwen2.5 inference is needed for external visitors, run `MODAL_GPU=T4 uvx --from modal modal deploy modal_app.py` (with local proxy env vars unset).
 
 ## 3. Known Environment & Operational Quirks
 

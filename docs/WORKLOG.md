@@ -4,6 +4,19 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-14T00:46:00-06:00` — Release `v1.6.0` (Batch Corpus Mode, UI Polish, PyPI OIDC & Modal `1.6.0`)
+
+- **Base Pushed Commits & Release**:
+  - `acea629`: Synced `Eye` / `EyeOff` icon and label toggle on `BatchCorpusWorkspace.tsx` individual background traces button.
+  - `1d39231`: Removed redundant `#start-omnibox-hint` helper caption below `StartHomeStage.tsx` composer for zero vertical jump across all 3 modes.
+  - `release: v1.6.0`: Bumped 3-way Python version (`pyproject.toml`, `CITATION.cff`, `manifest.py`), `web/package.json`, `web/package-lock.json`, and `AGENTS.md` to `1.6.0`; rebuilt `DanmakuCurve.ipynb`; authored bilingual `docs/releases/v1.6.0.md`; tagged `v1.6.0` -> PyPI `1.6.0` + GitHub Release `v1.6.0` + Modal `1.6.0`.
+- **Verification**:
+  - `.venv\Scripts\python.exe -m pytest tests -q --tb=short --no-header` -> **178 passed**.
+  - `openspec validate --all --strict` -> **13 passed, 0 failed**.
+  - `web/` `mise x -- npm run build` (`tsc -b && vite build`) -> exit `0`; wheel `danmakucurve-1.6.0-py3-none-any.whl` verified containing `data/*.xml` and `taxonomies/*.yaml`.
+
+---
+
 ## `2026-12-14T00:31:30-06:00` — Live `v1.5.0` Release, `CompareWorkspace` Fix (`1eeabe9`), Option C Step 2 Batch Corpus Mode (`ce297bd`) & Modal `1.5.0` Sync
 
 - **Base Pushed Commits & Release**:
