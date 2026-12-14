@@ -6,7 +6,6 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MutableRefObject,
   type PointerEvent as ReactPointerEvent,
-  type RefObject,
 } from "react";
 import * as echarts from "echarts/core";
 import {
@@ -36,9 +35,6 @@ import {
   ChevronDown,
   ChevronsLeftRight,
   ChevronsUpDown,
-  Download,
-  FileJson,
-  FileSpreadsheet,
   RotateCcw,
   SlidersHorizontal,
 } from "lucide-react";
@@ -51,7 +47,7 @@ import {
 } from "../lib/chartModes";
 import { getContrastInk, resolveSeriesColor } from "../lib/palette";
 import { getContentUnitLabels } from "../lib/studioHelpers";
-import { downloadCsv, downloadDataUrl, downloadManifest, sanitizeStem } from "../utils/export";
+import { downloadDataUrl, sanitizeStem } from "../utils/export";
 
 echarts.use([
   LineChart,
@@ -92,10 +88,6 @@ interface EmotionChartProps {
   fillHeight?: boolean;
   embedded?: boolean;
   exportTriggerRef?: MutableRefObject<(() => void) | null>;
-  exportMenuOpen?: boolean;
-  exportMenuRef?: RefObject<HTMLDivElement | null>;
-  onToggleExportMenu?: () => void;
-  onCloseExportMenu?: () => void;
 }
 
 function escapeHtml(text: string): string {
@@ -126,10 +118,6 @@ export function EmotionChart({
   fillHeight = false,
   embedded = false,
   exportTriggerRef,
-  exportMenuOpen = false,
-  exportMenuRef,
-  onToggleExportMenu,
-  onCloseExportMenu,
 }: EmotionChartProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<echarts.EChartsType | null>(null);
@@ -438,15 +426,25 @@ export function EmotionChart({
       grid: {
         left: 48,
         right: 52,
-        top: 52,
+        top: 58,
         bottom: 34,
       },
       legend: {
-        top: 6,
+        type: "scroll",
+        top: 4,
         left: 0,
+        right: 0,
         icon: "roundRect",
         itemWidth: 12,
         itemHeight: 8,
+        itemGap: 12,
+        pageIconSize: 11,
+        pageIconColor: textColor,
+        pageIconInactiveColor: mutedColor,
+        pageTextStyle: {
+          color: mutedColor,
+          fontSize: 11,
+        },
         textStyle: {
           color: textColor,
           fontSize: 12,
@@ -536,7 +534,7 @@ export function EmotionChart({
       yAxis: [
         {
           type: "value",
-          name: proportion ? "%" : "",
+          name: "",
           max: primaryHeadroomMax,
           minInterval: proportion ? undefined : 1,
           nameTextStyle: { color: mutedColor, fontSize: 11 },
@@ -550,6 +548,7 @@ export function EmotionChart({
         {
           type: "value",
           name: secondaryAxisName,
+          nameGap: 12,
           max: secondaryHeadroomMax,
           minInterval: activeHeatmap ? undefined : 1,
           nameTextStyle: { color: mutedColor, fontSize: 10 },
@@ -1020,81 +1019,6 @@ export function EmotionChart({
             <RotateCcw className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">{t.resetZoom}</span>
           </button>
-
-          {onToggleExportMenu ? (
-            <div ref={exportMenuRef} className="relative">
-              <button
-                type="button"
-                aria-haspopup="menu"
-                aria-expanded={exportMenuOpen}
-                onClick={onToggleExportMenu}
-                className="pressable inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg border border-[var(--accent-primary)] bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] shadow-xs cursor-pointer"
-              >
-                <Download className="w-3.5 h-3.5 shrink-0" />
-                <span>{t.exportMenu}</span>
-                <ChevronDown
-                  className={`w-3.5 h-3.5 opacity-80 transition-transform duration-150 ${
-                    exportMenuOpen ? "rotate-180" : ""
-                  }`}
-                />
-              </button>
-
-              {exportMenuOpen && (
-                <div
-                  role="menu"
-                  className="animate-stage-enter absolute right-0 mt-1.5 w-52 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-lg py-1 z-30"
-                >
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      onCloseExportMenu?.();
-                      handleExportPng();
-                    }}
-                    className="w-full min-h-[40px] sm:min-h-[34px] px-3 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] flex items-center gap-2 cursor-pointer"
-                  >
-                    <Download className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
-                    <span>{t.exportPng} (PNG)</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      onCloseExportMenu?.();
-                      downloadCsv(result);
-                    }}
-                    className="w-full min-h-[40px] sm:min-h-[34px] px-3 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] flex items-center gap-2 cursor-pointer"
-                  >
-                    <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                    <span>{t.exportCsv} (CSV)</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      onCloseExportMenu?.();
-                      downloadManifest(result);
-                    }}
-                    className="w-full min-h-[40px] sm:min-h-[34px] px-3 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] flex items-center gap-2 cursor-pointer"
-                  >
-                    <FileJson className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
-                    <span>{t.exportManifest}</span>
-                  </button>
-                </div>
-              )}
-            </div>
-          ) : (
-            !compactHeader && (
-              <button
-                type="button"
-                onClick={handleExportPng}
-                className="pressable inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>{t.exportPng}</span>
-              </button>
-            )
-          )}
         </div>
       </div>
 

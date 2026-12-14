@@ -1251,6 +1251,11 @@ export default function App() {
           onSetTitleOverride={setTitleOverride}
           onOpenBackendModal={() => openConfigModal("universal")}
           onExecuteAnalyze={executeAnalyze}
+          exportMenuOpen={exportMenuOpen}
+          exportMenuRef={exportMenuRef}
+          onToggleExportMenu={() => setExportMenuOpen((prev) => !prev)}
+          onCloseExportMenu={() => setExportMenuOpen(false)}
+          onExportPng={() => chartExportRef.current?.()}
         />
 
         {/* Main Analytical Stage */}
@@ -1345,10 +1350,6 @@ export default function App() {
                     fillHeight
                     embedded
                     exportTriggerRef={chartExportRef}
-                    exportMenuOpen={exportMenuOpen}
-                    exportMenuRef={exportMenuRef}
-                    onToggleExportMenu={() => setExportMenuOpen((prev) => !prev)}
-                    onCloseExportMenu={() => setExportMenuOpen(false)}
                     result={result}
                     lang={lang}
                     dark={dark}

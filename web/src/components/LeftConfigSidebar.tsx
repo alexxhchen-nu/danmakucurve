@@ -1,11 +1,13 @@
-import { useRef } from "react";
+import { useRef, type RefObject } from "react";
 import {
   AlertTriangle,
   Cat,
   CheckCircle2,
   ChevronDown,
   Database,
+  Download,
   FileJson,
+  FileSpreadsheet,
   Globe,
   Link2,
   Loader2,
@@ -41,7 +43,7 @@ import {
   providerShortName,
   TAXONOMY_DISPLAY,
 } from "../lib/studioHelpers";
-import { downloadManifest } from "../utils/export";
+import { downloadCsv, downloadManifest } from "../utils/export";
 import { BrandMark } from "./BrandMark";
 
 function SampleIcon({ id, active }: { id: string; active?: boolean }) {
@@ -110,6 +112,11 @@ export interface LeftConfigSidebarProps {
   onSetTitleOverride: (val: string) => void;
   onOpenBackendModal: () => void;
   onExecuteAnalyze: (override?: { sourceType?: SourceType; sampleId?: string }) => void;
+  exportMenuOpen?: boolean;
+  exportMenuRef?: RefObject<HTMLDivElement | null>;
+  onToggleExportMenu?: () => void;
+  onCloseExportMenu?: () => void;
+  onExportPng?: () => void;
 }
 
 export function LeftConfigSidebar({
@@ -170,6 +177,11 @@ export function LeftConfigSidebar({
   onSetTitleOverride,
   onOpenBackendModal,
   onExecuteAnalyze,
+  exportMenuOpen = false,
+  exportMenuRef,
+  onToggleExportMenu,
+  onCloseExportMenu,
+  onExportPng,
 }: LeftConfigSidebarProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const t = getCopy(lang);
@@ -335,6 +347,21 @@ export function LeftConfigSidebar({
                 className="pressable w-9 h-9 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
               >
                 <Pencil className="w-4 h-4" strokeWidth={1.8} />
+              </button>
+            )}
+
+            {result && onToggleExportMenu && (
+              <button
+                type="button"
+                onClick={() => {
+                  onSetSidebarCollapsed(false);
+                  onToggleExportMenu();
+                }}
+                title={t.exportMenu}
+                aria-label={t.exportMenu}
+                className="pressable w-9 h-9 rounded-lg flex items-center justify-center bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] cursor-pointer"
+              >
+                <Download className="w-4 h-4" strokeWidth={1.9} />
               </button>
             )}
 
@@ -1046,16 +1073,82 @@ export function LeftConfigSidebar({
               )}
             </button>
 
-            {showEditTaxonomy && (
-              <div className="pt-2 border-t border-dashed border-[var(--border-hairline)]">
-                <button
-                  type="button"
-                  onClick={() => onSetDiscoveryReviewOpen(true)}
-                  className="pressable w-full inline-flex items-center justify-center gap-1.5 text-xs font-medium px-3 py-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-[var(--text-primary)] cursor-pointer"
-                >
-                  <Pencil className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-                  <span>{t.discoverEditAgain}</span>
-                </button>
+            {(showEditTaxonomy || (result && onToggleExportMenu)) && (
+              <div className="pt-2 border-t border-dashed border-[var(--border-hairline)] space-y-2">
+                {showEditTaxonomy && (
+                  <button
+                    type="button"
+                    onClick={() => onSetDiscoveryReviewOpen(true)}
+                    className="pressable w-full inline-flex items-center justify-center gap-1.5 text-xs font-medium px-3 py-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-[var(--text-primary)] cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+                    <span>{t.discoverEditAgain}</span>
+                  </button>
+                )}
+
+                {result && onToggleExportMenu && (
+                  <div ref={exportMenuRef} className="relative">
+                    <button
+                      type="button"
+                      aria-haspopup="menu"
+                      aria-expanded={exportMenuOpen}
+                      onClick={onToggleExportMenu}
+                      className="pressable w-full inline-flex items-center justify-center gap-1.5 text-xs font-medium px-3 py-2 rounded-xl border border-[var(--accent-primary)] bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] shadow-xs cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5 shrink-0" />
+                      <span>{t.exportMenu}</span>
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 opacity-80 transition-transform duration-150 ${
+                          exportMenuOpen ? "rotate-180" : ""
+                        }`}
+                      />
+                    </button>
+
+                    {exportMenuOpen && (
+                      <div
+                        role="menu"
+                        className="animate-stage-enter absolute top-full mt-1.5 left-0 right-0 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-lg py-1 z-30"
+                      >
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            onCloseExportMenu?.();
+                            onExportPng?.();
+                          }}
+                          className="w-full min-h-[40px] sm:min-h-[34px] px-3 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] flex items-center gap-2 cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
+                          <span>{t.exportPng} (PNG)</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            onCloseExportMenu?.();
+                            downloadCsv(result);
+                          }}
+                          className="w-full min-h-[40px] sm:min-h-[34px] px-3 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] flex items-center gap-2 cursor-pointer"
+                        >
+                          <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                          <span>{t.exportCsv} (CSV)</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            onCloseExportMenu?.();
+                            downloadManifest(result);
+                          }}
+                          className="w-full min-h-[40px] sm:min-h-[34px] px-3 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] flex items-center gap-2 cursor-pointer"
+                        >
+                          <FileJson className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
+                          <span>{t.exportManifest}</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </div>
