@@ -1,7 +1,7 @@
 import { Globe, Loader2, PlugZap } from "lucide-react";
 import type { Lang } from "../types";
 import { getCopy } from "../i18n";
-import { providerShortName } from "../lib/studioHelpers";
+import { backendHostShortName, providerShortName } from "../lib/studioHelpers";
 import { BrandMark } from "./BrandMark";
 
 export interface StudioHeaderProps {
@@ -34,6 +34,21 @@ export function StudioHeader({
   onToggleLang,
 }: StudioHeaderProps) {
   const t = getCopy(lang);
+
+  const activeLabel = isUniversalAiActive
+    ? providerShortName(extApiBaseUrl)
+    : connectionState === "connected"
+    ? backendHostShortName(apiBase, lang)
+    : lang === "zh"
+    ? "接入模型与算力"
+    : "Connect AI / GPU";
+
+  const activeTooltip =
+    connectionState === "connected" || isUniversalAiActive
+      ? lang === "zh"
+        ? `当前：${activeLabel}${latencyMs ? ` (${latencyMs} ms)` : ""} · 点击切换自有后端或接入大模型 API`
+        : `Active: ${activeLabel}${latencyMs ? ` (${latencyMs} ms)` : ""} · Click to switch backend or connect LLM API`
+      : t.backendConfigTitle;
 
   return (
     <header className="sticky top-0 z-30 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/90 backdrop-blur-md">
@@ -70,7 +85,7 @@ export function StudioHeader({
           <button
             type="button"
             onClick={onOpenBackendModal}
-            title={latencyMs ? `${t.backendConfigTitle} (${latencyMs} ms)` : t.backendConfigTitle}
+            title={activeTooltip}
             className="pressable min-h-[48px] min-w-[48px] sm:min-h-[36px] sm:min-w-0 inline-flex items-center justify-center gap-1.5 text-[13px] px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] hover:border-[var(--border-strong)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer whitespace-nowrap"
           >
             {connectionState === "checking" ? (
@@ -85,19 +100,7 @@ export function StudioHeader({
               />
             )}
             <PlugZap className="w-3.5 h-3.5 shrink-0 text-[var(--accent-primary)]" />
-            <span className="sr-only sm:not-sr-only font-medium">
-              {isUniversalAiActive
-                ? providerShortName(extApiBaseUrl)
-                : connectionState === "connected"
-                ? apiBase.includes("modal.run")
-                  ? "Modal"
-                  : lang === "zh"
-                  ? "已连服务"
-                  : "Connected"
-                : lang === "zh"
-                ? "接入模型与算力"
-                : "Connect AI / GPU"}
-            </span>
+            <span className="sr-only sm:not-sr-only font-medium">{activeLabel}</span>
           </button>
 
           {/* Language toggle */}

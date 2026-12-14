@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import type { BackendType, HealthResponse, Lang } from "../types";
 import {
+  DEFAULT_PUBLIC_API_BASE,
   fetchExternalModels,
   fetchHealth,
   getSessionServiceAuthKey,
@@ -258,6 +259,7 @@ const COLAB_NOTEBOOK_URL =
   "https://colab.research.google.com/github/alexxhchen-nu/danmakucurve/blob/main/DanmakuCurve.ipynb";
 const MODAL_DEPLOY_CMD = "MODAL_GPU=T4 modal deploy modal_app.py";
 const LOCAL_API_CMD = 'uvx --from "danmakucurve[api,discover]" danmakucurve-api';
+const DOCKER_RUN_CMD = "docker build -t danmakucurve . && docker run -p 8000:8000 danmakucurve";
 
 function formatServerError(err: unknown, target: string, isZh: boolean): string {
   const raw = err instanceof Error ? err.message : String(err);
@@ -321,6 +323,7 @@ export function BackendModal({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copied, setCopied] = useState<boolean>(false);
   const [copiedLocal, setCopiedLocal] = useState<boolean>(false);
+  const [copiedDocker, setCopiedDocker] = useState<boolean>(false);
 
   const [rendered, setRendered] = useState(open);
   const [phase, setPhase] = useState<"opening" | "open" | "closing">(open ? "open" : "closing");
@@ -1122,8 +1125,14 @@ export function BackendModal({
                 )}
               </div>
             ) : (
-              /* Dedicated Section: Bilibili Server & Free Colab/Modal */
+              /* Dedicated Section: Provider-Agnostic Computing Backend */
               <div className="space-y-3.5">
+                <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                  {isZh
+                    ? "抓取 B 站 / YouTube 与跑句向量支持任何自托管或云端后端（本机、Colab、Docker、Render、Railway、Cloud Run、Fly.io、Modal 等），填入公网或本地地址即可切换。"
+                    : "Fetching Bilibili/YouTube & running embeddings works with any self-hosted or cloud server (Local, Colab, Docker, Render, Railway, Cloud Run, Fly.io, Modal)."}
+                </p>
+
                 {currentHealth && availableServerModels.length >= 0 && (
                   <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/60 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="text-[var(--text-secondary)]">
@@ -1161,6 +1170,78 @@ export function BackendModal({
                   </div>
                 )}
 
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-medium text-[var(--text-muted)]">
+                    {isZh ? "快速切换或部署位置" : "Quick Target / Deploy"}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setServiceUrl(DEFAULT_PUBLIC_API_BASE);
+                        setServiceKey("");
+                        setStatusMsg(null);
+                        setErrorMsg(null);
+                      }}
+                      className={`pressable inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border cursor-pointer ${
+                        serviceUrl.trim().replace(/\/+$/, "") === DEFAULT_PUBLIC_API_BASE
+                          ? "border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-primary)] font-medium"
+                          : "border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      <Globe className="w-3 h-3" />
+                      <span>{isZh ? "免费公共云端" : "Public Cloud"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleAutoDetectLocalServer()}
+                      className="pressable inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] hover:border-[var(--accent-primary)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] cursor-pointer disabled:opacity-50"
+                    >
+                      <Laptop className="w-3 h-3" />
+                      <span>{isZh ? "探测本机 (8000/8765)" : "Local (8000/8765)"}</span>
+                    </button>
+                    <a
+                      href={COLAB_NOTEBOOK_URL}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="pressable inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] hover:border-[var(--accent-primary)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)]"
+                    >
+                      <Sparkles className="w-3 h-3 text-[var(--accent-primary)]" />
+                      <span>{isZh ? "Colab 免费显卡" : "Colab GPU"}</span>
+                      <ExternalLink className="w-2.5 h-2.5" />
+                    </a>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(DOCKER_RUN_CMD);
+                          setCopiedDocker(true);
+                          window.setTimeout(() => setCopiedDocker(false), 1800);
+                        } catch {
+                          // ignore
+                        }
+                      }}
+                      className="pressable inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                    >
+                      {copiedDocker ? (
+                        <Check className="w-3 h-3 text-emerald-600" />
+                      ) : (
+                        <Copy className="w-3 h-3" />
+                      )}
+                      <span>
+                        {copiedDocker
+                          ? isZh
+                            ? "已复制 Docker"
+                            : "Copied Docker"
+                          : isZh
+                          ? "复制 Docker 命令"
+                          : "Copy Docker Cmd"}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
                 <div className="space-y-1">
                   <label
                     htmlFor="modal-server-url"
@@ -1173,30 +1254,42 @@ export function BackendModal({
                     type="text"
                     value={serviceUrl}
                     onChange={(e) => setServiceUrl(e.target.value)}
-                    placeholder="http://127.0.0.1:8000  /  https://xxx.modal.run"
+                    placeholder="http://127.0.0.1:8000  /  https://your-api.onrender.com  /  https://xxx.modal.run"
                     className="w-full px-3 py-2 text-xs font-mono-num rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
                   />
                 </div>
 
-                {serviceUrl.includes("modal.run") && (
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="modal-server-key"
-                      className="block text-xs font-medium text-[var(--text-primary)]"
-                    >
-                      {isZh ? "Modal 代理密钥（可选）" : "Modal Proxy Auth (Optional)"}
-                    </label>
-                    <input
-                      id="modal-server-key"
-                      type="password"
-                      autoComplete="off"
-                      value={serviceKey}
-                      onChange={(e) => setServiceKey(e.target.value)}
-                      placeholder={isZh ? "wk-... ws-..." : "wk-... ws-..."}
-                      className="w-full px-3 py-2 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)]"
-                    />
-                  </div>
-                )}
+                {serviceUrl.trim().startsWith("https://") &&
+                  serviceUrl.trim().replace(/\/+$/, "") !== DEFAULT_PUBLIC_API_BASE && (
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="modal-server-key"
+                        className="block text-xs font-medium text-[var(--text-primary)]"
+                      >
+                        {isZh ? "后端访问密钥（可选）" : "Server Auth Token (Optional)"}
+                      </label>
+                      <input
+                        id="modal-server-key"
+                        type="password"
+                        autoComplete="off"
+                        value={serviceKey}
+                        onChange={(e) => setServiceKey(e.target.value)}
+                        placeholder={
+                          serviceUrl.includes("modal.run")
+                            ? "wk-... ws-..."
+                            : isZh
+                            ? "Bearer Token（如服务开启鉴权）"
+                            : "Bearer token (if protected)"
+                        }
+                        className="w-full px-3 py-2 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)]"
+                      />
+                      <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                        {isZh
+                          ? "仅存当前页面内存，自动识别 Modal-Key/Secret 密钥对或标准 Authorization: Bearer 令牌。"
+                          : "Session memory only. Auto-detects Modal-Key/Secret pairs or standard Authorization: Bearer tokens."}
+                      </p>
+                    </div>
+                  )}
 
                 <div className="space-y-1 pt-2 border-t border-[var(--border-hairline)]">
                   <div className="flex items-center justify-between gap-2">
@@ -1249,29 +1342,10 @@ export function BackendModal({
                 </div>
 
                 <div className="pt-2 border-t border-[var(--border-hairline)] space-y-2">
-                  <div className="text-[11px] font-medium text-[var(--text-muted)]">
-                    {isZh ? "快捷启动方式" : "Quick Options"}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleAutoDetectLocalServer()}
-                      className="pressable inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] hover:border-[var(--accent-primary)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)] cursor-pointer disabled:opacity-50"
-                    >
-                      <Laptop className="w-3.5 h-3.5" />
-                      <span>{isZh ? "探测本机后端 (8000/8765)" : "Detect Local Server"}</span>
-                    </button>
-                    <a
-                      href={COLAB_NOTEBOOK_URL}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="pressable inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] hover:border-[var(--accent-primary)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)]"
-                    >
-                      <Sparkles className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                      <span>{isZh ? "打开免费 Colab T4 显卡" : "Free Colab T4 GPU"}</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <span className="font-medium text-[var(--text-muted)]">
+                      {isZh ? "本机一键命令行启动" : "Run Locally via CLI"}
+                    </span>
                     <button
                       type="button"
                       onClick={async () => {
@@ -1283,20 +1357,20 @@ export function BackendModal({
                           // ignore
                         }
                       }}
-                      className="pressable inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] cursor-pointer"
+                      className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
                     >
                       {copied ? (
-                        <Check className="w-3.5 h-3.5 text-emerald-600" />
+                        <Check className="w-3 h-3 text-emerald-600" />
                       ) : (
-                        <Copy className="w-3.5 h-3.5" />
+                        <Copy className="w-3 h-3" />
                       )}
                       <span>
                         {copied
                           ? isZh
                             ? "已复制 Modal 命令"
-                            : "Copied"
+                            : "Copied Modal cmd"
                           : isZh
-                          ? "复制 Modal 显卡部署命令"
+                          ? "Modal GPU 部署命令"
                           : "Copy Modal GPU cmd"}
                       </span>
                     </button>

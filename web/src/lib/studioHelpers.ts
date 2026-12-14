@@ -1,3 +1,4 @@
+import { DEFAULT_PUBLIC_API_BASE } from "../apiClient";
 import type {
   AnalyzeResponse,
   BackendType,
@@ -65,6 +66,39 @@ export function providerShortName(baseUrl: string): string {
     return new URL(baseUrl).hostname.replace(/^api\./, "");
   } catch {
     return "Custom AI";
+  }
+}
+
+export function backendHostShortName(apiBase: string, lang: Lang): string {
+  const clean = apiBase.trim().replace(/\/+$/, "");
+  if (!clean || clean === DEFAULT_PUBLIC_API_BASE) {
+    return lang === "zh" ? "公共云端" : "Public Cloud";
+  }
+  const u = clean.toLowerCase();
+  if (u.includes("127.0.0.1") || u.includes("localhost")) {
+    return lang === "zh" ? "本机后端" : "Local";
+  }
+  if (u.includes("modal.run") || u.includes("modal.direct")) {
+    return "Modal";
+  }
+  if (
+    u.includes("trycloudflare.com") ||
+    u.includes("ngrok") ||
+    u.includes("gradio.live") ||
+    u.includes("colab")
+  ) {
+    return lang === "zh" ? "Colab 隧道" : "Tunnel";
+  }
+  if (u.includes("onrender.com")) return "Render";
+  if (u.includes("railway.app")) return "Railway";
+  if (u.includes("fly.dev")) return "Fly.io";
+  if (u.includes("run.app")) return "Cloud Run";
+  if (u.includes("hf.space")) return "HF Spaces";
+  if (u.includes("zeabur.app")) return "Zeabur";
+  try {
+    return new URL(clean).hostname.replace(/^www\./, "");
+  } catch {
+    return lang === "zh" ? "自有后端" : "Custom Server";
   }
 }
 

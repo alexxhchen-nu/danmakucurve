@@ -7,7 +7,7 @@ import type {
 } from "./types";
 
 const STORAGE_KEY = "danmakucurve_api_base";
-const DEFAULT_PUBLIC_API_BASE =
+export const DEFAULT_PUBLIC_API_BASE =
   "https://alexxhchen-nu--danmakucurve-api-danmakuapiservice-serve.us-east.modal.run";
 
 // In-memory only (never persisted to disk/localStorage) for Modal Proxy Auth & YouTube Data API v3 Key

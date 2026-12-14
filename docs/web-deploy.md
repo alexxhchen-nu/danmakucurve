@@ -58,9 +58,16 @@ MODAL_REQUIRE_PROXY_AUTH=1 modal deploy modal_app.py
 
 部署完成后复制终端打印的 `https://<workspace>--danmakucurve-api-danmakuapiservice-serve.modal.run`，填入 Cloudflare Pages 环境变量 `VITE_API_BASE`（或在网页右上角连接弹窗中保存）即可。
 
-### 方式 B：标准 Docker 容器（适配 Hugging Face Spaces / Cloud Run）
+### 方式 B：标准 Docker 容器（适配 Render / Railway / Fly.io / Cloud Run / Zeabur / Hugging Face Spaces）
 
-仓库根目录自带 `Dockerfile`（默认监听 `7860` 端口并支持 `PORT` 环境变量），可直接推送到新建的 Hugging Face Docker Space（免费 2 vCPU + 16 GB 内存）或任意容器托管平台。
+仓库根目录自带 `Dockerfile`（默认监听 `7860` 端口并自动读取平台注入的 `PORT` 环境变量），除 Modal 外可直接部署到任意支持 Docker 的云平台或自有服务器：
+
+```bash
+docker build -t danmakucurve .
+docker run -p 8000:8000 -e PORT=8000 -e DANMAKUCURVE_CORS_ORIGINS="https://danmakucurve-studio.pages.dev" danmakucurve
+```
+
+部署完成后，复制平台分配的公网 HTTPS 地址，打开 Studio 顶部连接按钮 →「后端服务」，粘贴地址即可直连（头部状态胶囊会自动识别并显示为 `Render` / `Railway` / `Cloud Run` / `Fly.io` / `HF Spaces` / `Zeabur` 或自定义域名）；若服务前置了鉴权网关，可在下方「后端访问密钥（可选）」填入对应 Bearer Token（仅存页面内存）。
 
 ---
 

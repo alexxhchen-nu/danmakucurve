@@ -44,6 +44,7 @@ import type {
 import { getCopy, localizeLabel } from "../i18n";
 import { resolveSeriesColor } from "../lib/palette";
 import {
+  backendHostShortName,
   cleanSampleTitle,
   isYoutubeUrl,
   providerShortName,
@@ -217,11 +218,7 @@ export function LeftConfigSidebar({
   const serviceBadgeLabel = isUniversalAiActive
     ? providerShortName(extApiBaseUrl)
     : connectionState === "connected"
-    ? apiBase.includes("modal.run")
-      ? "Modal"
-      : lang === "zh"
-      ? "已连服务"
-      : "Connected"
+    ? backendHostShortName(apiBase, lang)
     : lang === "zh"
     ? "接入模型与算力"
     : "Connect AI / GPU";
