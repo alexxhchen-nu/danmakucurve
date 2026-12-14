@@ -16,7 +16,7 @@ export function DeskHeader({ result, lang, onOpenOverview }: DeskHeaderProps) {
         <h1
           onClick={onOpenOverview}
           title={result.meta.title || t.chartTitle}
-          className="font-display text-base sm:text-[17px] text-[var(--text-primary)] leading-snug line-clamp-2 cursor-pointer hover:opacity-80 transition-opacity"
+          className="w-full [text-wrap:wrap] font-display text-base sm:text-[17px] text-[var(--text-primary)] leading-snug line-clamp-2 cursor-pointer hover:opacity-80 transition-opacity"
         >
           {result.meta.title || t.chartTitle}
         </h1>
