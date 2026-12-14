@@ -66,17 +66,19 @@ body {
   transition: background-color 220ms var(--ease-out), color 220ms var(--ease-out);
 }
 
-.font-display {
-  font-family: var(--font-cal);
-  letter-spacing: -0.02em;
-  text-wrap: balance;
-}
+@layer components {
+  .font-display {
+    font-family: var(--font-cal);
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
 
-.font-display.truncate {
-  text-wrap: nowrap;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  .font-display.truncate {
+    text-wrap: nowrap;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 }
 
 .font-mono-num {
@@ -88,14 +90,16 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-h1,
-h2,
-h3 {
-  text-wrap: balance;
-}
+@layer base {
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
 
-p {
-  text-wrap: pretty;
+  p {
+    text-wrap: pretty;
+  }
 }
 
 ::selection {

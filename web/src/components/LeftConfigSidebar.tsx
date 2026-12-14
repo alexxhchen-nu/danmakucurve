@@ -237,7 +237,7 @@ export function LeftConfigSidebar({
                           lang === "zh" ? "title_zh" : "title_en"
                         ] || t.tabSample)
                       )
-                    : sourceType === "bilibili"
+                    : sourceType === "bilibili" || sourceType === "youtube"
                     ? bilibiliUrl.trim() || t.tabBilibili
                     : uploadedFile?.name || t.tabUpload}
                 </span>
@@ -303,7 +303,9 @@ export function LeftConfigSidebar({
                 title={label}
                 aria-label={label}
                 className={`pressable w-9 h-9 rounded-lg flex items-center justify-center cursor-pointer ${
-                  sourceType === id
+                  (id === "bilibili"
+                    ? sourceType === "bilibili" || sourceType === "youtube"
+                    : sourceType === id)
                     ? "bg-[var(--accent-soft)] text-[var(--accent-primary)]"
                     : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
                 }`}
@@ -466,7 +468,9 @@ export function LeftConfigSidebar({
                   type="button"
                   onClick={() => onSetSourceType(id)}
                   className={`pressable flex items-center justify-center gap-1 py-1.5 rounded-md cursor-pointer ${
-                    sourceType === id
+                    (id === "bilibili"
+                      ? sourceType === "bilibili" || sourceType === "youtube"
+                      : sourceType === id)
                       ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium shadow-xs"
                       : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   }`}
@@ -522,7 +526,7 @@ export function LeftConfigSidebar({
               </div>
             )}
 
-            {sourceType === "bilibili" && (
+            {(sourceType === "bilibili" || sourceType === "youtube") && (
               <div className="space-y-1.5">
                 <input
                   type="text"
@@ -532,7 +536,7 @@ export function LeftConfigSidebar({
                     if (e.key === "Enter") {
                       e.preventDefault();
                       if ((e.ctrlKey || e.metaKey) && bilibiliUrl.trim() && !loading) {
-                        onExecuteAnalyze({ sourceType: "bilibili" });
+                        onExecuteAnalyze();
                       } else {
                         e.currentTarget.blur();
                       }

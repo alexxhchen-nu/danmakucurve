@@ -64,6 +64,13 @@ import { DEFAULT_PRESETS } from "./defaultPresets";
 
 const EmotionChart = lazy(() => import("./components/EmotionChart"));
 
+function resolveUrlSource(src: SourceType, url: string): SourceType {
+  if (src === "bilibili" || src === "youtube") {
+    return isYoutubeUrl(url) ? "youtube" : "bilibili";
+  }
+  return src;
+}
+
 export default function App() {
   const [lang, setLang] = useState<Lang>("zh");
   const dark = false;
@@ -315,7 +322,7 @@ export default function App() {
       taxonomyId?: string;
       customRows?: CustomTaxonomyRow[];
     }) => {
-      const activeSource = override?.sourceType ?? sourceType;
+      const activeSource = resolveUrlSource(override?.sourceType ?? sourceType, bilibiliUrl);
       const activeSample = override?.sampleId ?? sampleId;
       const activeFile = override?.file !== undefined ? override.file : uploadedFile;
       const activeExtraFiles = override?.file !== undefined ? extraFiles : extraFiles;
@@ -757,14 +764,14 @@ export default function App() {
       file?: File | null;
     }) => {
       const autoApply = opts?.autoApply ?? true;
-      const activeSource = opts?.sourceType ?? sourceType;
+      const activeSource = resolveUrlSource(opts?.sourceType ?? sourceType, bilibiliUrl);
       const activeSample = opts?.sampleId ?? sampleId;
       const activeFile = opts?.file !== undefined ? opts.file : uploadedFile;
       const activeExtraFiles = opts?.file !== undefined ? [] : extraFiles;
 
       setError(null);
       if (!health) {
-        if (activeSource === "bilibili") {
+        if (activeSource === "bilibili" || activeSource === "youtube") {
           openConfigModal("service");
           return;
         }
@@ -947,7 +954,8 @@ export default function App() {
     setExtraFiles((prev) => prev.filter((_, i) => i !== idx));
   }, []);
 
-  const currentSourceKey = buildSourceKey(sourceType, sampleId, bilibiliUrl, uploadedFile, extraFiles);
+  const resolvedSidebarSource = resolveUrlSource(sourceType, bilibiliUrl);
+  const currentSourceKey = buildSourceKey(resolvedSidebarSource, sampleId, bilibiliUrl, uploadedFile, extraFiles);
   const currentConfigKey = buildConfigKey({
     sourceKey: currentSourceKey,
     taxonomyId,
@@ -1031,7 +1039,7 @@ export default function App() {
   void ytKeyRevision;
   const preflight = evaluatePreflight({
     lang,
-    sourceType: isStartHome ? effectiveStartSource : sourceType,
+    sourceType: isStartHome ? effectiveStartSource : resolvedSidebarSource,
     sampleId,
     urlInput: bilibiliUrl,
     uploadedFile,
