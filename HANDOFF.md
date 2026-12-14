@@ -1,21 +1,26 @@
 # HANDOFF.md — Live Session Handoff
 
-- **Last Updated**: `2026-12-14T00:46:00-06:00`
-- **Branch / Sync**: `main` (ready to tag & release `v1.6.0`: Batch Corpus Mode `ce297bd`, `CompareWorkspace` hover/quote fix `1eeabe9`, `Eye`/`EyeOff` traces toggle `acea629`, and Start Home caption cleanup `1d39231`)
-- **Latest Live Release**: `v1.6.0` (tag `v1.6.0`; Modal cloud backend synced on `1.6.0` with `POST /api/batch`)
+- **Last Updated**: `2026-12-14T03:35:00-06:00`
+- **Branch / Sync**: `main` (`v1.6.1`: Bilibili `412` resilience + batch pacing `7265ea5`, batch composer alignment `4fe6f44`, and unified typography `1df7d49`)
+- **Latest Live Release**: `v1.6.1` (tag `v1.6.1`; Modal cloud backend synced on `1.6.1` with `POST /api/batch` and Bilibili `412` fallback)
   - Online Studio: https://danmakucurve-studio.pages.dev
-  - Default Live Cloud Backend (Modal): https://alexxhchen-nu--danmakucurve-api-danmakuapiservice-serve.us-east.modal.run (`version: "1.6.0"`, deployed with `$env:MODAL_SECRET_NAME="danmakucurve-youtube"`, `capabilities: {multitrack: true, youtube_keyless: true, youtube_server_key: true, youtube_api: true, batch: true}`)
-  - PyPI: https://pypi.org/project/danmakucurve/1.6.0/
-  - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.6.0
-  - User Tutorial & Specs: `docs/tutorial.md`, `docs/web-deploy.md`, `docs/README.md`, `DESIGN.md`, `docs/releases/v1.6.0.md`, `docs/specs/0001-dynamic-category-discovery.md`, `docs/specs/0002-youtube-text-alignment-rfc.md`, `docs/dynamic-discovery-flow.html`
+  - Default Live Cloud Backend (Modal): https://alexxhchen-nu--danmakucurve-api-danmakuapiservice-serve.us-east.modal.run (`version: "1.6.1"`, deployed with `$env:MODAL_SECRET_NAME="danmakucurve-youtube"`, `capabilities: {multitrack: true, youtube_keyless: true, youtube_server_key: true, youtube_api: true, batch: true}`)
+  - PyPI: https://pypi.org/project/danmakucurve/1.6.1/
+  - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.6.1
+  - User Tutorial & Specs: `docs/tutorial.md`, `docs/web-deploy.md`, `docs/README.md`, `DESIGN.md`, `docs/releases/v1.6.1.md`, `docs/specs/0001-dynamic-category-discovery.md`, `docs/specs/0002-youtube-text-alignment-rfc.md`, `docs/dynamic-discovery-flow.html`
 - **Verification Baseline**:
-  - Offline tests: **178 / 178 passed** (`.venv\Scripts\python.exe -m pytest tests -q --tb=short --no-header`, including `test_batch_endpoint_samples_and_partial_failure`)
+  - Offline tests: **180 / 180 passed** (`.venv\Scripts\python.exe -m pytest tests -q --tb=short --no-header`, including `test_bilibili_fetch_xml_cdn_fallback_on_412` and `test_format_bilibili_fetch_error_412`)
   - Design Spec Lint: `npx @google/design.md lint DESIGN.md` **passed (exit 0)**
   - Frontend build & audit: `web/` (`tsc -b && vite build` on Vite `8.4.2` / TS `7.0.2`) zero errors (`index.js` `147.74 kB` gzip + async `echarts.js` `199.03 kB` gzip + `EmotionChart.js` `4.34 kB` gzip); `npm audit --omit=dev` **0 vulnerabilities** (`echarts` `6.1.0`); Lighthouse **Accessibility 100 / Best Practices 100 / SEO 100 / Agentic Browsing 100** on both Desktop (`1440x900`) and Mobile (`390x844`, `0` undersized `<48x48` controls)
   - OpenSpec: **13 / 13 main specs passed** (`openspec validate --all --strict`, with `2026-12-13-youtube-multitrack-text` archived and `youtube-multitrack-overlay` merged)
   - GitHub Actions CI: Python 3.10, 3.11, 3.12 passing (`49075479120`); PyPI OIDC Trusted Publisher (`pypi` environment) verified live across `v1.1.0`..`v1.4.3` (`49075583852`)
 
 ## 1. What Is Complete & Shipped
+
+- **v1.6.1 Patch Release — Bilibili `412` Resilience & Typography Unification (`4fe6f44..v1.6.1`)**:
+  - **Bilibili `HTTP 412` Fallback, Cache & Batch Pacing (`7265ea5`)**: Added `Chrome/131` browser headers, `412`/`429`/`503` backoff retries, and `comment.bilibili.com/{cid}.xml` CDN fallback in `danmaku.py`; added 15-min TTL cache `_BILI_XML_CACHE`, `Semaphore(2)` + `0.35s` pacing for uncached batch fetches, and clear `412` error messaging in `api.py`; added clean empty-state panel in `BatchCorpusWorkspace.tsx`. Live Modal `/api/batch` verified `3 / 3` Bilibili videos (`3,000` comments).
+  - **Typography & Start Home Polish (`4fe6f44`, `1df7d49`)**: Unified `.font-display` on `Inter` + `Noto Sans SC` (`600` weight) reserving `Cal Sans` exclusively for `.font-brand` wordmarks, synced `CHART_FONT_FAMILY` across all ECharts instances and PNG exports, aligned single-row Batch Corpus header, clarified `基础五情绪` (4-dot swatch) / `自定义`, and formatted `zh_danmaku_5` KPI badge.
+  - **Verification**: Offline `180 / 180` pytest, `13 / 13` strict OpenSpec, `web/` `tsc -b && vite build` (`0` errors), wheel packaging, PyPI `1.6.1`, GitHub Release `v1.6.1`, and live Modal `1.6.1`.
 
 - **v1.6.0 Release — Batch Corpus Mode, `CompareWorkspace` Fix & Studio Polish (`1eeabe9..v1.6.0`)**:
   - **10–100+ Batch Corpus Mode (`ce297bd`)**: `POST /api/batch` + `BatchCorpusWorkspace.tsx` + pure-TS PKZIP `zipExport.ts` + Start Home 3rd tab (`批量语料 (10–100+)`), including `Eye`/`EyeOff` trace toggle (`acea629`).

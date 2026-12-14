@@ -4,6 +4,20 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-14T03:35:00-06:00` — Patch Release `v1.6.1` (Bilibili `412` Resilience, Batch Pacing & Typography Unification)
+
+- **Base Pushed Commits & Release**:
+  - `4fe6f44`: Aligned Batch Corpus header into a crisp single row (`清空` / `填入 3 条示例`) and clarified `基础五情绪` (with 4-dot SPEED swatch) / `自定义` emotion labels (`StartHomeStage.tsx`, `LeftConfigSidebar.tsx`).
+  - `7265ea5`: Hardened `danmaku.py` with `Chrome/131` headers, `412`/`429`/`503` retries, and `comment.bilibili.com/{cid}.xml` fallback; added 15-min `_BILI_XML_CACHE` + `Semaphore(2)` + `0.35s` batch pacing and friendly `412` translation in `api.py`; added zero-success chart empty-state in `BatchCorpusWorkspace.tsx`; verified live Modal `/api/batch` on 3 real Bilibili URLs (`n_succeeded=3`, `total_comments=3000`).
+  - `1df7d49`: Unified `.font-display` on `Inter` + `Noto Sans SC` (`600` weight), reserved `.font-brand` (`Cal Sans`) exclusively for `DanmakuCurve` wordmarks, synced `CHART_FONT_FAMILY` across all ECharts instances and PNG exports, and localized `zh_danmaku_5` KPI badge.
+  - `release: v1.6.1`: Bumped 3-way Python version + `web/package.json` + `web/package-lock.json` + `AGENTS.md` to `1.6.1`, rebuilt `DanmakuCurve.ipynb`, authored bilingual `docs/releases/v1.6.1.md`, tagged `v1.6.1` -> PyPI `1.6.1` + GitHub Release `v1.6.1` + Modal `1.6.1`.
+- **Verification**:
+  - `.venv\Scripts\python.exe -m pytest tests -q --tb=short --no-header` -> **180 passed**.
+  - `openspec validate --all --strict` -> **13 passed, 0 failed**.
+  - `web/` `mise x -- npm run build` (`tsc -b && vite build`) -> exit `0`; wheel `danmakucurve-1.6.1-py3-none-any.whl` verified containing `data/*.xml` and `taxonomies/*.yaml`.
+
+---
+
 ## `2026-12-14T00:46:00-06:00` — Release `v1.6.0` (Batch Corpus Mode, UI Polish, PyPI OIDC & Modal `1.6.0`)
 
 - **Base Pushed Commits & Release**:
