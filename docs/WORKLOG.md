@@ -4,6 +4,24 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-14T00:31:30-06:00` — Live `v1.5.0` Release, `CompareWorkspace` Fix (`1eeabe9`), Option C Step 2 Batch Corpus Mode (`ce297bd`) & Modal `1.5.0` Sync
+
+- **Base Pushed Commits & Release**:
+  - `3b574f2` (`tag v1.5.0`): `CI` (`49225718776`) + `Publish to PyPI` (`49225843903`) -> PyPI `1.5.0` HTTP `200` + GitHub Release `https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.5.0`.
+  - `1eeabe9`: Eliminated `CompareWorkspace.tsx` hover chart rebuild jank and quote `line-clamp-2` padding bleed.
+  - `ce297bd`: Option C Step 2 (10–100+ Batch Corpus Mode), `CI` (`49227009843`) green.
+- **Files / Scope**: `api.py`, `tests/test_api.py`, `DanmakuCurve.ipynb`, `web/src/types.ts`, `web/src/apiClient.ts`, `web/src/lib/studioHelpers.ts`, `web/src/utils/export.ts`, `web/src/utils/zipExport.ts`, `web/src/components/BatchCorpusWorkspace.tsx`, `web/src/components/CompareWorkspace.tsx`, `web/src/components/StartHomeStage.tsx`, `web/src/App.tsx`, `HANDOFF.md`, `docs/WORKLOG.md`.
+- **Key Changes & Decisions**:
+  1. **`POST /api/batch` + Corpus Mean/IQR Engine (`api.py`)**: Added rate-limited batch endpoint accepting up to 100 deduplicated targets (sample IDs/BVIDs, Bilibili/YouTube URLs, multi-file uploads), concurrent fault-tolerant execution (`asyncio.Semaphore(4)`), and unified `0%–100%` progress statistics (`mean`, `std`, `p25`, `p75`).
+  2. **Batch Corpus Workspace & Zero-Dependency ZIP (`web/`)**: Built Start Home 3rd tab (`批量语料 (10–100+)`), lazy `BatchCorpusWorkspace.tsx` (mean curve + shaded `P25–P75` IQR band + toggleable individual traces + filterable/sortable table), and pure-TS PKZIP Store exporter (`zipExport.ts` bundling `corpus_summary.csv`, `corpus_mean_curve.csv`, and `corpus_manifest.json`).
+  3. **Live Modal Deploy & Connectivity Fix (`modal_app.py`)**: Cleared shell proxy env vars (`HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY`) blocking Modal `grpclib`, deployed with `$env:MODAL_SECRET_NAME="danmakucurve-youtube"`, and verified live `/api/health` (`200`, `version: "1.5.0"`, `batch: true`, `youtube_server_key: true`) + live `POST /api/batch` (`200`, `n_succeeded: 2`, `total_comments: 1560`, `0.125s`).
+- **Verification**:
+  - `.venv\Scripts\python.exe -m pytest tests -q --tb=short --no-header` -> **178 passed**.
+  - `openspec validate --all --strict` -> **13 passed, 0 failed**.
+  - `web/` `mise x -- npm run build` -> exit `0` (`690ms`).
+
+---
+
 ## `2026-12-14T00:18:00-06:00` — Repo Cleanup (`a518772`), Multi-Video Compare Step 1 (`f3fb9c9..929588d`) & `v1.5.0` Release Prep
 
 - **Base Pushed Commits**: `a518772..929588d` pushed to `origin/main` (plus `v1.5.0` version bump, release docs, and notebook sync).

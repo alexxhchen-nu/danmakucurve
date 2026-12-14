@@ -1,21 +1,27 @@
 # HANDOFF.md — Live Session Handoff
 
-- **Last Updated**: `2026-12-14T00:18:00-06:00`
-- **Branch / Sync**: `main` (ready for `v1.5.0` release: synced Monochrome Studio UX, YouTube Multi-Track, Repo Cleanup `a518772`, and Multi-Video Compare Mode `f3fb9c9..929588d`)
-- **Latest Live Release**: `v1.5.0` (tag `v1.5.0`; Modal cloud backend currently at `v1.4.3`, optional redeploy pending)
+- **Last Updated**: `2026-12-14T00:31:30-06:00`
+- **Branch / Sync**: `main` (pushed `v1.5.0` release `3b574f2`, `CompareWorkspace` hover/quote fix `1eeabe9`, and Option C Step 2 Batch Corpus Mode `ce297bd` to `origin/main`)
+- **Latest Live Release**: `v1.5.0` (tag `v1.5.0` @ `3b574f2`; Modal cloud backend synced live on `1.5.0` with `POST /api/batch`)
   - Online Studio: https://danmakucurve-studio.pages.dev
-  - Default Live Cloud Backend (Modal): https://alexxhchen-nu--danmakucurve-api-danmakuapiservice-serve.us-east.modal.run (`version: "1.4.3"` until next `modal deploy`, deployed with `$env:MODAL_SECRET_NAME="danmakucurve-youtube"`, `capabilities: {multitrack: true, youtube_keyless: true, youtube_server_key: true, youtube_api: true}`)
+  - Default Live Cloud Backend (Modal): https://alexxhchen-nu--danmakucurve-api-danmakuapiservice-serve.us-east.modal.run (`version: "1.5.0"`, deployed with `$env:MODAL_SECRET_NAME="danmakucurve-youtube"`, `capabilities: {multitrack: true, youtube_keyless: true, youtube_server_key: true, youtube_api: true, batch: true}`)
   - PyPI: https://pypi.org/project/danmakucurve/1.5.0/
   - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.5.0
   - User Tutorial & Specs: `docs/tutorial.md`, `docs/web-deploy.md`, `docs/README.md`, `DESIGN.md`, `docs/releases/v1.5.0.md`, `docs/specs/0001-dynamic-category-discovery.md`, `docs/specs/0002-youtube-text-alignment-rfc.md`, `docs/dynamic-discovery-flow.html`
 - **Verification Baseline**:
-  - Offline tests: **177 / 177 passed** (`.venv\Scripts\python.exe -m pytest tests -q --tb=short --no-header`, plus `43 / 43` targeted `test_alignment` + `test_api` + `test_css_improvements` and `11 / 11` `test_discover` after final edits)
+  - Offline tests: **178 / 178 passed** (`.venv\Scripts\python.exe -m pytest tests -q --tb=short --no-header`, including `test_batch_endpoint_samples_and_partial_failure`)
   - Design Spec Lint: `npx @google/design.md lint DESIGN.md` **passed (exit 0)**
   - Frontend build & audit: `web/` (`tsc -b && vite build` on Vite `8.4.2` / TS `7.0.2`) zero errors (`index.js` `147.74 kB` gzip + async `echarts.js` `199.03 kB` gzip + `EmotionChart.js` `4.34 kB` gzip); `npm audit --omit=dev` **0 vulnerabilities** (`echarts` `6.1.0`); Lighthouse **Accessibility 100 / Best Practices 100 / SEO 100 / Agentic Browsing 100** on both Desktop (`1440x900`) and Mobile (`390x844`, `0` undersized `<48x48` controls)
   - OpenSpec: **13 / 13 main specs passed** (`openspec validate --all --strict`, with `2026-12-13-youtube-multitrack-text` archived and `youtube-multitrack-overlay` merged)
   - GitHub Actions CI: Python 3.10, 3.11, 3.12 passing (`49075479120`); PyPI OIDC Trusted Publisher (`pypi` environment) verified live across `v1.1.0`..`v1.4.3` (`49075583852`)
 
 ## 1. What Is Complete & Shipped
+
+- **Option C Step 2 — 10–100+ Batch Corpus Mode & Live Modal `v1.5.0` Sync (`1eeabe9..ce297bd`)**:
+  - **Batch Corpus Backend (`api.py`, `tests/test_api.py`, `DanmakuCurve.ipynb`)**: Added `capabilities.batch = True` and fault-tolerant `POST /api/batch` supporting up to `100` deduplicated targets (sample IDs/BVIDs, Bilibili/YouTube URLs via `_normalize_url_source_type`, and local uploads `.xml`/`.csv`/`.json`/`.srt`/`.vtt`/`.info.json`) executed with `asyncio.Semaphore(4)`, resampled onto unified `0%–100%` progress bins (`n_bins = 20`) with corpus-level `mean`, `std`, `p25`, and `p75` bands. Verified `178 / 178` pytest and `13 / 13` strict OpenSpec checks.
+  - **Batch Corpus Workspace & Pure-TS ZIP Exporter (`web/`)**: Added `StartHomeStage.tsx` 3rd attached tab (`批量语料 (10–100+)`) with multi-line URL textarea, live queued counter, multi-file upload, and 1-click 3-sample fill; built lazy-loaded `BatchCorpusWorkspace.tsx` (`6.76 kB` gzip) featuring Steep-style 4-card KPI strip, ECharts corpus mean curve with shaded `P25–P75` IQR band + toggleable individual video traces, searchable/filterable/sortable queue table, 2x PNG export, and zero-dependency PKZIP builder `zipExport.ts` (`corpus_summary.csv`, `corpus_mean_curve.csv`, `corpus_manifest.json`).
+  - **CompareWorkspace Hover & Quote Clip Fix (`1eeabe9`)**: Replaced hover `setState` + `chart.setOption(..., true)` rebuilds with ECharts native `dispatchAction` (`highlight`/`downplay`) and separated outer padding from `<p className="line-clamp-2 break-words">` so quotes never bleed into bottom padding.
+  - **Live Modal `1.5.0` Deployment**: Cleared local shell proxy env vars so Modal's `grpclib` connected directly; verified live `/api/health` (`200`, `version: "1.5.0"`, `batch: true`, `youtube_server_key: true`) and live `POST /api/batch` (`200`, `n_succeeded: 2`, `total_comments: 1560`, `0.125s`).
 
 - **v1.5.0 Release, Repo Cleanup & Multi-Video Compare Mode — Option C Step 1 (`a518772..929588d`)**:
   - **Multi-Video Cross-Platform Compare (`f3fb9c9`, `4c60f98`, `cd191d2`, `22981c1`, `83c5bae`, `a78ef61`, `929588d`)**: Added 2–5 video cross-platform (Bilibili + YouTube + Samples + Local Files) emotion overlay resampled onto a unified `0%–100%` progress timeline (`web/src/lib/compareUtils.ts`, `web/src/components/CompareWorkspace.tsx`), Steep-inspired horizontal KPI strip, Fey-style left-accent cards, and UTF-8 BOM formula-sanitized cross-video summary CSV + 2x PNG export (`downloadCompareCsv`). Designed Start Home attached `单视频分析` | `多视频对比 (2–5 条)` tabs with explicit A/B/C input slots (`StartHomeStage.tsx`), a 1-click 3-video sample pill, chart-toolbar `+ 对比` popover (`EmotionChart.tsx`), symmetric A/B/C sidebar cards with soft `查看中` state (`LeftConfigSidebar.tsx`), compact `复制链接` button (`RightInspectorRail.tsx`), Top Scope Switcher Bar (`全部对比` / `A` / `B` / `C` in `App.tsx`), and fixed scroll locks across all side panels (`index.css`, `LeftConfigSidebar.tsx`, `CompareWorkspace.tsx`, `RightInspectorRail.tsx`, `CommentInspector.tsx`).
@@ -84,9 +90,8 @@
 
 ## 2. Next Up (Active Backlog)
 
-1. **Option C Step 2 — 10–100+ Batch Corpus Mode (`batch.py` + `api.py` + `web/`)**: Connect `batch.py` to `POST /api/batch` for multi-video queues (10–100+ URLs/files), corpus-level mean emotion curve with dispersion bands, and bulk ZIP export.
-2. **Optional Modal Cloud Backend Sync (`modal_app.py`)**: Redeploy `modal_app.py` (`$env:MODAL_SECRET_NAME="danmakucurve-youtube"; uvx --from modal modal deploy modal_app.py`) to bring the live cloud backend from `v1.4.3` to `v1.5.0` (including `_normalize_url_source_type` and `TOOL_VERSION = "1.5.0"`).
-3. **Optional Cloud GPU Allocation**: Only if keyless server-side Qwen2.5 inference is needed for external visitors, run `MODAL_GPU=T4 uvx --from modal modal deploy modal_app.py`.
+1. **Tag & Release `v1.6.0` (When Ready)**: Bundle Option C Step 2 (`POST /api/batch`, `BatchCorpusWorkspace`, `zipExport.ts`) into a clean PyPI / GitHub Release `v1.6.0` once user-verified on `https://danmakucurve-studio.pages.dev`.
+2. **Optional Cloud GPU Allocation**: Only if keyless server-side Qwen2.5 inference is needed for external visitors, run `MODAL_GPU=T4 uvx --from modal modal deploy modal_app.py`.
 
 ## 3. Known Environment & Operational Quirks
 
