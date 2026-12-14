@@ -396,6 +396,14 @@ def _resolve_taxonomy(taxonomy_id: str, custom_taxonomy_json: Optional[str]):
 
 
 _ALLOWED_UPLOAD_EXTS = {".xml", ".csv", ".jsonl", ".ndjson", ".json", ".srt", ".vtt"}
+_YOUTUBE_URL_RE = re.compile(r"(?:^https?://)?(?:www\.|m\.)?(?:youtube\.com/|youtu\.be/)", re.IGNORECASE)
+
+
+def _normalize_url_source_type(source_type: str, url: Optional[str]) -> str:
+    """Normalize bilibili source_type to youtube when given a YouTube URL."""
+    if source_type == "bilibili" and url and _YOUTUBE_URL_RE.search(url.strip()):
+        return "youtube"
+    return source_type
 
 
 def _load_source_items(
@@ -800,6 +808,7 @@ def create_app() -> FastAPI:
     ):
         _enforce_rate_limit(request)
         t0 = time.perf_counter()
+        source_type = _normalize_url_source_type(source_type, url)
         if not (2 <= int(max_categories) <= 10):
             raise HTTPException(status_code=400, detail="max_categories must be between 2 and 10.")
 
@@ -931,6 +940,7 @@ def create_app() -> FastAPI:
         compare_clean = (compare_track or "auto").strip().lower()
 
         # Always validate any supplied YouTube API endpoint up front to enforce strict www.googleapis.com whitelist
+        source_type = _normalize_url_source_type(source_type, url)
         eff_yt_endpoint = (youtube_api_endpoint or "").strip() or YOUTUBE_COMMENT_THREADS_URL
         if youtube_api_endpoint is not None or source_type == "youtube":
             try:

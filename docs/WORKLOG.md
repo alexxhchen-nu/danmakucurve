@@ -4,6 +4,20 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-13T19:45:00-06:00` — Studio Editing Desk Polish (`0fa9d90..42472a2`) & README/Theme Doc Sync
+
+- **Base Pushed Commit**: `42472a2` pushed to `origin/main` (`0fa9d90..42472a2`), plus local README / SVG banner / continuity sync.
+- **Files / Scope**: `web/src/App.tsx`, `web/src/index.css`, `web/src/components/DeskHeader.tsx`, `web/src/components/EmotionChart.tsx`, `web/src/components/LeftConfigSidebar.tsx`, `web/src/components/RightInspectorRail.tsx`, `web/src/components/AnalysisProgressStage.tsx`, `web/src/lib/chartModes.ts`, `README.md`, `docs/banner-light.svg`, `docs/banner-dark.svg`, `HANDOFF.md`, `docs/WORKLOG.md`.
+- **Key Changes & Decisions**:
+  1. **Frameless Editing Desk, KDE Hills & Directional Resizers (`0fa9d90..dab80b6`)**: Consolidated chart rendering on smooth KDE Hills, added right-side vertical chart-height slider (`220px–600px`), desktop horizontal inspector-width divider (`260px–520px`), matching dual-thumb horizontal time-range slider replacing ECharts' gray `dataZoom` bar, expandable `概览` diagnostic rows (`样本充足度`, `抓取通道`), and high-contrast bordered collapse toggles.
+  2. **Sidebar Export, Legend Spacing, YouTube Routing & Title Cascade (`a040375..42472a2`)**: Switched legend to single-row scrollable mode eliminating axis-label overlap, relocated emphasized `导出` dropdown to `LeftConfigSidebar`, fixed `resolveUrlSource` so subsequent YouTube URLs typed in the sidebar route cleanly to `"youtube"`, and placed `.font-display`/`h1`/`p` inside `@layer components` / `@layer base` so `DeskHeader` wraps across 100% of available card width.
+  3. **Docs & Theme Sync**: Updated `docs/banner-light.svg` / `docs/banner-dark.svg` and `README.md` badges/Mermaid/palette hexes from violet (`#7C3AED`) to Monochrome B&W (`#111111` / `#FAFAFA`) + SPEED Retro-Pop (`#F17B1E`, `#07A4F6`, `#32B39B`, `#F1280A`, `#71717A`), and refreshed `HANDOFF.md` & `docs/WORKLOG.md` ahead of Multi-Video Studio planning.
+- **Verification**:
+  - Frontend build: `web/` `mise x -- npm run build` (`tsc -b && vite build`) exited `0` (`3276` modules, `396ms`).
+  - Offline Python suite & OpenSpec validation: re-verified post doc sync (see command summary in active session).
+
+---
+
 ## `2026-12-13T06:40:55-06:00` — YouTube Data API v3 Metadata Enrichment & Modal Secret Hydration Fix (`danmakucurve-youtube` Live)
 
 - **Base Pushed Commit**: `dac4793` pushed to `origin/main` (`842805a..dac4793`).

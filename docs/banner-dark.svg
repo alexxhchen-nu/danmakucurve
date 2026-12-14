@@ -25,7 +25,7 @@ z
   </g>
   <g id="text_1">
    <!--     ____                              __         ______                     -->
-   <g style="fill: #a78bfa" transform="translate(5.76 10.727422) scale(0.13 -0.13)">
+   <g style="fill: #ff9138" transform="translate(5.76 10.727422) scale(0.13 -0.13)">
     <defs>
      <path id="DejaVuSansMono-3" transform="scale(0.015625)"/>
      <path id="DejaVuSansMono-42" d="M 3853 -1259 
@@ -113,7 +113,7 @@ z
     <use xlink:href="#DejaVuSansMono-3" transform="translate(4455.03125 0)"/>
    </g>
    <!--    / __ \____ _____  ____ ___  ____ _/ /____  __/ ____/_  ________   _____  -->
-   <g style="fill: #a78bfa" transform="translate(5.76 28.466328) scale(0.13 -0.13)">
+   <g style="fill: #ff9138" transform="translate(5.76 28.466328) scale(0.13 -0.13)">
     <defs>
      <path id="DejaVuSansMono-12" d="M 2778 4666 
 L 3372 4666 
@@ -207,7 +207,7 @@ z
     <use xlink:href="#DejaVuSansMono-3" transform="translate(4455.03125 0)"/>
    </g>
    <!--   / / / / __ `/ __ \/ __ `__ \/ __ `/ //_/ / / / /   / / / / ___/ | / / _ \ -->
-   <g style="fill: #a78bfa" transform="translate(5.76 41.926406) scale(0.13 -0.13)">
+   <g style="fill: #ff9138" transform="translate(5.76 41.926406) scale(0.13 -0.13)">
     <defs>
      <path id="DejaVuSansMono-43" d="M 1491 5119 
 L 2369 3944 
@@ -301,7 +301,7 @@ z
     <use xlink:href="#DejaVuSansMono-3f" transform="translate(4455.03125 0)"/>
    </g>
    <!--  / /_/ / /_/ / / / / / / / / / /_/ / ,&lt; / /_/ / /___/ /_/ / /   | |/ /  __/ -->
-   <g style="fill: #a78bfa" transform="translate(5.76 54.694844) scale(0.13 -0.13)">
+   <g style="fill: #ff9138" transform="translate(5.76 54.694844) scale(0.13 -0.13)">
     <defs>
      <path id="DejaVuSansMono-f" d="M 1569 947 
 L 2356 947 
@@ -400,7 +400,7 @@ z
     <use xlink:href="#DejaVuSansMono-12" transform="translate(4455.03125 0)"/>
    </g>
    <!-- /_____/\__,_/_/ /_/_/ /_/ /_/\__,_/_/|_|\__,_/\____/\__,_/_/    |___/\___/  -->
-   <g style="fill: #a78bfa" transform="translate(5.76 67.694844) scale(0.13 -0.13)">
+   <g style="fill: #ff9138" transform="translate(5.76 67.694844) scale(0.13 -0.13)">
     <use xlink:href="#DejaVuSansMono-12"/>
     <use xlink:href="#DejaVuSansMono-42" transform="translate(60.203125 0)"/>
     <use xlink:href="#DejaVuSansMono-42" transform="translate(120.40625 0)"/>
@@ -478,7 +478,7 @@ z
     <use xlink:href="#DejaVuSansMono-3" transform="translate(4455.03125 0)"/>
    </g>
    <!--                                                                             -->
-   <g style="fill: #a78bfa" transform="translate(5.76 77.26) scale(0.13 -0.13)">
+   <g style="fill: #ff9138" transform="translate(5.76 77.26) scale(0.13 -0.13)">
     <use xlink:href="#DejaVuSansMono-3"/>
     <use xlink:href="#DejaVuSansMono-3" transform="translate(60.203125 0)"/>
     <use xlink:href="#DejaVuSansMono-3" transform="translate(120.40625 0)"/>
@@ -558,7 +558,7 @@ z
   </g>
   <g id="text_2">
    <!-- 弹幕  -->
-   <g style="fill: #c4b5fd" transform="translate(18.013594 115.532953) scale(0.13 -0.13)">
+   <g style="fill: #fafafa" transform="translate(18.013594 115.532953) scale(0.13 -0.13)">
     <defs>
      <path id="WenQuanYiZenHeiMono-3405" d="M 4331 -763 
 Q 4094 -738 3863 -763 
@@ -750,7 +750,7 @@ z
   </g>
   <g id="text_3">
    <!-- ▂▄▄▆██▇▄▇▂ -->
-   <g style="fill: #a78bfa" transform="translate(51.84 115.406) scale(0.13 -0.13)">
+   <g style="fill: #ff9138" transform="translate(51.84 115.406) scale(0.13 -0.13)">
     <defs>
      <path id="DejaVuSansMono-9d1" d="M -63 -1600 
 L -63 331 
@@ -802,7 +802,7 @@ z
   </g>
   <g id="text_4">
    <!--  情绪曲线 · danmaku → emotion curve -->
-   <g style="fill: #c4b5fd" transform="translate(129.6 115.532953) scale(0.13 -0.13)">
+   <g style="fill: #fafafa" transform="translate(129.6 115.532953) scale(0.13 -0.13)">
     <defs>
      <path id="WenQuanYiZenHeiMono-3591" d="M 5069 -69 
 L 5069 419 

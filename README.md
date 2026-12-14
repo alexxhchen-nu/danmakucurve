@@ -7,15 +7,15 @@
 
 <br/>
 
-**💬 → 📈 Turn one video's danmaku or live chat into a time-aligned emotion curve.**<br>
-**💬 → 📈 把视频弹幕与直播评论变成时间对齐的情绪曲线与可复现研究数据。**
+**💬 → 📈 Turn one video's danmaku, subtitles, or comments into a time-aligned emotion curve.**<br>
+**💬 → 📈 把视频弹幕、字幕与评论变成时间对齐的情绪曲线与可复现研究数据。**
 
 <br/>
 
-[![Online Studio](https://img.shields.io/badge/Live_Studio-danmakucurve--studio.pages.dev-7C3AED?style=for-the-badge&logo=cloudflarepages&logoColor=white)](https://danmakucurve-studio.pages.dev)
-[![PyPI](https://img.shields.io/pypi/v/danmakucurve?style=for-the-badge&color=7C3AED&logo=pypi&logoColor=white)](https://pypi.org/project/danmakucurve/)
-[![CI](https://img.shields.io/github/actions/workflow/status/alexxhchen-nu/danmakucurve/ci.yml?style=for-the-badge&label=CI&color=5B21B6)](https://github.com/alexxhchen-nu/danmakucurve/actions)
-[![License](https://img.shields.io/badge/license-MIT-514B66?style=for-the-badge)](LICENSE)
+[![Online Studio](https://img.shields.io/badge/Live_Studio-danmakucurve--studio.pages.dev-111111?style=for-the-badge&logo=cloudflarepages&logoColor=white)](https://danmakucurve-studio.pages.dev)
+[![PyPI](https://img.shields.io/pypi/v/danmakucurve?style=for-the-badge&color=F17B1E&logo=pypi&logoColor=white)](https://pypi.org/project/danmakucurve/)
+[![CI](https://img.shields.io/github/actions/workflow/status/alexxhchen-nu/danmakucurve/ci.yml?style=for-the-badge&label=CI&color=32B39B)](https://github.com/alexxhchen-nu/danmakucurve/actions)
+[![License](https://img.shields.io/badge/license-MIT-111111?style=for-the-badge)](LICENSE)
 
 <p>
   <a href="https://danmakucurve-studio.pages.dev"><strong>Try Online Studio (Zero Config)</strong></a> ·
@@ -32,7 +32,7 @@
 ## Live Preview & Real Output
 
 <p align="center">
-  <img src="docs/studio_preview.png" alt="DanmakuCurve Studio Editing Desk UI with collapsible left controls, interactive emotion curve, peak cards, and right two-tab comment & breakdown inspector" width="100%">
+  <img src="docs/studio_preview.png" alt="DanmakuCurve Studio Editing Desk UI featuring monochrome B&W chrome, SPEED retro-pop KDE Hills curves, collapsible left and right rails, and interactive time-range slider" width="100%">
 </p>
 
 <details>
@@ -46,14 +46,14 @@
 
 ## 🌍 English
 
-**DanmakuCurve** turns time-stamped video danmaku and livestream chat (Bilibili, YouTube Live, Twitch, Niconico, CSV/JSONL) into time-aligned emotion curves, peak-moment takeaways, and reproducible research exports (`PNG`, Excel-ready UTF-8 BOM `CSV`, and `run_manifest.json`).
+**DanmakuCurve** turns time-stamped video danmaku, YouTube subtitles/comments (keyless `yt-dlp` + `youtube-transcript-api`, `.srt`/`.vtt`/`.info.json`, heatmap & chapters, or optional Data API v3 fallback), and livestream chat (Bilibili, YouTube Live, Twitch, Niconico, CSV/JSONL) into time-aligned emotion curves, peak-moment takeaways, and reproducible research exports (`PNG`, Excel-ready UTF-8 BOM `CSV`, and `run_manifest.json`).
 
 ### 1. Three Ways to Use
 
 | Track | Best For | Start in 30 Seconds |
 |---|---|---|
-| **Online Studio** | Non-developers, quick exploration, zero install | Open **[danmakucurve-studio.pages.dev](https://danmakucurve-studio.pages.dev)** — click any built-in sample immediately with zero backend setup (with collapsible `[` / `]` left & right panels, 3 emotion modes, and PNG/CSV/JSON export) |
-| **Local / Colab / Modal Engine** | Your own Bilibili URLs, local files, BGE/E5 semantic discovery, Qwen GPU, or External LLM API | Run `uvx --from "danmakucurve[api,discover]" danmakucurve-api --port 8000`, deploy `modal_app.py`, or launch free Colab T4 GPU via [docs/web-deploy.md](docs/web-deploy.md) |
+| **Online Studio** | Non-developers, quick exploration, zero install | Open **[danmakucurve-studio.pages.dev](https://danmakucurve-studio.pages.dev)** — monochrome light-only Editing Desk over a subtle interactive danmaku backdrop, with keyless YouTube & Bilibili URL analysis, smooth KDE Hills curves, directional height/width resize handles, dual-thumb time-range slider, expandable diagnostics, and PNG/CSV/JSON export |
+| **Local / Colab / Modal Engine** | High-throughput local runs, BGE/MinILM semantic auto-discovery, Qwen GPU, or External LLM API | Run `uvx --from "danmakucurve[api,discover,youtube]" danmakucurve-api --port 8000`, deploy `modal_app.py`, or launch free Colab T4 GPU via [docs/web-deploy.md](docs/web-deploy.md) |
 | **CLI & Python** | Batch studies, proportion calibration, cross-genre validation | `uvx danmakucurve --help` or `pip install danmakucurve` |
 
 > Need a step-by-step walkthrough? Read the bilingual **[User Tutorial (`docs/tutorial.md`)](docs/tutorial.md#english)** covering both Non-Developer and Researcher tracks.
@@ -100,7 +100,7 @@ danmakucurve-validate evaluate --csv output/annotation_completed.csv
 # Classic Gradio Web UI (or double-click launch_web.bat / launch_web.command)
 uvx --from "danmakucurve[web]" danmakucurve-web
 
-# Full offline test suite (153 tests)
+# Full offline test suite (177 tests)
 pytest tests -v
 ```
 
@@ -110,29 +110,31 @@ pytest tests -v
 
 ```mermaid
 flowchart LR
-    A["Bilibili / YouTube / Twitch / CSV"] --> B["Platform Importer"]
+    A["Bilibili / YouTube VOD & Subtitles / Twitch / CSV"] --> B["Platform Importer"]
     B --> C{"Scoring Engine"}
     C -->|"Default (ms)"| R["Rules + Lexicon"]
+    C -->|"Semantic"| S["ONNX Auto-Discovery"]
     C -->|"Local / Colab GPU"| Q["Qwen2.5 Soft Probs"]
     C -->|"BYOK API"| O["OpenAI-Compat LLM"]
-    R --> D["Adaptive Binning & Peaks"]
+    R --> D["Adaptive Binning & KDE Hills"]
+    S --> D
     Q --> D
     O --> D
     D --> E["Interactive Studio / PNG / CSV / Manifest"]
 
-    classDef accent fill:#7c3aed,stroke:#5b21b6,color:#ffffff
-    classDef soft fill:#ede9fe,stroke:#7c3aed,color:#2e1065
+    classDef accent fill:#111111,stroke:#111111,color:#ffffff
+    classDef soft fill:#f4f4f5,stroke:#d4d4d8,color:#111111
     class A,E accent
-    class B,C,R,Q,O,D soft
+    class B,C,R,S,Q,O,D soft
 ```
 
 | Label | Color | Typical Signals |
 |---|---|---|
-| **Joy** 开心 | `#7C3AED` | 哈哈哈, 笑死, 没绷住, 可爱, LMAO, hype |
-| **Surprise** 惊讶 | `#0891B2` | 卧槽, 居然, 离谱, 牛, NO WAY, plot twist |
-| **Moved** 感动 | `#DB2777` | 泪目, 破防, 暖心, 谢谢, wholesome |
-| **Anger** 愤怒 | `#D97706` | 恶心, 退钱, 无语, rigged, frustration |
-| **Neutral** 无感 | `#94A3B8` | factual remarks, questions, template spam, ads |
+| **Joy** 开心 | `#F17B1E` | 哈哈哈, 笑死, 没绷住, 可爱, LMAO, hype |
+| **Surprise** 惊讶 | `#07A4F6` | 卧槽, 居然, 离谱, 牛, NO WAY, plot twist |
+| **Moved** 感动 | `#32B39B` | 泪目, 破防, 暖心, 谢谢, wholesome |
+| **Anger** 愤怒 | `#F1280A` | 恶心, 退钱, 无语, rigged, frustration |
+| **Neutral** 无感 | `#71717A` | factual remarks, questions, template spam, ads |
 
 ### 4. Scope & Known Limitations
 
@@ -145,14 +147,14 @@ flowchart LR
 
 ## 🌏 简体中文
 
-**DanmakuCurve** 把视频弹幕与直播评论（支持 B 站、YouTube Live、Twitch、Niconico 与 CSV/JSONL）转换成时间对齐的情绪曲线、白话峰值解读与可复现研究数据（高清带标题 `PNG`、Excel 即开 UTF-8 BOM `CSV` 与 `run_manifest.json`）。
+**DanmakuCurve** 把视频弹幕、YouTube 字幕与评论（支持免 Key `yt-dlp` 与 `youtube-transcript-api`、`.srt`/`.vtt`/`.info.json` 热力图与章节，以及可选 Data API v3 兜底）和直播聊天记录（B 站、YouTube Live、Twitch、Niconico 与 CSV/JSONL）转换成时间对齐的情绪曲线、白话峰值解读与可复现研究数据（高清带标题 `PNG`、Excel 即开 UTF-8 BOM `CSV` 与 `run_manifest.json`）。
 
 ### 1. 三种上手方式
 
 | 方式 | 适合人群 | 30 秒上手 |
 |---|---|---|
-| **在线 Studio 工作台** | 非技术用户、快速体验、零安装 | 直接打开 **[danmakucurve-studio.pages.dev](https://danmakucurve-studio.pages.dev)**，零配置点内置样例秒看交互曲线，支持左右双栏快捷折叠（`[` / `]`）、三种情绪模式与 PNG/CSV/JSON 导出 |
-| **连接本机 / Colab / Modal 引擎** | 分析自己的 B 站链接、本地文件、语义自动识别、跑 Qwen 或外部大模型 | 本机运行 `uvx --from "danmakucurve[api,discover]" danmakucurve-api --port 8000`，部署 `modal_app.py`，或按 [部署手册](docs/web-deploy.md) 一键启动免费 Colab T4 GPU |
+| **在线 Studio 工作台** | 非技术用户、快速体验、零安装 | 直接打开 **[danmakucurve-studio.pages.dev](https://danmakucurve-studio.pages.dev)**，采用高对比极简黑白工作台搭配 SPEED 高饱和山丘曲线，免配置贴入 B 站 / YouTube 链接即可分析，支持左右双栏展开折叠（`[` / `]`）、方向拖拽调高调宽、双滑块时间轴、可展开概览诊断与 PNG/CSV/JSON 导出 |
+| **连接本机 / Colab / Modal 引擎** | 大规模本地分析、语义自动识别、跑 Qwen 或外部大模型 | 本机运行 `uvx --from "danmakucurve[api,discover,youtube]" danmakucurve-api --port 8000`，部署 `modal_app.py`，或按 [部署手册](docs/web-deploy.md) 一键启动免费 Colab T4 GPU |
 | **命令行与 Python** | 论文级批量分析、比例校准、跨垂类验证 | `uvx danmakucurve --help` 或 `pip install danmakucurve` |
 
 > 第一次使用？推荐先看双语分步 **[使用教程（`docs/tutorial.md`）](docs/tutorial.md#简体中文)**，已区分「非技术用户版」与「开发者与研究者版」。
@@ -174,7 +176,7 @@ danmakucurve --batch data/sample_BV1JjZsYHEHE.xml data/sample_BV1614y197xJ.xml -
 ```
 
 - 默认采用「规则 + 词表」毫秒级离线运行；加 `--llm` 启用本地 Qwen 软概率标注，加 `--vllm` 启用前缀缓存批量推理，或在 Studio 工作台切换「默认情绪 / 自动识别 / 手动」，也可通过「接入模型与算力」填入 DeepSeek / Gemini / OpenAI / OpenRouter 等任意兼容接口（API Key 仅存当前页面内存，绝不落盘）。
-- 本地完整离线测试：`pytest tests -v`（153 项全过）。
+- 本地完整离线测试：`pytest tests -v`（177 项全过）。
 
 ### 3. 适用范围与已知局限
 
@@ -190,7 +192,7 @@ danmakucurve --batch data/sample_BV1JjZsYHEHE.xml data/sample_BV1614y197xJ.xml -
 |---|---|
 | `web/` & `api.py` | Decoupled React + Vite + ECharts Studio UI & CORS/PNA FastAPI backend (`danmakucurve-api`) |
 | `modal_app.py`, `Dockerfile` | Serverless GPU/CPU ASGI deployment (`@modal.asgi_app()` + memory snapshot) & container image |
-| `danmaku.py`, `importers.py`, `adapters.py` | Bilibili/Niconico XML, YouTube/Twitch JSON, generic CSV/JSONL loaders |
+| `danmaku.py`, `importers.py`, `adapters.py`, `youtube_tracks.py` | Bilibili/Niconico XML, YouTube VOD/subtitles/API, Twitch JSON, generic CSV/JSONL loaders |
 | `taxonomy.py`, `discover.py`, `taxonomies/` | External YAML taxonomy loader, affective ontology auto-discovery, & built-in templates |
 | `label.py`, `llm_label.py`, `vllm_label.py`, `distill.py` | Rule/lexicon baseline, Qwen HF/vLLM soft-prob scoring, optional CPU student distillation |
 | `curve.py`, `calibrate.py`, `validate.py` | Adaptive/relative binning, peak summaries, simplex/temperature calibration, IAA & cross-genre eval |
@@ -203,7 +205,7 @@ danmakucurve --batch data/sample_BV1JjZsYHEHE.xml data/sample_BV1614y197xJ.xml -
 DanmakuCurve stands on the shoulders of open-source libraries, academic emotion taxonomies, and product design communities:
 
 - **Affective Ontologies & Research / 情感本体与学术研究**：[GoEmotions](https://research.google/blog/goemotions-a-dataset-for-fine-grained-emotion-classification/) (Demszky et al., ACL 2020)、Cowen & Keltner (PNAS 2017)、大连理工大学中文情感词汇本体库 (DLUT Chinese Emotion Ontology)
-- **Python, NLP & ML Ecosystem / 后端与算法生态**：[FastAPI](https://fastapi.tiangolo.com/)、[Starlette](https://www.starlette.io/)、[Uvicorn](https://www.uvicorn.org/)、[NumPy](https://numpy.org/)、[PyYAML](https://pyyaml.org/)、[Matplotlib](https://matplotlib.org/)、[jieba](https://github.com/fxsjy/jieba)、[cnsenti](https://github.com/thunderhit/cnsenti)、[Qdrant fastembed](https://github.com/qdrant/fastembed) (`BAAI/bge-small-zh-v1.5`, `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`, ONNX Runtime)、[scikit-learn](https://scikit-learn.org/)、[PyTorch](https://pytorch.org/)、[Hugging Face transformers](https://github.com/huggingface/transformers)、[Qwen2.5](https://github.com/QwenLM/Qwen2.5)、[vLLM](https://github.com/vllm-project/vllm)、[Gradio](https://www.gradio.app/)、[pytest](https://docs.pytest.org/)、[Astral uv](https://docs.astral.sh/uv/)
+- **Python, NLP & ML Ecosystem / 后端与算法生态**：[FastAPI](https://fastapi.tiangolo.com/)、[Starlette](https://www.starlette.io/)、[Uvicorn](https://www.uvicorn.org/)、[yt-dlp](https://github.com/yt-dlp/yt-dlp)、[youtube-transcript-api](https://github.com/jdepoix/youtube-transcript-api)、[NumPy](https://numpy.org/)、[PyYAML](https://pyyaml.org/)、[Matplotlib](https://matplotlib.org/)、[jieba](https://github.com/fxsjy/jieba)、[cnsenti](https://github.com/thunderhit/cnsenti)、[Qdrant fastembed](https://github.com/qdrant/fastembed) (`BAAI/bge-small-zh-v1.5`, `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`, ONNX Runtime)、[scikit-learn](https://scikit-learn.org/)、[PyTorch](https://pytorch.org/)、[Hugging Face transformers](https://github.com/huggingface/transformers)、[Qwen2.5](https://github.com/QwenLM/Qwen2.5)、[vLLM](https://github.com/vllm-project/vllm)、[Gradio](https://www.gradio.app/)、[pytest](https://docs.pytest.org/)、[Astral uv](https://docs.astral.sh/uv/)
 - **Web Studio & Infrastructure / 前端与云原生部署**：[React](https://react.dev/)、[Vite](https://vite.dev/)、[TypeScript](https://www.typescriptlang.org/)、[Tailwind CSS](https://tailwindcss.com/)、[Apache ECharts](https://echarts.apache.org/)、[Motion](https://motion.dev/) (`motion/react` & `oil-motion-effect`)、[Lucide Icons](https://lucide.dev/)、Cal Sans / Inter / Noto Sans SC、[Cloudflare Pages](https://pages.cloudflare.com/)、[Modal](https://modal.com/)、[Google Colab](https://colab.research.google.com/)
 - **Engineering & UI Workflow / 工程规范与界面参考**：[OpenSpec](https://github.com/Fission-AI/OpenSpec)、[Compound Engineering](https://every.to/)，以及基于 [Mobbin](https://mobbin.com/) 真实产品工作区模式参考（Mixpanel、Steep、Vimeo、Intercom、Midjourney）
 

@@ -29,6 +29,8 @@ web/node_modules/
 web/dist/
 *.tsbuildinfo
 
-# Compound Engineering
+# Agent & Workflow Scaffolding (kept local only)
+.agents/
+.compound-engineering/
 .context/compound-engineering/
 

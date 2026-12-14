@@ -1,7 +1,7 @@
 # HANDOFF.md — Live Session Handoff
 
-- **Last Updated**: `2026-12-13T06:40:55-06:00`
-- **Branch / Sync**: `main` (pushed YouTube Data API v3 title/duration enrichment + Modal Secret `danmakucurve-youtube` hydration fix on top of `dac4793`; live PyPI release remains `v1.4.3` @ `fe16d52`, tag `v1.4.3`)
+- **Last Updated**: `2026-12-13T19:45:00-06:00`
+- **Branch / Sync**: `main` (pushed Monochrome Studio UX, directional resize handles, KDE Hills simplification, YouTube routing & layout polish through `42472a2`; live PyPI release remains `v1.4.3` @ `fe16d52`, tag `v1.4.3`)
 - **Latest Live Release**: `v1.4.3` (tag `v1.4.3` @ `fe16d52`)
   - Online Studio: https://danmakucurve-studio.pages.dev
   - Default Live Cloud Backend (Modal): https://alexxhchen-nu--danmakucurve-api-danmakuapiservice-serve.us-east.modal.run (`version: "1.4.3"`, deployed with `$env:MODAL_SECRET_NAME="danmakucurve-youtube"`, `capabilities: {multitrack: true, youtube_keyless: true, youtube_server_key: true, youtube_api: true}`)
@@ -16,6 +16,12 @@
   - GitHub Actions CI: Python 3.10, 3.11, 3.12 passing (`49075479120`); PyPI OIDC Trusted Publisher (`pypi` environment) verified live across `v1.1.0`..`v1.4.3` (`49075583852`)
 
 ## 1. What Is Complete & Shipped
+
+- **Frameless Studio Editing Desk, KDE Hills, Directional Resize & Layout Polish (`0fa9d90..42472a2`)**:
+  - **Frameless 3-Column Editing Desk (`App.tsx`, `DeskHeader.tsx`, `LeftConfigSidebar.tsx`, `RightInspectorRail.tsx`)**: Added a dedicated `概览` tab with an expandable diagnostics table (`样本充足度`, `抓取通道`) replacing heavy warning boxes, elevated left/right collapse icons with high-contrast bordered pills, placed `编辑情绪词表` and the emphasized `导出` dropdown cleanly in the left sidebar (`LeftConfigSidebar.tsx`), and wrapped `.font-display`/`h1`/`p` typography defaults in Tailwind `@layer base` / `@layer components` (`index.css`) so `DeskHeader` fills 100% of available header width cleanly (`[text-wrap:wrap]`).
+  - **KDE Smooth Hills Chart, Directional Resizers & Dual-Thumb Time Slider (`EmotionChart.tsx`, `chartModes.ts`)**: Consolidated visualization on smooth Gaussian KDE Hills (`smoothSeriesGaussian`) with integer headroom Y-axis scaling, added a right-side vertical height slider (`220px–600px`) plus a desktop 16px horizontal inspector width divider (`260px–520px`), and replaced ECharts' gray `dataZoom` slider box with a matching minimalist dual-thumb horizontal time slider (`全部` / `MM:SS–MM:SS`).
+  - **YouTube Sidebar Routing & Progress Polish (`App.tsx`, `LeftConfigSidebar.tsx`, `AnalysisProgressStage.tsx`)**: Unified URL routing via `resolveUrlSource` across `executeAnalyze`, `executeDiscover`, `currentSourceKey`, and `evaluatePreflight` so pasting a second YouTube URL in the sidebar always routes to `"youtube"` rather than Bilibili BV parsing; added hourglass elapsed timer, soft dot-grid backdrop, and semantic green completion badges in `AnalysisProgressStage`.
+  - **Verification**: `web/` `tsc -b && vite build` (`3276` modules, `0` errors) and live Cloudflare Pages deployment verified via user screenshots through `42472a2`.
 
 - **YouTube Data API v3 Server Fallback & Modal Secret Hydration Fix (`danmakucurve-youtube` live)**:
   - **Title & Duration Metadata Enrichment (`youtube_tracks.py`, `api.py`)**: Added `YOUTUBE_VIDEOS_URL` and `_parse_iso8601_duration` inside `fetch_youtube_api_comments(...)` (guarded on default endpoint & `session is None` so offline unit mocks remain clean) and wired `title` + `duration_sec` into `_merge_api_key` in `api.py` so fallback Data API v3 responses preserve real video titles and playback durations (e.g., `69:36` instead of `01:40`).
@@ -73,8 +79,9 @@
 
 ## 2. Next Up (Active Backlog)
 
-1. **Optional PyPI `v1.5.0` / Modal Backend Sync**: When ready to bundle YouTube multi-track support (`youtube_tracks.py`, `.srt`/`.vtt`/`.info.json`) into PyPI and Modal Cloud API, bump version (`pyproject.toml`, `CITATION.cff`, `manifest.py`, `web/package.json`), tag `v1.5.0`, and deploy `modal_app.py`.
-2. **Optional Cloud GPU Allocation**: Only if keyless server-side Qwen2.5 inference is needed for external visitors, run `MODAL_GPU=T4 uvx --from modal modal deploy modal_app.py`.
+1. **Multi-Video Studio & Corpus Aggregation (`batch.py` + `web/` + `api.py`)**: Design and implement browser-facing multi-video analysis (comparing 2–5 videos side-by-side / overlaid emotion arcs, or batch-queuing 5–100+ URLs/files with corpus-level cross-video summary CSV & timeline aggregation backed by existing `batch.py`).
+2. **Optional PyPI `v1.5.0` / Modal Backend Sync**: When ready to bundle YouTube multi-track support (`youtube_tracks.py`, `.srt`/`.vtt`/`.info.json`) and Multi-Video upgrades into PyPI and Modal Cloud API, bump version (`pyproject.toml`, `CITATION.cff`, `manifest.py`, `web/package.json`), tag `v1.5.0`, and deploy `modal_app.py`.
+3. **Optional Cloud GPU Allocation**: Only if keyless server-side Qwen2.5 inference is needed for external visitors, run `MODAL_GPU=T4 uvx --from modal modal deploy modal_app.py`.
 
 ## 3. Known Environment & Operational Quirks
 

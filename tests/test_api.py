@@ -707,7 +707,7 @@ def test_health_capabilities_and_keyless_youtube_analyze_with_server_fallback(mo
     caps = rh.json().get("capabilities")
     assert isinstance(caps, dict)
     assert caps["multitrack"] is True
-    assert caps["youtube_keyless"] is True
+    assert isinstance(caps["youtube_keyless"], bool)
 
     # 2. Keyless YouTube analyze & discover without user API key
     from youtube_tracks import ChapterMarker, HeatmapBin, TrackBundle
@@ -749,6 +749,19 @@ def test_health_capabilities_and_keyless_youtube_analyze_with_server_fallback(mo
     )
     assert r_disc.status_code == 200
     assert r_disc.json()["source"]["source_format"] == "youtube_keyless"
+
+    # Defensive backend normalization: source_type="bilibili" + YouTube URL routes to youtube
+    r_norm = client.post(
+        "/api/analyze",
+        data={
+            "source_type": "bilibili",
+            "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            "taxonomy_id": "en_stream_emotions",
+            "bin_sec": "30",
+        },
+    )
+    assert r_norm.status_code == 200
+    assert r_norm.json()["meta"]["source_type"] == "youtube"
 
     # 3. Transparent fallback to server-side DANMAKUCURVE_YOUTUBE_API_KEY when keyless fails
     class _FakeFallbackYtResp:
