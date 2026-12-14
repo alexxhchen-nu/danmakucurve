@@ -1,13 +1,13 @@
 # HANDOFF.md — Live Session Handoff
 
-- **Last Updated**: `2026-12-14T07:12:00-06:00`
-- **Branch / Sync**: `main` (pushed on `main`: Corpus-Level Auto-Discovery + `README.md` / `scaling-roadmap.md` sync & 3 fresh `1440x900 @ 2x` Studio previews; last PyPI/GitHub release tag `v1.6.1` at `9ad8cb1`)
-- **Latest Live Release**: `v1.6.1` (tag `v1.6.1`; Modal cloud backend synced on `1.6.1` with `POST /api/batch` and Bilibili `412` fallback)
+- **Last Updated**: `2026-12-14T11:00:00-06:00`
+- **Branch / Sync**: `main` (`v1.7.0`: Corpus Auto-Discovery, 300s Batch Timeout Resilience & Provider-Agnostic Studio)
+- **Latest Live Release**: `v1.7.0` (tag `v1.7.0`; Modal cloud backend synced on `1.7.0` with `POST /api/discover/corpus`, `POST /api/batch` `__auto__`, and `300s` timeout)
   - Online Studio: https://danmakucurve-studio.pages.dev
-  - Default Live Cloud Backend (Modal): https://alexxhchen-nu--danmakucurve-api-danmakuapiservice-serve.us-east.modal.run (`version: "1.6.1"`, deployed with `$env:MODAL_SECRET_NAME="danmakucurve-youtube"`, `capabilities: {multitrack: true, youtube_keyless: true, youtube_server_key: true, youtube_api: true, batch: true}`)
-  - PyPI: https://pypi.org/project/danmakucurve/1.6.1/
-  - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.6.1
-  - User Tutorial & Specs: `docs/tutorial.md`, `docs/web-deploy.md`, `docs/README.md`, `DESIGN.md`, `docs/releases/v1.6.1.md`, `docs/specs/0001-dynamic-category-discovery.md`, `docs/specs/0002-youtube-text-alignment-rfc.md`, `docs/dynamic-discovery-flow.html`
+  - Default Live Cloud Backend (Modal): https://alexxhchen-nu--danmakucurve-api-danmakuapiservice-serve.us-east.modal.run (`version: "1.7.0"`, deployed with `$env:MODAL_SECRET_NAME="danmakucurve-youtube"`, `capabilities: {multitrack: true, youtube_keyless: true, youtube_server_key: true, youtube_api: true, batch: true, corpus_discover: true}`)
+  - PyPI: https://pypi.org/project/danmakucurve/1.7.0/
+  - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.7.0
+  - User Tutorial & Specs: `docs/tutorial.md`, `docs/web-deploy.md`, `docs/README.md`, `DESIGN.md`, `docs/releases/v1.7.0.md`, `docs/specs/0001-dynamic-category-discovery.md`, `docs/specs/0002-youtube-text-alignment-rfc.md`, `docs/dynamic-discovery-flow.html`
 - **Verification Baseline**:
   - Offline tests: **183 / 183 passed** (`.venv\Scripts\python.exe -m pytest tests -q --tb=short --no-header`, including `test_health_reports_corpus_discover_capability`, `test_api_discover_corpus`, and `test_api_batch_auto_discover`)
   - Design Spec Lint: `npx @google/design.md lint DESIGN.md` **passed (exit 0)**
@@ -16,6 +16,12 @@
   - GitHub Actions CI: Python 3.10, 3.11, 3.12 passing (`49075479120`); PyPI OIDC Trusted Publisher (`pypi` environment) verified live across `v1.1.0`..`v1.4.3` (`49075583852`)
 
 ## 1. What Is Complete & Shipped
+
+- **v1.7.0 Release — Corpus Auto-Discovery, 300s Batch Resilience & Provider-Agnostic Studio (`5f73546..v1.7.0`)**:
+  - **Corpus-Level Unified Auto-Discovery (`5f73546`)**: Added `POST /api/discover/corpus`, `capabilities.corpus_discover`, balanced 1,200-item pooling, `POST /api/batch` `taxonomy_id="__auto__"`, Compare & Batch frontend auto-discovery, and refreshed `README.md` / `docs/scaling-roadmap.md` + 3 Studio preview screenshots.
+  - **300s Batch Timeout & Provider-Agnostic UI (`db08379`, `964567d`, `2b72b1c`)**: Raised Modal timeout to `300s` (`270s` frontend batch timeout) and tuned `>4,000`-comment batch scoring; replaced hardcoded `Modal` header/sidebar badge with `默认引擎` / `Default Engine` and multi-host detection (`Local`, `Colab`, `Render`, `Railway`, `Cloud Run`, `Fly.io`, `HF Spaces`, `Zeabur`, `Modal`), generalized Auth Token support across custom HTTPS backends, and updated `docs/web-deploy.md`.
+  - **Release Sync**: Bumped 3-way Python version + `web/package.json` + `web/package-lock.json` + `AGENTS.md` to `1.7.0`, rebuilt `DanmakuCurve.ipynb`, authored bilingual `docs/releases/v1.7.0.md`, tagged `v1.7.0` -> PyPI `1.7.0` + GitHub Release `v1.7.0` + Modal `1.7.0`.
+  - **Verification**: Offline `183 / 183` pytest, `13 / 13` strict OpenSpec, `web/` `tsc -b && vite build` (`0` errors), and wheel bundling verification.
 
 - **Corpus-Level Unified Auto-Discovery, Docs Sync & Fresh Studio Previews (pushed on `main`)**:
   - **Backend (`api.py`)**: Exposed `capabilities.corpus_discover: true` on `/api/health`, fixed `examples` list handling in `_resolve_taxonomy`, added balanced `_pool_corpus_items` + `_taxonomy_from_discovered`, extracted shared `_collect_batch_targets`/`_fetch_batch_targets`, implemented `POST /api/discover/corpus`, and upgraded `POST /api/batch` to support `taxonomy_id="__auto__"` returning `discovered_taxonomy` (and upgrading `"rule"` -> `"semantic"` when fastembed discovery is used).

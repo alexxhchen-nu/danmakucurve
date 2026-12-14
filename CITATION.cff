@@ -6,7 +6,7 @@ authors:
   - alias: "alexxhchen-nu"
 repository-code: "https://github.com/alexxhchen-nu/danmakucurve"
 license: MIT
-version: "1.6.1"
+version: "1.7.0"
 date-released: "2026-12-14"
 keywords:
   - computational-social-science

@@ -4,6 +4,22 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-14T11:00:00-06:00` — Release `v1.7.0` (Corpus Auto-Discovery, 300s Batch Resilience & Provider-Agnostic Studio)
+
+- **Base Pushed Commits & Release**:
+  - `5f73546`: Added corpus-level unified auto-discovery (`POST /api/discover/corpus`, `/api/batch` `taxonomy_id="__auto__"`), updated `README.md` + `docs/scaling-roadmap.md`, and captured 3 fresh `1440x900 @ 2x` Light-mode Studio preview PNGs.
+  - `db08379`: Raised Modal timeout to `300s` (`270s` frontend batch abort timeout), tuned pooled discovery cap (`1200`), and used semantic discovery + fast rule scoring on `>4000`-comment default `__auto__` batches.
+  - `964567d` & `2b72b1c`: Made header/sidebar backend badge provider-agnostic (`默认引擎` / `Default Engine` + multi-host detection), added 4-option quick switcher + universal Bearer/Modal Auth input in `BackendModal.tsx`, and added Docker/PaaS self-host guide in `docs/web-deploy.md`.
+  - `release: v1.7.0`: Bumped 3-way Python version + `web/package.json` + `web/package-lock.json` + `AGENTS.md` to `1.7.0`, rebuilt `DanmakuCurve.ipynb`, authored bilingual `docs/releases/v1.7.0.md`, tagged `v1.7.0` -> PyPI `1.7.0` + GitHub Release `v1.7.0` + Modal `1.7.0`.
+- **Verification**:
+  - `.venv\Scripts\python.exe make_notebook.py` -> exit `0`.
+  - `web/` `mise x -- npm run build` (`tsc -b && vite build`) -> `0` errors (`3280` modules).
+  - `.venv\Scripts\python.exe -m pytest tests -q --tb=short --no-header` -> **183 passed**.
+  - `mise x -- openspec validate --all --strict` -> **13 passed, 0 failed**.
+  - Wheel `danmakucurve-1.7.0-py3-none-any.whl` verified containing `data/*.xml` and `taxonomies/*.yaml`.
+
+---
+
 ## `2026-12-14T07:12:00-06:00` — Corpus-Level Auto-Discovery (`POST /api/discover/corpus`), Docs Sync & Fresh Studio Previews (Pushed & Live)
 
 - **Changes (pushed to `main`, verified offline + Chrome CDP + live Modal)**:

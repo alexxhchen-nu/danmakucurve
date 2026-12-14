@@ -1,8 +1,8 @@
 # AGENTS.md — Repository Discipline & Continuity Guide
 
 - **Repository**: `alexxhchen-nu/danmakucurve` (PyPI: `danmakucurve`)
-- **Last Updated**: `2026-12-14T03:35:00-06:00`
-- **Active Release**: `v1.6.1` (tag `v1.6.1`)
+- **Last Updated**: `2026-12-14T11:00:00-06:00`
+- **Active Release**: `v1.7.0` (tag `v1.7.0`)
 
 This file defines the non-negotiable engineering invariants, verification commands, and handoff rules for any AI agent or human contributor working in this repository.
 
