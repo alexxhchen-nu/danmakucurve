@@ -650,7 +650,7 @@ export function StartHomeStage({
                   className="pressable inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--accent-primary)] hover:border-[var(--accent-primary)] hover:text-[var(--accent-ink)] text-[var(--text-primary)] font-medium backdrop-blur-xs cursor-pointer transition-colors"
                 >
                   <Layers className="w-3 h-3 shrink-0" />
-                  <span>{isZh ? "双视频对比体验" : "Try 2-Video Compare"}</span>
+                  <span>{isZh ? "多视频对比体验" : "Try Multi-Video Compare"}</span>
                 </button>
               )}
             </div>

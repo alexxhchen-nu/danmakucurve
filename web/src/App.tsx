@@ -1455,44 +1455,50 @@ export default function App() {
   const handleLaunchSampleCompare = async () => {
     const list = presets.samples || [];
     if (list.length < 2) return;
-    const firstSample = list.find((s) => s.id === "sample_cat_house") || list[0];
-    const secondSample =
-      list.find((s) => s.id === "sample_mountain_water" && s.id !== firstSample.id) ||
-      list.find((s) => s.id !== firstSample.id) ||
-      list[1];
+    const preferredOrder = ["sample_cat_house", "sample_mountain_water", "sample_hajimi"];
+    const picked = [
+      ...preferredOrder
+        .map((id) => list.find((s) => s.id === id))
+        .filter((s): s is (typeof list)[number] => Boolean(s)),
+      ...list.filter((s) => !preferredOrder.includes(s.id)),
+    ].slice(0, 3);
+    if (picked.length < 2) return;
+
+    const firstSample = picked[0];
     setSourceType("sample");
     setSampleId(firstSample.id);
     setTaxonomyId("zh_danmaku_5");
     setDiscoveryReviewOpen(false);
     setDiscoveryResult(null);
-    setExtraCompareDrafts([
-      {
-        id: `draft-sample-${Date.now()}`,
-        sourceType: "sample",
+    setExtraCompareDrafts(
+      picked.slice(1).map((s, idx) => ({
+        id: `draft-sample-${Date.now()}-${idx}`,
+        sourceType: "sample" as const,
         url: "",
-        sampleId: secondSample.id,
+        sampleId: s.id,
         file: null,
-      },
-    ]);
+      }))
+    );
     setLoading(true);
     setError(null);
     setSelectedBin(null);
     try {
-      const [resA, resB] = await Promise.all([
-        analyzeSingleDraft(
-          { sourceType: "sample", sampleId: firstSample.id, url: "", file: null },
-          "zh_danmaku_5"
-        ),
-        analyzeSingleDraft(
-          { sourceType: "sample", sampleId: secondSample.id, url: "", file: null },
-          "zh_danmaku_5"
-        ),
-      ]);
-      setResult(resA);
-      setCompareSlots([
-        { id: `slot-a-${Date.now()}`, color: COMPARE_SLOT_COLORS[0], result: resA },
-        { id: `slot-b-${Date.now()}`, color: COMPARE_SLOT_COLORS[1], result: resB },
-      ]);
+      const results = await Promise.all(
+        picked.map((s) =>
+          analyzeSingleDraft(
+            { sourceType: "sample", sampleId: s.id, url: "", file: null },
+            "zh_danmaku_5"
+          )
+        )
+      );
+      setResult(results[0]);
+      setCompareSlots(
+        results.map((res, idx) => ({
+          id: `slot-sample-${Date.now()}-${idx}`,
+          color: COMPARE_SLOT_COLORS[idx % COMPARE_SLOT_COLORS.length],
+          result: res,
+        }))
+      );
       setCompareMode(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
