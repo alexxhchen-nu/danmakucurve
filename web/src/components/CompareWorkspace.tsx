@@ -70,12 +70,20 @@ export function CompareWorkspace({
   const isZh = lang === "zh";
   const metrics = useMemo(() => collectComparableMetrics(slots), [slots]);
   const [selectedMetric, setSelectedMetric] = useState<string>(TOTAL_METRIC_KEY);
-  const [hoveredSlotId, setHoveredSlotId] = useState<string | null>(null);
 
   const activeMetric = metrics.includes(selectedMetric) ? selectedMetric : metrics[0] || TOTAL_METRIC_KEY;
 
   const chartElRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<echarts.EChartsType | null>(null);
+
+  const highlightSeries = useCallback((seriesIndex: number | null) => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    chart.dispatchAction({ type: "downplay" });
+    if (seriesIndex !== null) {
+      chart.dispatchAction({ type: "highlight", seriesIndex });
+    }
+  }, []);
 
   const metricLabel = useCallback(
     (key: string) => {
@@ -124,8 +132,6 @@ export function CompareWorkspace({
 
     const series: LineSeriesOption[] = slots.map((slot) => {
       const data = getSlotSeriesOnGrid(slot, activeMetric, GRID_SIZE);
-      const isDimmed = hoveredSlotId !== null && hoveredSlotId !== slot.id;
-      const isHighlighted = hoveredSlotId === slot.id;
 
       return {
         name: shortTitle(slot.result.meta.title, 22),
@@ -135,16 +141,23 @@ export function CompareWorkspace({
         symbol: "circle",
         symbolSize: 6,
         lineStyle: {
-          width: isHighlighted ? 3.2 : 2.3,
+          width: 2.3,
           color: slot.color,
-          opacity: isDimmed ? 0.22 : 0.96,
+          opacity: 0.96,
         },
         itemStyle: { color: slot.color },
         areaStyle: {
-          opacity: isDimmed ? 0.02 : isHighlighted ? 0.18 : 0.1,
+          opacity: 0.1,
           color: slot.color,
         },
-        emphasis: { focus: "series" },
+        blur: {
+          lineStyle: { opacity: 0.2 },
+          areaStyle: { opacity: 0.02 },
+        },
+        emphasis: {
+          focus: "series",
+          lineStyle: { width: 3.2 },
+        },
         data,
       };
     });
@@ -246,7 +259,7 @@ export function CompareWorkspace({
     };
 
     chart.setOption(option, true);
-  }, [slots, activeMetric, hoveredSlotId, isZh, metricLabel]);
+  }, [slots, activeMetric, isZh, metricLabel]);
 
   const handleExportPng = () => {
     const chart = chartRef.current;
@@ -381,8 +394,8 @@ export function CompareWorkspace({
               <button
                 key={slot.id}
                 type="button"
-                onMouseEnter={() => setHoveredSlotId(slot.id)}
-                onMouseLeave={() => setHoveredSlotId(null)}
+                onMouseEnter={() => highlightSeries(idx)}
+                onMouseLeave={() => highlightSeries(null)}
                 onClick={() => onFocusSlot(slot.id)}
                 title={slot.result.meta.title}
                 style={{ borderLeftColor: slot.color }}
@@ -419,7 +432,7 @@ export function CompareWorkspace({
           </span>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 space-y-2.5">
+        <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5">
           {slotSummaries.map(({ slot, summary }, idx) => {
             const letter = String.fromCharCode(65 + idx);
             const domText = summary.dominantLabel
@@ -430,8 +443,8 @@ export function CompareWorkspace({
             return (
               <div
                 key={slot.id}
-                onMouseEnter={() => setHoveredSlotId(slot.id)}
-                onMouseLeave={() => setHoveredSlotId(null)}
+                onMouseEnter={() => highlightSeries(idx)}
+                onMouseLeave={() => highlightSeries(null)}
                 className="group relative rounded-xl border border-[var(--border-hairline)] hover:border-[var(--border-strong)] bg-[var(--bg-surface)] p-3 pl-3.5 space-y-2 transition-colors overflow-hidden"
               >
                 <span
@@ -491,8 +504,8 @@ export function CompareWorkspace({
                 </div>
 
                 {summary.peakQuote && (
-                  <div className="rounded-lg bg-[var(--bg-subtle)] px-2.5 py-1.5 text-[11px] text-[var(--text-primary)] line-clamp-2 leading-relaxed">
-                    “{summary.peakQuote}”
+                  <div className="rounded-lg bg-[var(--bg-subtle)] px-2.5 py-1.5 text-[11px] text-[var(--text-primary)] leading-relaxed">
+                    <p className="line-clamp-2 break-words">“{summary.peakQuote}”</p>
                   </div>
                 )}
               </div>
