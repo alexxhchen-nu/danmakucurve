@@ -67,9 +67,15 @@ body {
 }
 
 @layer components {
-  .font-display {
+  .font-brand {
     font-family: var(--font-cal);
     letter-spacing: -0.02em;
+  }
+
+  .font-display {
+    font-family: var(--font-body);
+    font-weight: 600;
+    letter-spacing: -0.015em;
     text-wrap: balance;
   }
 

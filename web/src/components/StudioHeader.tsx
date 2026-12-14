@@ -55,7 +55,7 @@ export function StudioHeader({
           <BrandMark className="w-8 h-8" />
           <div className="truncate">
             <div className="flex items-baseline gap-2">
-              <span className="font-display text-base text-[var(--text-primary)]">
+              <span className="font-brand text-base text-[var(--text-primary)]">
                 DanmakuCurve
               </span>
               <span className="hidden sm:inline text-[13px] text-[var(--text-muted)]">

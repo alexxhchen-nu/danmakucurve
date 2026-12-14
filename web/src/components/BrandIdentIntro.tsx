@@ -308,7 +308,7 @@ export function BrandIdentIntro({ lang, onComplete }: BrandIdentIntroProps) {
           transition={{ duration: 0.34, delay: 0.28, ease: easings.out }}
           className="mt-2 text-center space-y-1.5 px-4"
         >
-          <div className="font-display text-[28px] sm:text-[32px] leading-tight text-[#fafafa]">
+          <div className="font-brand text-[28px] sm:text-[32px] leading-tight text-[#fafafa]">
             DanmakuCurve
           </div>
           <div className="text-[13px] tabular-nums tracking-[0.16em] text-[#a1a1aa]">

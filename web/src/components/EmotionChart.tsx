@@ -48,7 +48,7 @@ import {
   type ChartHeightPreset,
 } from "../lib/chartModes";
 import { getContrastInk, resolveSeriesColor } from "../lib/palette";
-import { cleanSampleTitle, getContentUnitLabels } from "../lib/studioHelpers";
+import { CHART_FONT_FAMILY, cleanSampleTitle, getContentUnitLabels } from "../lib/studioHelpers";
 import { downloadDataUrl, sanitizeStem } from "../utils/export";
 
 echarts.use([
@@ -450,6 +450,7 @@ export function EmotionChart({
 
     const option: ChartOption = {
       backgroundColor: "transparent",
+      textStyle: { fontFamily: CHART_FONT_FAMILY },
       animationDuration: 420,
       animationEasing: "cubicOut",
       animationDurationUpdate: 280,
@@ -766,7 +767,7 @@ export function EmotionChart({
 
       const displayTitle = result.meta.title || t.chartTitle;
       ctx.fillStyle = titleInk;
-      ctx.font = '600 34px "Cal Sans", "Noto Sans SC", Inter, sans-serif';
+      ctx.font = '600 34px Inter, "Noto Sans SC", sans-serif';
       ctx.textBaseline = "top";
       ctx.fillText(displayTitle, padX, 34, outW - padX * 2);
 

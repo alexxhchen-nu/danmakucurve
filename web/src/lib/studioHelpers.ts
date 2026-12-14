@@ -8,6 +8,9 @@ import type {
   SourceType,
 } from "../types";
 
+export const CHART_FONT_FAMILY =
+  'Inter, "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+
 export const DEFAULT_CUSTOM_ROWS: CustomTaxonomyRow[] = [
   { label: "开心", description: "笑声、玩梗、赞美", examples: "哈哈,笑死,太强了", color: "#f17b1e" },
   { label: "惊讶", description: "震惊、不可思议", examples: "卧槽,离谱,惊呆", color: "#07a4f6" },

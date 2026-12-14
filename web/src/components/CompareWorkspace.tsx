@@ -28,7 +28,7 @@ import {
   getSlotSeriesOnGrid,
 } from "../lib/compareUtils";
 import { resolveBadgeTextColor } from "../lib/palette";
-import { escapeHtml } from "../lib/studioHelpers";
+import { CHART_FONT_FAMILY, escapeHtml } from "../lib/studioHelpers";
 import { downloadCompareCsv, downloadDataUrl } from "../utils/export";
 
 echarts.use([LineChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer]);
@@ -157,6 +157,7 @@ export function CompareWorkspace({
 
     const option: CompareChartOption = {
       backgroundColor: "transparent",
+      textStyle: { fontFamily: CHART_FONT_FAMILY },
       animationDuration: 360,
       animationEasing: "cubicOut",
       grid: {
@@ -279,7 +280,7 @@ export function CompareWorkspace({
       ctx.fillRect(0, 0, outW, outH);
 
       ctx.fillStyle = "#09090b";
-      ctx.font = '600 32px "Cal Sans", "Noto Sans SC", Inter, sans-serif';
+      ctx.font = '600 32px Inter, "Noto Sans SC", sans-serif';
       ctx.textBaseline = "top";
       ctx.fillText(
         isZh

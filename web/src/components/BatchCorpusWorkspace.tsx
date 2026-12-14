@@ -29,7 +29,7 @@ import type { BatchAnalyzeResponse, Lang } from "../types";
 import { localizeLabel } from "../i18n";
 import { TOTAL_METRIC_KEY } from "../lib/compareUtils";
 import { resolveBadgeTextColor, resolveSeriesColor } from "../lib/palette";
-import { escapeHtml } from "../lib/studioHelpers";
+import { CHART_FONT_FAMILY, escapeHtml } from "../lib/studioHelpers";
 import { downloadDataUrl } from "../utils/export";
 import { downloadBatchCorpusZip } from "../utils/zipExport";
 
@@ -214,6 +214,7 @@ export function BatchCorpusWorkspace({
 
     const option: BatchChartOption = {
       backgroundColor: "transparent",
+      textStyle: { fontFamily: CHART_FONT_FAMILY },
       animationDuration: 340,
       animationEasing: "cubicOut",
       grid: {
@@ -313,7 +314,7 @@ export function BatchCorpusWorkspace({
       ctx.fillRect(0, 0, outW, outH);
 
       ctx.fillStyle = "#09090b";
-      ctx.font = '600 30px "Cal Sans", "Noto Sans SC", Inter, sans-serif';
+      ctx.font = '600 30px Inter, "Noto Sans SC", sans-serif';
       ctx.textBaseline = "top";
       ctx.fillText(
         isZh
@@ -477,7 +478,15 @@ export function BatchCorpusWorkspace({
             {agg.dominant_label ? `${localizeLabel(agg.dominant_label, lang)} ${agg.dominant_pct}%` : "-"}
           </div>
           <div className="text-[11px] text-[var(--text-secondary)] mt-1">
-            {isZh ? `词表：${taxonomy.name}` : `Taxonomy: ${taxonomy.name}`}
+            {(() => {
+              const displayTax =
+                taxonomy.name === "zh_danmaku_5"
+                  ? isZh
+                    ? "基础五情绪"
+                    : "5 Basic"
+                  : taxonomy.name;
+              return isZh ? `词表：${displayTax}` : `Taxonomy: ${displayTax}`;
+            })()}
           </div>
         </div>
 

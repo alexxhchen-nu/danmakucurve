@@ -464,7 +464,7 @@ export function LeftConfigSidebar({
                 title={lang === "zh" ? "返回首页" : "Back to Home"}
               >
                 <BrandMark className="w-7 h-7 shrink-0" />
-                <span className="font-display text-sm text-[var(--text-primary)] truncate">
+                <span className="font-brand text-sm text-[var(--text-primary)] truncate">
                   DanmakuCurve
                 </span>
               </button>
