@@ -181,15 +181,10 @@ export function StartHomeStage({
       <div className="relative z-10 flex-1 w-full min-h-[calc(100vh-64px)] max-w-[960px] mx-auto px-4 sm:px-6 pb-8 flex flex-col items-center justify-center">
         {/* Centered Hero + Unified Composable Prompt Box */}
         <section className="animate-stage-enter w-full max-w-[760px] mx-auto space-y-5">
-          <div className="text-center space-y-2">
+          <div className="text-center">
             <h1 className="font-display text-3xl sm:text-[40px] leading-[1.15] text-[var(--text-primary)]">
               {isZh ? "从哪条视频开始？" : "Where shall we start?"}
             </h1>
-            <p className="text-sm text-[var(--text-secondary)] max-w-[64ch] mx-auto">
-              {isZh
-                ? "选上方模式即可单条精看，或同时填入 2–5 条 B 站 / YouTube 链接跨平台同屏对比。"
-                : "Choose Single Video or Multi-Video Compare (2–5 Bilibili & YouTube links across platforms)."}
-            </p>
           </div>
 
           <div className="space-y-0">
