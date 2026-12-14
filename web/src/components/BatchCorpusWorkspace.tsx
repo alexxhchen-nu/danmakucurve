@@ -21,6 +21,7 @@ import {
   CheckCircle2,
   Download,
   Eye,
+  EyeOff,
   Layers,
   Search,
 } from "lucide-react";
@@ -524,6 +525,7 @@ export function BatchCorpusWorkspace({
 
           <button
             type="button"
+            aria-pressed={showIndividual}
             onClick={() => setShowIndividual((v) => !v)}
             className={`pressable inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer ${
               showIndividual
@@ -531,10 +533,21 @@ export function BatchCorpusWorkspace({
                 : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
-            <Eye className="w-3.5 h-3.5 shrink-0" />
-            <span>
-              {isZh ? "显示单条背景轨迹" : "Show Individual Traces"}
-            </span>
+            {showIndividual ? (
+              <>
+                <EyeOff className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {isZh ? "隐藏单条背景轨迹" : "Hide Individual Traces"}
+                </span>
+              </>
+            ) : (
+              <>
+                <Eye className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {isZh ? "显示单条背景轨迹" : "Show Individual Traces"}
+                </span>
+              </>
+            )}
           </button>
         </div>
 
