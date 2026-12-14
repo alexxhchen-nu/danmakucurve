@@ -135,3 +135,19 @@ export function pickNextSlotColor(existing: CompareVideoSlot[]): string {
   }
   return COMPARE_SLOT_COLORS[existing.length % COMPARE_SLOT_COLORS.length];
 }
+
+export function parseMultiVideoUrls(raw: string): string[] {
+  const parts = raw
+    .split(/[\r\n,，]+|\s+(?=https?:\/\/)/i)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const seen = new Set<string>();
+  const unique: string[] = [];
+  for (const p of parts) {
+    if (seen.has(p)) continue;
+    seen.add(p);
+    unique.push(p);
+    if (unique.length >= MAX_COMPARE_SLOTS) break;
+  }
+  return unique;
+}

@@ -61,7 +61,12 @@ import {
   isYoutubeUrl,
   providerShortName,
 } from "./lib/studioHelpers";
-import { COMPARE_SLOT_COLORS, MAX_COMPARE_SLOTS, pickNextSlotColor } from "./lib/compareUtils";
+import {
+  COMPARE_SLOT_COLORS,
+  MAX_COMPARE_SLOTS,
+  parseMultiVideoUrls,
+  pickNextSlotColor,
+} from "./lib/compareUtils";
 import { useAnimatedNumber } from "./hooks/useAnimatedNumber";
 import { DEFAULT_PRESETS } from "./defaultPresets";
 
@@ -1390,10 +1395,117 @@ export default function App() {
     void executeAnalyze({ sourceType: "sample", sampleId: id, taxonomyId: nextTax });
   };
 
+  const handleRunMultiUrlFromStart = async (urls: string[]) => {
+    const cleanUrls = urls.slice(0, MAX_COMPARE_SLOTS);
+    if (cleanUrls.length === 0) return;
+    const firstUrl = cleanUrls[0];
+    const firstSrc: SourceType = isYoutubeUrl(firstUrl) ? "youtube" : "bilibili";
+    setSourceType(firstSrc);
+    setBilibiliUrl(firstUrl);
+    const extraDrafts: CompareInputDraft[] = cleanUrls.slice(1).map((u, idx) => ({
+      id: `draft-start-${Date.now()}-${idx}`,
+      sourceType: "url",
+      url: u,
+      sampleId: sampleId,
+      file: null,
+    }));
+    setExtraCompareDrafts(extraDrafts);
+    setLoading(true);
+    setError(null);
+    setSelectedBin(null);
+    try {
+      const settled = await Promise.allSettled(
+        cleanUrls.map((u) =>
+          analyzeSingleDraft({
+            sourceType: isYoutubeUrl(u) ? "youtube" : "bilibili",
+            sampleId,
+            url: u,
+            file: null,
+          })
+        )
+      );
+      const succeeded: CompareVideoSlot[] = [];
+      const failures: string[] = [];
+      settled.forEach((outcome, i) => {
+        if (outcome.status === "fulfilled") {
+          succeeded.push({
+            id: `slot-${Date.now()}-${i}`,
+            color: COMPARE_SLOT_COLORS[succeeded.length % COMPARE_SLOT_COLORS.length],
+            result: outcome.value,
+          });
+        } else {
+          const reason =
+            outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason);
+          failures.push(`${lang === "zh" ? "视频" : "Video"} ${String.fromCharCode(65 + i)}: ${reason}`);
+        }
+      });
+      if (succeeded.length > 0) {
+        setResult(succeeded[0].result);
+        setCompareSlots(succeeded);
+        setCompareMode(succeeded.length >= 2);
+      }
+      if (failures.length > 0) {
+        setError(failures.join(" | "));
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleLaunchSampleCompare = async () => {
+    const list = presets.samples || [];
+    if (list.length < 2) return;
+    const firstSample = list.find((s) => s.id === "sample_cat_house") || list[0];
+    const secondSample =
+      list.find((s) => s.id === "sample_mountain_water" && s.id !== firstSample.id) ||
+      list.find((s) => s.id !== firstSample.id) ||
+      list[1];
+    setSourceType("sample");
+    setSampleId(firstSample.id);
+    setTaxonomyId("zh_danmaku_5");
+    setDiscoveryReviewOpen(false);
+    setDiscoveryResult(null);
+    setExtraCompareDrafts([
+      {
+        id: `draft-sample-${Date.now()}`,
+        sourceType: "sample",
+        url: "",
+        sampleId: secondSample.id,
+        file: null,
+      },
+    ]);
+    setLoading(true);
+    setError(null);
+    setSelectedBin(null);
+    try {
+      const [resA, resB] = await Promise.all([
+        analyzeSingleDraft(
+          { sourceType: "sample", sampleId: firstSample.id, url: "", file: null },
+          "zh_danmaku_5"
+        ),
+        analyzeSingleDraft(
+          { sourceType: "sample", sampleId: secondSample.id, url: "", file: null },
+          "zh_danmaku_5"
+        ),
+      ]);
+      setResult(resA);
+      setCompareSlots([
+        { id: `slot-a-${Date.now()}`, color: COMPARE_SLOT_COLORS[0], result: resA },
+        { id: `slot-b-${Date.now()}`, color: COMPARE_SLOT_COLORS[1], result: resB },
+      ]);
+      setCompareMode(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const isStartHome = !result && !loading && !error;
+  const firstStartUrl = uploadedFile ? "" : parseMultiVideoUrls(bilibiliUrl)[0] || bilibiliUrl;
   const effectiveStartSource: SourceType = uploadedFile
     ? "upload"
-    : isYoutubeUrl(bilibiliUrl)
+    : isYoutubeUrl(firstStartUrl)
     ? "youtube"
     : "bilibili";
   void ytKeyRevision;
@@ -1401,7 +1513,7 @@ export default function App() {
     lang,
     sourceType: isStartHome ? effectiveStartSource : resolvedSidebarSource,
     sampleId,
-    urlInput: bilibiliUrl,
+    urlInput: isStartHome ? firstStartUrl : bilibiliUrl,
     uploadedFile,
     extraFiles,
     taxonomyId,
@@ -1546,13 +1658,21 @@ export default function App() {
               if (uploadedFile) {
                 setSourceType("upload");
                 void executeAnalyze({ sourceType: "upload", file: uploadedFile });
-              } else if (bilibiliUrl.trim()) {
-                const nextSrc: SourceType = isYoutubeUrl(bilibiliUrl) ? "youtube" : "bilibili";
-                setSourceType(nextSrc);
-                void executeAnalyze({ sourceType: nextSrc });
+              } else {
+                const multiUrls = parseMultiVideoUrls(bilibiliUrl);
+                if (multiUrls.length >= 2) {
+                  void handleRunMultiUrlFromStart(multiUrls);
+                } else if (bilibiliUrl.trim()) {
+                  const nextSrc: SourceType = isYoutubeUrl(bilibiliUrl) ? "youtube" : "bilibili";
+                  setSourceType(nextSrc);
+                  void executeAnalyze({ sourceType: nextSrc });
+                }
               }
             }}
             onLaunchSample={handleLaunchSampleFromStart}
+            onLaunchSampleCompare={() => {
+              void handleLaunchSampleCompare();
+            }}
           />
         </main>
       ) : (

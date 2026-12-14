@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
+  Layers,
   Loader2,
   Paperclip,
   Pencil,
@@ -25,8 +26,9 @@ import type {
   PresetsResponse,
 } from "../types";
 import { getCopy } from "../i18n";
+import { COMPARE_SLOT_COLORS, parseMultiVideoUrls } from "../lib/compareUtils";
 import { resolveSeriesColor } from "../lib/palette";
-import { cleanSampleTitle } from "../lib/studioHelpers";
+import { cleanSampleTitle, isYoutubeUrl } from "../lib/studioHelpers";
 
 interface StartHomeStageProps {
   lang: Lang;
@@ -60,6 +62,7 @@ interface StartHomeStageProps {
   onOpenServiceModal?: (tab?: "universal" | "service") => void;
   onSubmitStart: () => void;
   onLaunchSample: (sampleId: string, mode: "emotion" | "topic") => void;
+  onLaunchSampleCompare?: () => void;
 }
 
 export function StartHomeStage({
@@ -94,6 +97,7 @@ export function StartHomeStage({
   onOpenServiceModal,
   onSubmitStart,
   onLaunchSample,
+  onLaunchSampleCompare,
 }: StartHomeStageProps) {
   const isZh = lang === "zh";
   const t = getCopy(lang);
@@ -102,6 +106,10 @@ export function StartHomeStage({
   const [optionsOpen, setOptionsOpen] = useState(false);
 
   const totalFiles = (uploadedFile ? 1 : 0) + extraFiles.length;
+  const parsedUrls = uploadedFile ? [] : parseMultiVideoUrls(bilibiliUrl);
+  const isMultiUrl = parsedUrls.length >= 2;
+  const isCrossPlatform =
+    isMultiUrl && parsedUrls.some(isYoutubeUrl) && parsedUrls.some((u) => !isYoutubeUrl(u));
   const canSubmit = Boolean(bilibiliUrl.trim() || uploadedFile);
   const preflightReady = preflight ? preflight.ready : canSubmit;
   const hasMultiTrackFiles =
@@ -147,8 +155,8 @@ export function StartHomeStage({
             </h1>
             <p className="text-sm text-[var(--text-secondary)] max-w-[64ch] mx-auto">
               {isZh
-                ? "粘贴 B 站 / YouTube 链接，或拖入 XML、CSV、JSON、SRT、VTT 等多轨文件。"
-                : "Paste a Bilibili or YouTube link, or drop XML, CSV, JSON, SRT, or VTT multi-track files."}
+                ? "支持单条分析，或一次粘贴 2–5 条 B 站 / YouTube 链接跨平台同屏对比，也可拖入弹幕与字幕文件。"
+                : "Analyze one video, or paste 2–5 Bilibili & YouTube links (one per line) to compare across platforms."}
             </p>
           </div>
 
@@ -223,8 +231,8 @@ export function StartHomeStage({
               value={bilibiliUrl}
               placeholder={
                 isZh
-                  ? "粘贴 B 站 / YouTube 链接或 BV 号，也可拖入 XML / SRT / VTT / .info.json..."
-                  : "Paste a Bilibili / YouTube URL, or drop XML / SRT / VTT / .info.json files..."
+                  ? "粘贴 1 条或多条 B 站 / YouTube 链接（换行分隔即可跨平台对比），或拖入 XML / SRT / VTT 文件..."
+                  : "Paste 1 or more Bilibili / YouTube URLs (one per line to compare), or drop XML / SRT / VTT files..."
               }
               ariaDescribedBy={canSubmit ? "start-ready-strip" : "start-omnibox-hint"}
               clearLabel={isZh ? "清空输入" : "Clear input"}
@@ -233,6 +241,44 @@ export function StartHomeStage({
               onSubmitShortcut={onSubmitStart}
               onClear={() => onChangeBilibiliUrl("")}
             />
+
+            {/* Detected Multi-Video / Cross-Platform URL Chips */}
+            {isMultiUrl && (
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                {parsedUrls.map((u, idx) => {
+                  const color = COMPARE_SLOT_COLORS[idx % COMPARE_SLOT_COLORS.length];
+                  const letter = String.fromCharCode(65 + idx);
+                  const platLabel = isYoutubeUrl(u) ? "YouTube" : isZh ? "B站" : "Bilibili";
+                  const compactUrl = u.replace(/^https?:\/\/(www\.)?/i, "");
+                  return (
+                    <span
+                      key={`${u}-${idx}`}
+                      className="inline-flex items-center gap-1.5 text-[11px] pl-1.5 pr-2 py-0.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)] max-w-[230px]"
+                    >
+                      <span
+                        className="w-4 h-4 rounded-full text-[10px] font-bold text-white inline-flex items-center justify-center shrink-0"
+                        style={{ backgroundColor: color }}
+                      >
+                        {letter}
+                      </span>
+                      <span className="font-semibold shrink-0">{platLabel}</span>
+                      <span className="truncate text-[var(--text-muted)]">{compactUrl}</span>
+                      <button
+                        type="button"
+                        aria-label={isZh ? `移除 ${u}` : `Remove ${u}`}
+                        onClick={() => {
+                          const next = parsedUrls.filter((_, i) => i !== idx);
+                          onChangeBilibiliUrl(next.join("\n"));
+                        }}
+                        className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  );
+                })}
+              </div>
+            )}
 
             {/* Explicit Step-by-Step Preflight Status Strip */}
             {canSubmit && (
@@ -399,7 +445,17 @@ export function StartHomeStage({
                   className="pressable min-h-[48px] sm:min-h-[36px] px-4 py-1.5 rounded-full bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-35 text-[var(--accent-ink)] text-[13px] font-semibold inline-flex items-center gap-1.5 shadow-xs cursor-pointer disabled:cursor-not-allowed shrink-0"
                 >
                   <Play className="w-3.5 h-3.5 fill-current shrink-0" />
-                  <span>{t.runBtn}</span>
+                  <span>
+                    {isMultiUrl
+                      ? isCrossPlatform
+                        ? isZh
+                          ? `跨平台对比 ${parsedUrls.length} 条`
+                          : `Compare ${parsedUrls.length} (Cross-Platform)`
+                        : isZh
+                        ? `对比分析 ${parsedUrls.length} 条`
+                        : `Compare ${parsedUrls.length} Videos`
+                      : t.runBtn}
+                  </span>
                 </button>
               </div>
             </PromptComposerToolbar>
@@ -587,6 +643,16 @@ export function StartHomeStage({
                   </button>
                 );
               })}
+              {onLaunchSampleCompare && presets.samples.length >= 2 && (
+                <button
+                  type="button"
+                  onClick={onLaunchSampleCompare}
+                  className="pressable inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--accent-primary)] hover:border-[var(--accent-primary)] hover:text-[var(--accent-ink)] text-[var(--text-primary)] font-medium backdrop-blur-xs cursor-pointer transition-colors"
+                >
+                  <Layers className="w-3 h-3 shrink-0" />
+                  <span>{isZh ? "双视频对比体验" : "Try 2-Video Compare"}</span>
+                </button>
+              )}
             </div>
           )}
         </section>
