@@ -369,7 +369,7 @@ export function StartHomeStage({
                       ? "粘贴 B 站 / YouTube 链接或 BV 号，也可拖入 XML / SRT / VTT / .info.json..."
                       : "Paste a Bilibili or YouTube URL, or drop XML / SRT / VTT / .info.json files..."
                   }
-                  ariaDescribedBy={canSubmit ? "start-ready-strip" : "start-omnibox-hint"}
+                  ariaDescribedBy={canSubmit ? "start-ready-strip" : undefined}
                   clearLabel={isZh ? "清空输入" : "Clear input"}
                   canSubmit={canSubmit}
                   onChange={(val) => {
@@ -911,15 +911,6 @@ export function StartHomeStage({
             )}
           </PromptComposer>
           </div>
-
-          {!canSubmit && (
-            <p
-              id="start-omnibox-hint"
-              className="text-center text-xs text-[var(--text-muted)] !mt-2.5"
-            >
-              {t.startEmptyHint}
-            </p>
-          )}
 
           {/* Quiet single-line quick-try sample pills (replaces the removed 3-card gallery) */}
           {presets.samples.length > 0 && (
