@@ -32,6 +32,7 @@ import {
   runAnalyze,
   runBatchAnalyze,
   runDiscover,
+  runDiscoverCorpus,
   setStoredApiBase,
 } from "./apiClient";
 import { rescoreDemoSnapshot } from "./utils/clientCustomScore";
@@ -280,13 +281,16 @@ export default function App() {
         file: File | null;
         extraFiles?: File[];
       },
-      forcedTaxonomyId?: string
+      forcedTaxonomyId?: string,
+      customRowsOverride?: CustomTaxonomyRow[],
+      discoveryEngineOverride?: string
     ): Promise<AnalyzeResponse> => {
       const resolvedSource = resolveUrlSource(draft.sourceType, draft.url);
       const chosenTaxRaw = forcedTaxonomyId ?? taxonomyId;
+      const activeCustomRows = customRowsOverride ?? customRows;
       const effTax =
         chosenTaxRaw === "__auto__"
-          ? discoveryResult || customRows.length >= 2
+          ? discoveryResult || activeCustomRows.length >= 2
             ? "__custom__"
             : presets.taxonomies[0]?.id || "zh_danmaku_5"
           : chosenTaxRaw;
@@ -319,7 +323,7 @@ export default function App() {
         }
         const targetRows: CustomTaxonomyRow[] =
           effTax === "__custom__"
-            ? customRows
+            ? activeCustomRows
             : presetToCustomRows(
                 presets.taxonomies.find((tx) => tx.id === effTax) || presets.taxonomies[0]
               );
@@ -362,15 +366,16 @@ export default function App() {
       fd.append("align_comments", String(alignComments));
       fd.append("taxonomy_id", effTax);
       if (effTax === "__custom__") {
-        fd.append("custom_taxonomy_json", JSON.stringify(customRows));
+        fd.append("custom_taxonomy_json", JSON.stringify(activeCustomRows));
       }
       fd.append("bin_sec", binMode === "custom" ? binSecInput : "auto");
       fd.append("relative_progress", String(relativeProgress));
 
+      const activeDiscEngine = discoveryEngineOverride ?? discoveryResult?.engine;
       const effectiveBackend: BackendType =
         backend === "rule" &&
         effTax === "__custom__" &&
-        discoveryResult?.engine === "semantic" &&
+        activeDiscEngine === "semantic" &&
         health.backends.includes("semantic")
           ? "semantic"
           : backend === "semantic" && !health.backends.includes("semantic")
@@ -411,6 +416,82 @@ export default function App() {
       backend,
       modelName,
       apiBase,
+    ]
+  );
+
+  const discoverSharedTaxonomyForDrafts = useCallback(
+    async (
+      jobs: Array<{
+        sourceType: SourceType;
+        sampleId: string;
+        url: string;
+        file: File | null;
+      }>
+    ): Promise<{ rows: CustomTaxonomyRow[]; engine: string } | null> => {
+      if (!health?.capabilities?.corpus_discover) return null;
+      const urls: string[] = [];
+      const sampleIds: string[] = [];
+      const files: File[] = [];
+      for (const job of jobs) {
+        const resolved = resolveUrlSource(job.sourceType, job.url);
+        if ((resolved === "bilibili" || resolved === "youtube") && job.url.trim()) {
+          urls.push(job.url.trim());
+        } else if (resolved === "sample" && job.sampleId) {
+          sampleIds.push(job.sampleId);
+        } else if (resolved === "upload" && job.file) {
+          files.push(job.file);
+        }
+      }
+      if (!urls.length && !sampleIds.length && !files.length) return null;
+
+      const fd = new FormData();
+      if (urls.length) fd.append("urls_text", urls.join("\n"));
+      if (sampleIds.length) fd.append("sample_ids", sampleIds.join(","));
+      for (const f of files) {
+        fd.append("files", f);
+      }
+      fd.append("max_categories", String(discoverMaxCategories));
+      const discBackend = backend === "openai" ? "openai" : "auto";
+      fd.append("backend", discBackend);
+      if (discBackend === "openai") {
+        fd.append("api_base_url", extApiBaseUrl.trim());
+        fd.append("api_key", extApiKey.trim());
+        fd.append("model_name", extModelName.trim());
+        fd.append("api_protocol", extProtocol);
+        fd.append("auth_header", extAuthHeader);
+        if (extCustomHeaders.trim()) fd.append("custom_headers_json", extCustomHeaders.trim());
+      }
+      const ytKey = getSessionYoutubeApiKey();
+      if (ytKey) {
+        fd.append("youtube_api_key", ytKey);
+      }
+
+      const disc = await runDiscoverCorpus(apiBase, fd);
+      const mappedRows: CustomTaxonomyRow[] = disc.categories.map((c) => ({
+        label: c.label,
+        description: c.description,
+        examples: c.examples.join(", "),
+        color: c.color,
+        is_default: c.is_default,
+        estimated_hits: c.estimated_hits,
+        estimated_ratio: c.estimated_ratio,
+        sample_quotes: c.sample_quotes,
+      }));
+      setCustomRows(mappedRows);
+      setDiscoveryResult(disc);
+      return { rows: mappedRows, engine: disc.engine };
+    },
+    [
+      apiBase,
+      backend,
+      discoverMaxCategories,
+      extApiBaseUrl,
+      extApiKey,
+      extAuthHeader,
+      extCustomHeaders,
+      extModelName,
+      extProtocol,
+      health,
     ]
   );
 
@@ -681,8 +762,28 @@ export default function App() {
               extraFiles: [] as File[],
             })),
           ];
+          let compareTaxOverride: string | undefined;
+          let compareCustomRows: CustomTaxonomyRow[] | undefined;
+          let compareDiscEngine: string | undefined;
+          if (activeTaxonomy === "__auto__") {
+            const shared = await discoverSharedTaxonomyForDrafts(allJobs);
+            if (shared) {
+              compareTaxOverride = "__custom__";
+              compareCustomRows = shared.rows;
+              compareDiscEngine = shared.engine;
+            } else {
+              compareTaxOverride = presets.taxonomies[0]?.id || "zh_danmaku_5";
+            }
+          }
           const settled = await Promise.allSettled(
-            allJobs.map((job) => analyzeSingleDraft(job))
+            allJobs.map((job) =>
+              analyzeSingleDraft(
+                job,
+                compareTaxOverride,
+                compareCustomRows,
+                compareDiscEngine
+              )
+            )
           );
           const succeeded: CompareVideoSlot[] = [];
           const failures: string[] = [];
@@ -1143,6 +1244,7 @@ export default function App() {
       commitAnalysisResult,
       extraCompareDrafts,
       analyzeSingleDraft,
+      discoverSharedTaxonomyForDrafts,
     ]
   );
 
@@ -1439,14 +1541,33 @@ export default function App() {
     setError(null);
     setSelectedBin(null);
     try {
+      const jobs = cleanUrls.map((u) => ({
+        sourceType: (isYoutubeUrl(u) ? "youtube" : "bilibili") as SourceType,
+        sampleId,
+        url: u,
+        file: null,
+      }));
+      let compareTaxOverride: string | undefined;
+      let compareCustomRows: CustomTaxonomyRow[] | undefined;
+      let compareDiscEngine: string | undefined;
+      if (taxonomyId === "__auto__") {
+        const shared = await discoverSharedTaxonomyForDrafts(jobs);
+        if (shared) {
+          compareTaxOverride = "__custom__";
+          compareCustomRows = shared.rows;
+          compareDiscEngine = shared.engine;
+        } else {
+          compareTaxOverride = presets.taxonomies[0]?.id || "zh_danmaku_5";
+        }
+      }
       const settled = await Promise.allSettled(
-        cleanUrls.map((u) =>
-          analyzeSingleDraft({
-            sourceType: isYoutubeUrl(u) ? "youtube" : "bilibili",
-            sampleId,
-            url: u,
-            file: null,
-          })
+        jobs.map((job) =>
+          analyzeSingleDraft(
+            job,
+            compareTaxOverride,
+            compareCustomRows,
+            compareDiscEngine
+          )
         )
       );
       const succeeded: CompareVideoSlot[] = [];
@@ -1541,9 +1662,12 @@ export default function App() {
       setCompareMode(false);
       setSelectedBin(null);
 
+      const canCorpusDiscover = Boolean(health?.capabilities?.corpus_discover);
       const effTax =
         taxonomyId === "__auto__"
-          ? presets.taxonomies[0]?.id || "zh_danmaku_5"
+          ? canCorpusDiscover
+            ? "__auto__"
+            : presets.taxonomies[0]?.id || "zh_danmaku_5"
           : taxonomyId;
       const effBackend: BackendType = isUniversalAiActive
         ? "openai"
@@ -1560,7 +1684,9 @@ export default function App() {
         fd.append("files", f);
       }
       fd.append("taxonomy_id", effTax);
-      if (effTax === "__custom__") {
+      if (effTax === "__auto__") {
+        fd.append("max_categories", String(discoverMaxCategories));
+      } else if (effTax === "__custom__") {
         fd.append(
           "custom_taxonomy_json",
           JSON.stringify(
@@ -1600,6 +1726,9 @@ export default function App() {
       try {
         const res = await runBatchAnalyze(apiBase, fd);
         setBatchResult(res);
+        if (res.discovered_taxonomy) {
+          setDiscoveryResult(res.discovered_taxonomy);
+        }
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
       } finally {
@@ -1610,6 +1739,7 @@ export default function App() {
       apiBase,
       backend,
       customRows,
+      discoverMaxCategories,
       extApiBaseUrl,
       extApiKey,
       extAuthHeader,

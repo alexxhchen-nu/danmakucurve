@@ -477,15 +477,49 @@ export function BatchCorpusWorkspace({
           <div className="text-xl font-bold tabular-nums mt-1" style={{ color: domInk }}>
             {agg.dominant_label ? `${localizeLabel(agg.dominant_label, lang)} ${agg.dominant_pct}%` : "-"}
           </div>
-          <div className="text-[11px] text-[var(--text-secondary)] mt-1">
+          <div className="text-[11px] text-[var(--text-secondary)] mt-1 flex flex-wrap items-center gap-1.5">
             {(() => {
               const displayTax =
-                taxonomy.name === "zh_danmaku_5"
+                taxonomy.id === "auto_discovered_corpus" ||
+                taxonomy.id === "auto_discovered" ||
+                taxonomy.name === "auto_discovered_corpus"
+                  ? isZh
+                    ? `自动识别 (${taxonomy.labels.length} 类)`
+                    : `Auto-Discovered (${taxonomy.labels.length})`
+                  : taxonomy.id === "custom_web_taxonomy" || taxonomy.name === "custom_web_taxonomy"
+                  ? isZh
+                    ? "自定义词表"
+                    : "Custom"
+                  : taxonomy.name === "zh_danmaku_5"
                   ? isZh
                     ? "基础五情绪"
                     : "5 Basic"
                   : taxonomy.name;
-              return isZh ? `词表：${displayTax}` : `Taxonomy: ${displayTax}`;
+              const discEngine = batch.discovered_taxonomy?.engine;
+              const engineLabel =
+                discEngine === "semantic"
+                  ? isZh
+                    ? "语义向量"
+                    : "Semantic"
+                  : discEngine === "openai"
+                  ? isZh
+                    ? "AI 模型"
+                    : "AI Model"
+                  : discEngine === "rule"
+                  ? isZh
+                    ? "规则聚类"
+                    : "Rule Cluster"
+                  : null;
+              return (
+                <>
+                  <span>{isZh ? `词表：${displayTax}` : `Taxonomy: ${displayTax}`}</span>
+                  {engineLabel && (
+                    <span className="px-1.5 py-0.5 rounded-md bg-[var(--bg-subtle)] border border-[var(--border-hairline)] text-[10px] text-[var(--text-secondary)]">
+                      {engineLabel}
+                    </span>
+                  )}
+                </>
+              );
             })()}
           </div>
         </div>

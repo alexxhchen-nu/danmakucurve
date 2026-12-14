@@ -201,6 +201,33 @@ export async function runDiscover(base: string, formData: FormData): Promise<Dis
   return (await res.json()) as DiscoverResponse;
 }
 
+export async function runDiscoverCorpus(
+  base: string,
+  formData: FormData
+): Promise<DiscoverResponse> {
+  const signal =
+    typeof AbortSignal !== "undefined" && "timeout" in AbortSignal
+      ? AbortSignal.timeout(120000)
+      : undefined;
+  const res = await fetch(buildUrl(base, "/api/discover/corpus"), {
+    method: "POST",
+    headers: buildServiceAuthHeaders(),
+    body: formData,
+    signal,
+  });
+  if (!res.ok) {
+    let detail = `HTTP ${res.status}`;
+    try {
+      const errJson = await res.json();
+      if (errJson?.detail) detail = String(errJson.detail);
+    } catch {
+      // ignore json parse failure
+    }
+    throw new Error(detail);
+  }
+  return (await res.json()) as DiscoverResponse;
+}
+
 export async function runBatchAnalyze(
   base: string,
   formData: FormData

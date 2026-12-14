@@ -36,6 +36,16 @@
 </p>
 
 <details>
+<summary><strong>View Multi-Video Compare &amp; Batch Corpus Workspace previews</strong></summary>
+<br/>
+<p><strong>Multi-Video Cross-Platform Compare (2–5 Videos)</strong></p>
+<img src="docs/studio_compare_preview.png" alt="DanmakuCurve Multi-Video Compare Workspace overlaying 3 bundled non-political samples onto a unified 0%–100% timeline with Steep KPI cards" width="100%">
+<br/><br/>
+<p><strong>Batch Corpus Mode (10–100+ Videos · P25–P75 IQR Band · Corpus Auto-Discovery)</strong></p>
+<img src="docs/studio_batch_preview.png" alt="DanmakuCurve Batch Corpus Workspace with auto-discovered unified taxonomy, mean curve over shaded P25–P75 IQR band, and queue table" width="100%">
+</details>
+
+<details>
 <summary><strong>View sample emotion curve output (BV1JjZsYHEHE · 360 comments · 5s bins)</strong></summary>
 <br/>
 <img src="docs/example_curve.png" alt="Example emotion curve for BV1JjZsYHEHE showing Joy, Surprise, Moved, Anger curves over total comment bars" width="100%">
@@ -52,7 +62,7 @@
 
 | Track | Best For | Start in 30 Seconds |
 |---|---|---|
-| **Online Studio** | Non-developers, quick exploration, zero install | Open **[danmakucurve-studio.pages.dev](https://danmakucurve-studio.pages.dev)** — monochrome light-only Editing Desk over a subtle interactive danmaku backdrop, with keyless YouTube & Bilibili URL analysis, Multi-Video Compare (2–5 videos cross-platform overlay on unified `0%–100%` progress timeline & cross-video summary CSV export), smooth KDE Hills curves, directional height/width resize handles, dual-thumb time-range slider, expandable diagnostics, and PNG/CSV/JSON export |
+| **Online Studio** | Non-developers, quick exploration, zero install | Open **[danmakucurve-studio.pages.dev](https://danmakucurve-studio.pages.dev)** — monochrome light-only Editing Desk over a subtle interactive danmaku backdrop, with keyless YouTube & Bilibili URL analysis, Multi-Video Compare (2–5 videos cross-platform overlay on unified `0%–100%` progress timeline), **Batch Corpus Mode (10–100+ videos with mean + P25–P75 IQR band, corpus-wide unified emotion auto-discovery `/api/discover/corpus`, and ZIP package export)**, smooth KDE Hills curves, directional height/width resize handles, dual-thumb time-range slider, and PNG/CSV/JSON export |
 | **Local / Colab / Modal Engine** | High-throughput local runs, BGE/MinILM semantic auto-discovery, Qwen GPU, or External LLM API | Run `uvx --from "danmakucurve[api,discover,youtube]" danmakucurve-api --port 8000`, deploy `modal_app.py`, or launch free Colab T4 GPU via [docs/web-deploy.md](docs/web-deploy.md) |
 | **CLI & Python** | Batch studies, proportion calibration, cross-genre validation | `uvx danmakucurve --help` or `pip install danmakucurve` |
 
@@ -100,7 +110,7 @@ danmakucurve-validate evaluate --csv output/annotation_completed.csv
 # Classic Gradio Web UI (or double-click launch_web.bat / launch_web.command)
 uvx --from "danmakucurve[web]" danmakucurve-web
 
-# Full offline test suite (177 tests)
+# Full offline test suite (183 tests)
 pytest tests -v
 ```
 
@@ -153,7 +163,7 @@ flowchart LR
 
 | 方式 | 适合人群 | 30 秒上手 |
 |---|---|---|
-| **在线 Studio 工作台** | 非技术用户、快速体验、零安装 | 直接打开 **[danmakucurve-studio.pages.dev](https://danmakucurve-studio.pages.dev)**，采用高对比极简黑白工作台搭配 SPEED 高饱和山丘曲线，免配置贴入 B 站 / YouTube 链接即可单条精看或同屏对比 2–5 条跨平台视频（统一 `0%–100%` 进度时间轴叠加与汇总 CSV 导出），支持左右双栏展开折叠（`[` / `]`）、方向拖拽调高调宽、双滑块时间轴、可展开概览诊断与 PNG/CSV/JSON 导出 |
+| **在线 Studio 工作台** | 非技术用户、快速体验、零安装 | 直接打开 **[danmakucurve-studio.pages.dev](https://danmakucurve-studio.pages.dev)**，采用高对比极简黑白工作台搭配 SPEED 高饱和山丘曲线，免配置贴入 B 站 / YouTube 链接即可单条精看、同屏对比 2–5 条跨平台视频，或运行 **10–100+ 批量语料聚合（含 `P25–P75` 四分位带、跨视频统一自动归纳情绪词表 `/api/discover/corpus` 与整包 ZIP 导出）**，支持左右双栏展开折叠（`[` / `]`）、方向拖拽调高调宽、双滑块时间轴、可展开概览诊断与 PNG/CSV/JSON/ZIP 导出 |
 | **连接本机 / Colab / Modal 引擎** | 大规模本地分析、语义自动识别、跑 Qwen 或外部大模型 | 本机运行 `uvx --from "danmakucurve[api,discover,youtube]" danmakucurve-api --port 8000`，部署 `modal_app.py`，或按 [部署手册](docs/web-deploy.md) 一键启动免费 Colab T4 GPU |
 | **命令行与 Python** | 论文级批量分析、比例校准、跨垂类验证 | `uvx danmakucurve --help` 或 `pip install danmakucurve` |
 
@@ -175,8 +185,8 @@ danmakucurve --input comments.csv --taxonomy classroom_feedback --relative-progr
 danmakucurve --batch data/sample_BV1JjZsYHEHE.xml data/sample_BV1614y197xJ.xml --proportion --show-neutral --resume
 ```
 
-- 默认采用「规则 + 词表」毫秒级离线运行；加 `--llm` 启用本地 Qwen 软概率标注，加 `--vllm` 启用前缀缓存批量推理，或在 Studio 工作台切换「默认情绪 / 自动识别 / 手动」，也可通过「接入模型与算力」填入 DeepSeek / Gemini / OpenAI / OpenRouter 等任意兼容接口（API Key 仅存当前页面内存，绝不落盘）。
-- 本地完整离线测试：`pytest tests -v`（177 项全过）。
+- 默认采用「规则 + 词表」毫秒级离线运行；加 `--llm` 启用本地 Qwen 软概率标注，加 `--vllm` 启用前缀缓存批量推理，或在 Studio 工作台切换「基础五情绪 / 自动识别 / 自定义」，也可通过「接入模型与算力」填入 DeepSeek / Gemini / OpenAI / OpenRouter 等任意兼容接口（API Key 仅存当前页面内存，绝不落盘）。
+- 本地完整离线测试：`pytest tests -v`（183 项全过）。
 
 ### 3. 适用范围与已知局限
 

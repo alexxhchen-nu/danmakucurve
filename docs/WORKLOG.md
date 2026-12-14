@@ -4,6 +4,20 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-14T07:12:00-06:00` — Corpus-Level Auto-Discovery (`POST /api/discover/corpus`), Docs Sync & Fresh Studio Previews (Pushed & Live)
+
+- **Changes (pushed to `main`, verified offline + Chrome CDP + live Modal)**:
+  - **Backend (`api.py`, `DanmakuCurve.ipynb`)**: Added `capabilities.corpus_discover: true` to `/api/health`, fixed list `examples` handling in `_resolve_taxonomy`, added balanced `_pool_corpus_items` + `_taxonomy_from_discovered`, extracted shared `_collect_batch_targets`/`_fetch_batch_targets`, implemented `POST /api/discover/corpus`, and added `taxonomy_id="__auto__"` two-phase corpus discovery + `discovered_taxonomy` payload in `POST /api/batch`.
+  - **Frontend (`web/`)**: Added `runDiscoverCorpus` (`apiClient.ts`), `corpus_discover` / `discovered_taxonomy` types (`types.ts`), shared corpus discovery in `executeAnalyze`, `handleRunMultiUrlFromStart`, and `executeBatchAnalyze` (`App.tsx`), localized `auto_discovered_corpus` badge + engine chip (`BatchCorpusWorkspace.tsx`), and multi/batch Auto-Detect tooltip (`StartHomeStage.tsx`).
+  - **Docs & Previews**: Captured `1440x900 @ 2x` Light-mode screenshots using the 3 bundled non-political samples (`docs/studio_preview.png`, `docs/studio_compare_preview.png`, `docs/studio_batch_preview.png`), checked off Step 2 in `docs/scaling-roadmap.md`, and updated `README.md`.
+- **Verification**:
+  - `.venv\Scripts\python.exe make_notebook.py` -> exit `0`.
+  - `web/` `mise x -- npm run build` (`tsc -b && vite build`) -> `0` errors (`3280` modules).
+  - `.venv\Scripts\python.exe -m pytest tests -q --tb=short --no-header` -> **183 passed**.
+  - `mise x -- openspec validate --all --strict` -> **13 passed, 0 failed**.
+
+---
+
 ## `2026-12-14T03:35:00-06:00` — Patch Release `v1.6.1` (Bilibili `412` Resilience, Batch Pacing & Typography Unification)
 
 - **Base Pushed Commits & Release**:

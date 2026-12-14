@@ -1,7 +1,7 @@
 # HANDOFF.md — Live Session Handoff
 
-- **Last Updated**: `2026-12-14T03:35:00-06:00`
-- **Branch / Sync**: `main` (`v1.6.1`: Bilibili `412` resilience + batch pacing `7265ea5`, batch composer alignment `4fe6f44`, and unified typography `1df7d49`)
+- **Last Updated**: `2026-12-14T07:12:00-06:00`
+- **Branch / Sync**: `main` (pushed on `main`: Corpus-Level Auto-Discovery + `README.md` / `scaling-roadmap.md` sync & 3 fresh `1440x900 @ 2x` Studio previews; last PyPI/GitHub release tag `v1.6.1` at `9ad8cb1`)
 - **Latest Live Release**: `v1.6.1` (tag `v1.6.1`; Modal cloud backend synced on `1.6.1` with `POST /api/batch` and Bilibili `412` fallback)
   - Online Studio: https://danmakucurve-studio.pages.dev
   - Default Live Cloud Backend (Modal): https://alexxhchen-nu--danmakucurve-api-danmakuapiservice-serve.us-east.modal.run (`version: "1.6.1"`, deployed with `$env:MODAL_SECRET_NAME="danmakucurve-youtube"`, `capabilities: {multitrack: true, youtube_keyless: true, youtube_server_key: true, youtube_api: true, batch: true}`)
@@ -9,13 +9,19 @@
   - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.6.1
   - User Tutorial & Specs: `docs/tutorial.md`, `docs/web-deploy.md`, `docs/README.md`, `DESIGN.md`, `docs/releases/v1.6.1.md`, `docs/specs/0001-dynamic-category-discovery.md`, `docs/specs/0002-youtube-text-alignment-rfc.md`, `docs/dynamic-discovery-flow.html`
 - **Verification Baseline**:
-  - Offline tests: **180 / 180 passed** (`.venv\Scripts\python.exe -m pytest tests -q --tb=short --no-header`, including `test_bilibili_fetch_xml_cdn_fallback_on_412` and `test_format_bilibili_fetch_error_412`)
+  - Offline tests: **183 / 183 passed** (`.venv\Scripts\python.exe -m pytest tests -q --tb=short --no-header`, including `test_health_reports_corpus_discover_capability`, `test_api_discover_corpus`, and `test_api_batch_auto_discover`)
   - Design Spec Lint: `npx @google/design.md lint DESIGN.md` **passed (exit 0)**
-  - Frontend build & audit: `web/` (`tsc -b && vite build` on Vite `8.4.2` / TS `7.0.2`) zero errors (`index.js` `147.74 kB` gzip + async `echarts.js` `199.03 kB` gzip + `EmotionChart.js` `4.34 kB` gzip); `npm audit --omit=dev` **0 vulnerabilities** (`echarts` `6.1.0`); Lighthouse **Accessibility 100 / Best Practices 100 / SEO 100 / Agentic Browsing 100** on both Desktop (`1440x900`) and Mobile (`390x844`, `0` undersized `<48x48` controls)
+  - Frontend build & audit: `web/` (`tsc -b && vite build` on Vite `8.4.2` / TS `7.0.2`) zero errors (`index.js` `149.04 kB` gzip + async `echarts.js` `199.03 kB` gzip + `EmotionChart.js` `8.21 kB` gzip); `npm audit --omit=dev` **0 vulnerabilities** (`echarts` `6.1.0`); Lighthouse **Accessibility 100 / Best Practices 100 / SEO 100 / Agentic Browsing 100** on both Desktop (`1440x900`) and Mobile (`390x844`, `0` undersized `<48x48` controls)
   - OpenSpec: **13 / 13 main specs passed** (`openspec validate --all --strict`, with `2026-12-13-youtube-multitrack-text` archived and `youtube-multitrack-overlay` merged)
   - GitHub Actions CI: Python 3.10, 3.11, 3.12 passing (`49075479120`); PyPI OIDC Trusted Publisher (`pypi` environment) verified live across `v1.1.0`..`v1.4.3` (`49075583852`)
 
 ## 1. What Is Complete & Shipped
+
+- **Corpus-Level Unified Auto-Discovery, Docs Sync & Fresh Studio Previews (pushed on `main`)**:
+  - **Backend (`api.py`)**: Exposed `capabilities.corpus_discover: true` on `/api/health`, fixed `examples` list handling in `_resolve_taxonomy`, added balanced `_pool_corpus_items` + `_taxonomy_from_discovered`, extracted shared `_collect_batch_targets`/`_fetch_batch_targets`, implemented `POST /api/discover/corpus`, and upgraded `POST /api/batch` to support `taxonomy_id="__auto__"` returning `discovered_taxonomy` (and upgrading `"rule"` -> `"semantic"` when fastembed discovery is used).
+  - **Frontend (`web/`)**: Added `runDiscoverCorpus` (`apiClient.ts`) and `HealthCapabilities.corpus_discover` / `BatchAnalyzeResponse.discovered_taxonomy` (`types.ts`); wired `discoverSharedTaxonomyForDrafts` into both Multi-Video Compare flows (`executeAnalyze` and `handleRunMultiUrlFromStart`) and `__auto__` support into `executeBatchAnalyze` (`App.tsx`); localized `auto_discovered_corpus` badge + discovery engine chip in `BatchCorpusWorkspace.tsx`; updated multi/batch Auto-Detect tooltip in `StartHomeStage.tsx`.
+  - **Screenshots & Docs**: Captured 3 fresh `1440x900 @ 2x` Light-mode non-political Studio screenshots (`docs/studio_preview.png`, `docs/studio_compare_preview.png`, `docs/studio_batch_preview.png`), checked off Step 2 in `docs/scaling-roadmap.md`, and updated `README.md` with Compare/Batch preview gallery and capability descriptions.
+  - **Verification**: Offline `183 / 183` pytest, `13 / 13` strict OpenSpec, `web/` `tsc -b && vite build` (`0` errors), and `DanmakuCurve.ipynb` rebuilt via `make_notebook.py`.
 
 - **v1.6.1 Patch Release — Bilibili `412` Resilience & Typography Unification (`4fe6f44..v1.6.1`)**:
   - **Bilibili `HTTP 412` Fallback, Cache & Batch Pacing (`7265ea5`)**: Added `Chrome/131` browser headers, `412`/`429`/`503` backoff retries, and `comment.bilibili.com/{cid}.xml` CDN fallback in `danmaku.py`; added 15-min TTL cache `_BILI_XML_CACHE`, `Semaphore(2)` + `0.35s` pacing for uncached batch fetches, and clear `412` error messaging in `api.py`; added clean empty-state panel in `BatchCorpusWorkspace.tsx`. Live Modal `/api/batch` verified `3 / 3` Bilibili videos (`3,000` comments).

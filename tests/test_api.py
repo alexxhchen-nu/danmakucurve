@@ -934,6 +934,65 @@ def test_format_bilibili_fetch_error_412():
     assert other == "Failed to fetch Bilibili danmaku: not found"
 
 
+def test_health_reports_corpus_discover_capability():
+    r = client.get("/api/health")
+    assert r.status_code == 200
+    caps = r.json().get("capabilities", {})
+    assert caps.get("batch") is True
+    assert caps.get("corpus_discover") is True
+
+
+def test_api_discover_corpus():
+    r = client.post(
+        "/api/discover/corpus",
+        data={
+            "sample_ids": "sample_cat_house,sample_mountain_water",
+            "max_categories": "4",
+            "backend": "rule",
+        },
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["engine"] in {"rule", "semantic"}
+    assert 3 <= len(body["categories"]) <= 5
+    assert body["categories"][-1]["is_default"] is True
+    assert body["source"]["source_type"] == "corpus"
+    assert body["source"]["n_videos"] == 2
+    assert body["source"]["total_pooled"] > 0
+
+
+def test_api_batch_auto_discover():
+    r = client.post(
+        "/api/batch",
+        data={
+            "sample_ids": "sample_cat_house,sample_mountain_water",
+            "taxonomy_id": "__auto__",
+            "max_categories": "4",
+            "backend": "rule",
+        },
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["meta"]["taxonomy"]["id"] == "auto_discovered_corpus"
+    labels = body["meta"]["taxonomy"]["labels"]
+    assert 3 <= len(labels) <= 5
+    assert body["discovered_taxonomy"] is not None
+    assert body["discovered_taxonomy"]["source"]["n_videos"] == 2
+
+    agg = body["corpus_aggregate"]
+    assert agg["n_total"] == 2
+    assert agg["n_succeeded"] == 2
+    assert agg["n_failed"] == 0
+    assert "__total__" in agg["series"]
+    for lab in labels:
+        assert lab in agg["series"]
+    for vid in body["videos"]:
+        assert vid["status"] == "ok"
+        for lab in labels:
+            assert lab in vid["series"]
+
+
+
 
 
 

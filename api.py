@@ -424,11 +424,16 @@ def _resolve_taxonomy(taxonomy_id: str, custom_taxonomy_json: Optional[str]):
         normalized = []
         for row in rows:
             if isinstance(row, dict):
+                raw_ex = row.get("examples", "")
+                if isinstance(raw_ex, (list, tuple)):
+                    ex_str = ", ".join(str(x).strip() for x in raw_ex if str(x).strip())
+                else:
+                    ex_str = str(raw_ex).strip()
                 normalized.append(
                     [
                         str(row.get("label", "")).strip(),
                         str(row.get("description", "")).strip(),
-                        str(row.get("examples", "")).strip(),
+                        ex_str,
                         str(row.get("color", "")).strip(),
                     ]
                 )
@@ -444,6 +449,49 @@ def _resolve_taxonomy(taxonomy_id: str, custom_taxonomy_json: Optional[str]):
 
 _ALLOWED_UPLOAD_EXTS = {".xml", ".csv", ".jsonl", ".ndjson", ".json", ".srt", ".vtt"}
 _YOUTUBE_URL_RE = re.compile(r"(?:^https?://)?(?:www\.|m\.)?(?:youtube\.com/|youtu\.be/)", re.IGNORECASE)
+
+
+def _pool_corpus_items(fetched_ok: list[dict], max_total: int = 3000) -> list[tuple[float, str]]:
+    """Sample balanced, evenly-spaced items across fetched videos for corpus-level discovery."""
+    if not fetched_ok:
+        return []
+    n_vids = len(fetched_ok)
+    per_video = max(60, min(600, max_total // max(1, n_vids)))
+    pooled: list[tuple[float, str]] = []
+    for entry in fetched_ok:
+        items = entry.get("items") or []
+        n = len(items)
+        if n <= per_video:
+            pooled.extend(items)
+        else:
+            pooled.extend(items[int(i * n / per_video)] for i in range(per_video))
+        if len(pooled) >= max_total:
+            return pooled[:max_total]
+    return pooled[:max_total]
+
+
+def _taxonomy_from_discovered(disc: dict, taxonomy_name: str = "auto_discovered_corpus"):
+    """Build a Taxonomy object directly from a discover_taxonomy() response dict."""
+    norm_rows = []
+    for cat in disc.get("categories") or []:
+        exs = cat.get("examples") or []
+        if isinstance(exs, (list, tuple)):
+            ex_str = ", ".join(str(x).strip() for x in exs if str(x).strip())
+        else:
+            ex_str = str(exs).strip()
+        norm_rows.append(
+            [
+                str(cat.get("label", "")).strip(),
+                str(cat.get("description", "")).strip(),
+                ex_str,
+                str(cat.get("color", "")).strip(),
+            ]
+        )
+    return build_taxonomy_from_rows(
+        taxonomy_name,
+        norm_rows,
+        default_label=disc.get("default_label"),
+    )
 
 
 def _normalize_url_source_type(source_type: str, url: Optional[str]) -> str:
@@ -647,6 +695,7 @@ def create_app() -> FastAPI:
                 "youtube_server_key": bool(os.environ.get("DANMAKUCURVE_YOUTUBE_API_KEY", "").strip()),
                 "youtube_api": True,
                 "batch": True,
+                "corpus_discover": True,
             },
         }
 
@@ -1333,39 +1382,11 @@ def create_app() -> FastAPI:
 
         return response_payload
 
-    @app.post("/api/batch")
-    async def analyze_batch(
-        request: Request,
-        urls_text: str = Form(""),
-        sample_ids: str = Form(""),
-        files: Optional[list[UploadFile]] = File(None),
-        taxonomy_id: str = Form("zh_danmaku_5"),
-        custom_taxonomy_json: Optional[str] = Form(None),
-        backend: str = Form("rule"),
-        model_name: Optional[str] = Form(None),
-        api_base_url: Optional[str] = Form(None),
-        api_key: Optional[str] = Form(None),
-        api_protocol: str = Form("auto"),
-        auth_header: str = Form("auto"),
-        custom_headers_json: Optional[str] = Form(None),
-        lang: str = Form("auto"),
-        youtube_api_key: Optional[str] = Form(None),
-        n_progress_bins: int = Form(20),
-    ):
-        _enforce_rate_limit(request)
-        t0 = time.perf_counter()
-
-        taxonomy = _resolve_taxonomy(taxonomy_id, custom_taxonomy_json)
-        labels_list = list(taxonomy.labels)
-        backend_clean = (backend or "rule").strip().lower()
-        if backend_clean not in {"rule", "semantic", "hf", "vllm", "openai"}:
-            raise HTTPException(status_code=400, detail=f"Unsupported backend: {backend_clean!r}")
-
-        n_bins = max(10, min(50, int(n_progress_bins or 20)))
-        step = 100.0 / n_bins
-        progress_labels = [f"{int(round(i * step))}%" for i in range(n_bins)]
-
-        # Collect deduplicated targets while preserving user order: samples -> urls -> uploaded files
+    async def _collect_batch_targets(
+        urls_text: str,
+        sample_ids: str,
+        files: Optional[list[UploadFile]],
+    ) -> list[dict]:
         targets: list[dict] = []
         seen_keys: set[str] = set()
 
@@ -1399,13 +1420,41 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=400, detail="请至少提供 1 条链接、样例或本地文件。")
         if len(targets) > 100:
             raise HTTPException(status_code=400, detail=f"单次批量分析最多支持 100 条（当前 {len(targets)} 条）。")
+        return targets
 
+    def _make_batch_error_item(order_idx: int, spec: dict, error_msg: str) -> dict:
+        return {
+            "index": order_idx,
+            "status": "error",
+            "title": spec.get("filename") or spec.get("url") or spec.get("ref") or f"Item {order_idx + 1}",
+            "platform": spec["kind"],
+            "source_ref": spec.get("ref", ""),
+            "source_format": None,
+            "total": 0,
+            "duration_sec": 0.0,
+            "duration_str": "-",
+            "counts": {},
+            "ratios": {},
+            "dominant_label": "",
+            "dominant_pct": 0.0,
+            "peak_progress_pct": 0,
+            "peak_time_label": "-",
+            "peak_quote": "",
+            "series": {},
+            "error": error_msg,
+        }
+
+    async def _fetch_batch_targets(
+        targets: list[dict],
+        *,
+        clean_yt_key: str,
+        eff_yt_endpoint: str,
+        lang: str,
+    ) -> tuple[list[dict], list[dict]]:
         sem = asyncio.Semaphore(4)
         bili_sem = asyncio.Semaphore(2)
-        eff_yt_endpoint = YOUTUBE_COMMENT_THREADS_URL
-        clean_yt_key = (youtube_api_key or "").strip()
 
-        async def _process_one(order_idx: int, spec: dict) -> dict:
+        async def _fetch_one(order_idx: int, spec: dict) -> dict:
             kind = spec["kind"]
             async with sem:
                 try:
@@ -1463,11 +1512,259 @@ def create_app() -> FastAPI:
                     if not items:
                         raise ValueError("No valid comments found in input.")
                     _enforce_comment_limit(items)
+                    return {
+                        "ok": True,
+                        "order_idx": order_idx,
+                        "kind": kind,
+                        "items": items,
+                        "bundle": bundle,
+                        "resolved_title": resolved_title,
+                        "source_format": source_format,
+                        "source_ref": source_ref,
+                    }
+                except HTTPException as exc:
+                    return {
+                        "ok": False,
+                        "order_idx": order_idx,
+                        "error_item": _make_batch_error_item(order_idx, spec, str(exc.detail)),
+                    }
+                except Exception as exc:
+                    return {
+                        "ok": False,
+                        "order_idx": order_idx,
+                        "error_item": _make_batch_error_item(order_idx, spec, str(exc)),
+                    }
 
+        outcomes = await asyncio.gather(
+            *[_fetch_one(idx, spec) for idx, spec in enumerate(targets)]
+        )
+        ok_fetched = [o for o in outcomes if o["ok"]]
+        failed_items = [o["error_item"] for o in outcomes if not o["ok"]]
+        return ok_fetched, failed_items
+
+    @app.post("/api/discover/corpus")
+    async def discover_corpus_endpoint(
+        request: Request,
+        urls_text: str = Form(""),
+        sample_ids: str = Form(""),
+        files: Optional[list[UploadFile]] = File(None),
+        max_categories: int = Form(5),
+        engine: Optional[str] = Form(None),
+        backend: str = Form("auto"),
+        model_name: Optional[str] = Form(None),
+        api_base_url: Optional[str] = Form(None),
+        api_key: Optional[str] = Form(None),
+        api_protocol: str = Form("auto"),
+        auth_header: str = Form("auto"),
+        custom_headers_json: Optional[str] = Form(None),
+        lang: str = Form("auto"),
+        youtube_api_key: Optional[str] = Form(None),
+    ):
+        _enforce_rate_limit(request)
+        t0 = time.perf_counter()
+        if not (2 <= int(max_categories) <= 10):
+            raise HTTPException(status_code=400, detail="max_categories must be between 2 and 10.")
+
+        chosen_engine = (engine if engine is not None else backend or "auto").strip().lower()
+        if chosen_engine not in {"auto", "semantic", "rule", "openai", "hf", "vllm"}:
+            raise HTTPException(status_code=400, detail=f"Unsupported discovery engine: {chosen_engine!r}")
+
+        targets = await _collect_batch_targets(urls_text, sample_ids, files)
+        ok_fetched, failed_items = await _fetch_batch_targets(
+            targets,
+            clean_yt_key=(youtube_api_key or "").strip(),
+            eff_yt_endpoint=YOUTUBE_COMMENT_THREADS_URL,
+            lang=lang,
+        )
+        if not ok_fetched:
+            first_err = failed_items[0]["error"] if failed_items else "No valid comments found in any target."
+            raise HTTPException(status_code=400, detail=first_err)
+
+        pooled = _pool_corpus_items(ok_fetched, max_total=3000)
+        if not pooled:
+            raise HTTPException(status_code=400, detail="No valid comments found in the selected corpus.")
+
+        eff_disc_base, eff_disc_key, eff_disc_model = (
+            _resolve_openai_creds(api_base_url, api_key, model_name)
+            if chosen_engine == "openai"
+            else (api_base_url, api_key, model_name)
+        )
+        corpus_title = f"Corpus ({len(ok_fetched)} videos)"
+
+        def _run_corpus_disc():
+            with DanmakuCache(_resolve_cache_path()) as cache_db:
+                return discover_taxonomy(
+                    pooled,
+                    title=corpus_title,
+                    max_categories=int(max_categories),
+                    engine=chosen_engine,
+                    backend=chosen_engine,
+                    api_base_url=eff_disc_base,
+                    api_key=eff_disc_key,
+                    model_name=eff_disc_model,
+                    api_protocol=api_protocol,
+                    auth_header=auth_header,
+                    custom_headers=custom_headers_json,
+                    lang=lang,
+                    cache=cache_db,
+                )
+
+        try:
+            disc = await run_in_threadpool(_run_corpus_disc)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            msg = str(exc)
+            status = 503 if chosen_engine == "semantic" or "fastembed" in msg.lower() else 502
+            raise HTTPException(status_code=status, detail=msg) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"Corpus category discovery failed: {exc}") from exc
+
+        disc["source"] = {
+            "title": corpus_title,
+            "source_type": "corpus",
+            "n_videos": len(ok_fetched),
+            "n_failed": len(failed_items),
+            "total_pooled": len(pooled),
+        }
+        disc["elapsed_sec"] = round(time.perf_counter() - t0, 3)
+        return disc
+
+    @app.post("/api/batch")
+    async def analyze_batch(
+        request: Request,
+        urls_text: str = Form(""),
+        sample_ids: str = Form(""),
+        files: Optional[list[UploadFile]] = File(None),
+        taxonomy_id: str = Form("zh_danmaku_5"),
+        custom_taxonomy_json: Optional[str] = Form(None),
+        max_categories: int = Form(5),
+        discover_engine: Optional[str] = Form(None),
+        backend: str = Form("rule"),
+        model_name: Optional[str] = Form(None),
+        api_base_url: Optional[str] = Form(None),
+        api_key: Optional[str] = Form(None),
+        api_protocol: str = Form("auto"),
+        auth_header: str = Form("auto"),
+        custom_headers_json: Optional[str] = Form(None),
+        lang: str = Form("auto"),
+        youtube_api_key: Optional[str] = Form(None),
+        n_progress_bins: int = Form(20),
+    ):
+        _enforce_rate_limit(request)
+        t0 = time.perf_counter()
+
+        is_auto_discover = taxonomy_id == "__auto__"
+        if is_auto_discover:
+            if not (2 <= int(max_categories) <= 10):
+                raise HTTPException(status_code=400, detail="max_categories must be between 2 and 10.")
+            taxonomy = None
+        else:
+            taxonomy = _resolve_taxonomy(taxonomy_id, custom_taxonomy_json)
+
+        backend_clean = (backend or "rule").strip().lower()
+        if backend_clean not in {"rule", "semantic", "hf", "vllm", "openai"}:
+            raise HTTPException(status_code=400, detail=f"Unsupported backend: {backend_clean!r}")
+
+        if discover_engine is not None:
+            disc_engine_clean = discover_engine.strip().lower()
+            if disc_engine_clean not in {"auto", "semantic", "rule", "openai", "hf", "vllm"}:
+                raise HTTPException(status_code=400, detail=f"Unsupported discovery engine: {disc_engine_clean!r}")
+        else:
+            disc_engine_clean = "openai" if backend_clean == "openai" else "auto"
+
+        n_bins = max(10, min(50, int(n_progress_bins or 20)))
+        step = 100.0 / n_bins
+        progress_labels = [f"{int(round(i * step))}%" for i in range(n_bins)]
+
+        targets = await _collect_batch_targets(urls_text, sample_ids, files)
+        ok_fetched, failed_videos = await _fetch_batch_targets(
+            targets,
+            clean_yt_key=(youtube_api_key or "").strip(),
+            eff_yt_endpoint=YOUTUBE_COMMENT_THREADS_URL,
+            lang=lang,
+        )
+
+        discovered_taxonomy = None
+        effective_backend = backend_clean
+        resolved_tax_id = taxonomy_id
+
+        if is_auto_discover:
+            if ok_fetched:
+                pooled = _pool_corpus_items(ok_fetched, max_total=3000)
+                eff_disc_base, eff_disc_key, eff_disc_model = (
+                    _resolve_openai_creds(api_base_url, api_key, model_name)
+                    if disc_engine_clean == "openai"
+                    else (api_base_url, api_key, model_name)
+                )
+                corpus_title = f"Corpus ({len(ok_fetched)} videos)"
+
+                def _run_batch_disc():
+                    with DanmakuCache(_resolve_cache_path()) as cache_db:
+                        return discover_taxonomy(
+                            pooled,
+                            title=corpus_title,
+                            max_categories=int(max_categories),
+                            engine=disc_engine_clean,
+                            backend=disc_engine_clean,
+                            api_base_url=eff_disc_base,
+                            api_key=eff_disc_key,
+                            model_name=eff_disc_model,
+                            api_protocol=api_protocol,
+                            auth_header=auth_header,
+                            custom_headers=custom_headers_json,
+                            lang=lang,
+                            cache=cache_db,
+                        )
+
+                try:
+                    discovered_taxonomy = await run_in_threadpool(_run_batch_disc)
+                except ValueError as exc:
+                    raise HTTPException(status_code=400, detail=str(exc)) from exc
+                except RuntimeError as exc:
+                    msg = str(exc)
+                    status = 503 if disc_engine_clean == "semantic" or "fastembed" in msg.lower() else 502
+                    raise HTTPException(status_code=status, detail=msg) from exc
+                except Exception as exc:
+                    raise HTTPException(status_code=500, detail=f"Corpus category discovery failed: {exc}") from exc
+
+                discovered_taxonomy["source"] = {
+                    "title": corpus_title,
+                    "source_type": "corpus",
+                    "n_videos": len(ok_fetched),
+                    "n_failed": len(failed_videos),
+                    "total_pooled": len(pooled),
+                }
+                taxonomy = _taxonomy_from_discovered(discovered_taxonomy, "auto_discovered_corpus")
+                resolved_tax_id = "auto_discovered_corpus"
+                if (
+                    backend_clean == "rule"
+                    and discovered_taxonomy.get("engine") == "semantic"
+                    and "semantic" in _detect_capabilities()["backends"]
+                ):
+                    effective_backend = "semantic"
+            else:
+                taxonomy = load_taxonomy("zh_danmaku_5")
+                resolved_tax_id = "zh_danmaku_5"
+
+        assert taxonomy is not None
+        labels_list = list(taxonomy.labels)
+        label_sem = asyncio.Semaphore(4)
+
+        async def _score_one(entry: dict) -> dict:
+            order_idx = entry["order_idx"]
+            kind = entry["kind"]
+            items = entry["items"]
+            bundle: Optional[TrackBundle] = entry["bundle"]
+            resolved_title = entry["resolved_title"]
+            source_format = entry["source_format"]
+            source_ref = entry["source_ref"]
+            async with label_sem:
+                try:
                     labeled, _ = await _label_items_async(
                         items,
                         taxonomy=taxonomy,
-                        backend_clean=backend_clean,
+                        backend_clean=effective_backend,
                         model_name=model_name,
                         api_base_url=api_base_url,
                         api_key=api_key,
@@ -1575,51 +1872,12 @@ def create_app() -> FastAPI:
                         "error": None,
                     }
                 except HTTPException as exc:
-                    return {
-                        "index": order_idx,
-                        "status": "error",
-                        "title": spec.get("filename") or spec.get("url") or spec.get("ref") or f"Item {order_idx + 1}",
-                        "platform": kind,
-                        "source_ref": spec.get("ref", ""),
-                        "source_format": None,
-                        "total": 0,
-                        "duration_sec": 0.0,
-                        "duration_str": "-",
-                        "counts": {},
-                        "ratios": {},
-                        "dominant_label": "",
-                        "dominant_pct": 0.0,
-                        "peak_progress_pct": 0,
-                        "peak_time_label": "-",
-                        "peak_quote": "",
-                        "series": {},
-                        "error": str(exc.detail),
-                    }
+                    return _make_batch_error_item(order_idx, targets[order_idx], str(exc.detail))
                 except Exception as exc:
-                    return {
-                        "index": order_idx,
-                        "status": "error",
-                        "title": spec.get("filename") or spec.get("url") or spec.get("ref") or f"Item {order_idx + 1}",
-                        "platform": kind,
-                        "source_ref": spec.get("ref", ""),
-                        "source_format": None,
-                        "total": 0,
-                        "duration_sec": 0.0,
-                        "duration_str": "-",
-                        "counts": {},
-                        "ratios": {},
-                        "dominant_label": "",
-                        "dominant_pct": 0.0,
-                        "peak_progress_pct": 0,
-                        "peak_time_label": "-",
-                        "peak_quote": "",
-                        "series": {},
-                        "error": str(exc),
-                    }
+                    return _make_batch_error_item(order_idx, targets[order_idx], str(exc))
 
-        video_results = await asyncio.gather(
-            *[_process_one(idx, spec) for idx, spec in enumerate(targets)]
-        )
+        scored_results = await asyncio.gather(*[_score_one(e) for e in ok_fetched])
+        video_results = sorted([*scored_results, *failed_videos], key=lambda v: v["index"])
         ok_videos = [v for v in video_results if v["status"] == "ok"]
         failed_videos = [v for v in video_results if v["status"] != "ok"]
 
@@ -1670,15 +1928,16 @@ def create_app() -> FastAPI:
         return {
             "meta": {
                 "taxonomy": {
-                    "id": taxonomy_id,
+                    "id": resolved_tax_id,
                     "name": taxonomy.name,
                     "labels": labels_list,
                     "default_label": taxonomy.default_label,
                     "colors": dict(taxonomy.colors),
                 },
-                "backend": backend_clean,
+                "backend": effective_backend,
                 "elapsed_sec": elapsed_sec,
             },
+            "discovered_taxonomy": discovered_taxonomy,
             "corpus_aggregate": {
                 "n_total": len(video_results),
                 "n_succeeded": len(ok_videos),
@@ -1698,9 +1957,9 @@ def create_app() -> FastAPI:
                 "tool": "DanmakuCurve",
                 "tool_version": TOOL_VERSION,
                 "mode": "batch_corpus",
-                "taxonomy_id": taxonomy_id,
+                "taxonomy_id": resolved_tax_id,
                 "taxonomy_labels": labels_list,
-                "backend": backend_clean,
+                "backend": effective_backend,
                 "n_progress_bins": n_bins,
                 "n_total": len(video_results),
                 "n_succeeded": len(ok_videos),

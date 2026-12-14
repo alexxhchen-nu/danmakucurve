@@ -693,7 +693,15 @@ export function StartHomeStage({
                   <button
                     type="button"
                     onClick={() => onChangeTaxonomyId("__auto__")}
-                    title={isZh ? "按弹幕/评论内容自动识别 4–7 类细分情绪" : "Auto-discover 4–7 fine emotions from video text"}
+                    title={
+                      homeMode === "multi" || homeMode === "batch"
+                        ? isZh
+                          ? "从全部队列视频的共同弹幕/评论中自动归纳统一情绪词表（4–7 类）"
+                          : "Auto-discover a unified emotion taxonomy across all queued videos"
+                        : isZh
+                        ? "按弹幕/评论内容自动识别 4–7 类细分情绪"
+                        : "Auto-discover 4–7 fine emotions from video text"
+                    }
                     className={`pressable min-h-[40px] sm:min-h-[28px] inline-flex items-center gap-1 px-3 py-1 rounded-full cursor-pointer ${
                       isAutoTopic
                         ? "bg-[var(--accent-primary)] text-[var(--accent-ink)] font-medium shadow-xs"

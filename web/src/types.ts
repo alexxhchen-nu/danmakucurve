@@ -8,6 +8,7 @@ export interface HealthCapabilities {
   youtube_server_key?: boolean;
   youtube_api?: boolean;
   batch?: boolean;
+  corpus_discover?: boolean;
 }
 
 export interface HealthResponse {
@@ -301,5 +302,6 @@ export interface BatchAnalyzeResponse {
   };
   corpus_aggregate: BatchCorpusAggregate;
   videos: BatchVideoItem[];
+  discovered_taxonomy?: DiscoverResponse | null;
   manifest: Record<string, unknown>;
 }
