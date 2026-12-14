@@ -234,7 +234,7 @@ export async function runBatchAnalyze(
 ): Promise<BatchAnalyzeResponse> {
   const signal =
     typeof AbortSignal !== "undefined" && "timeout" in AbortSignal
-      ? AbortSignal.timeout(180000)
+      ? AbortSignal.timeout(270000)
       : undefined;
   const res = await fetch(buildUrl(base, "/api/batch"), {
     method: "POST",
@@ -243,7 +243,10 @@ export async function runBatchAnalyze(
     signal,
   });
   if (!res.ok) {
-    let detail = `HTTP ${res.status}`;
+    let detail =
+      res.status === 500
+        ? "HTTP 500（云端处理超时或负载过高，建议减少单批条数或稍后重试）"
+        : `HTTP ${res.status}`;
     try {
       const errJson = await res.json();
       if (errJson?.detail) detail = String(errJson.detail);

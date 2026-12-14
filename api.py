@@ -451,12 +451,12 @@ _ALLOWED_UPLOAD_EXTS = {".xml", ".csv", ".jsonl", ".ndjson", ".json", ".srt", ".
 _YOUTUBE_URL_RE = re.compile(r"(?:^https?://)?(?:www\.|m\.)?(?:youtube\.com/|youtu\.be/)", re.IGNORECASE)
 
 
-def _pool_corpus_items(fetched_ok: list[dict], max_total: int = 3000) -> list[tuple[float, str]]:
+def _pool_corpus_items(fetched_ok: list[dict], max_total: int = 1200) -> list[tuple[float, str]]:
     """Sample balanced, evenly-spaced items across fetched videos for corpus-level discovery."""
     if not fetched_ok:
         return []
     n_vids = len(fetched_ok)
-    per_video = max(60, min(600, max_total // max(1, n_vids)))
+    per_video = max(20, min(400, max_total // max(1, n_vids)))
     pooled: list[tuple[float, str]] = []
     for entry in fetched_ok:
         items = entry.get("items") or []
@@ -1580,7 +1580,7 @@ def create_app() -> FastAPI:
             first_err = failed_items[0]["error"] if failed_items else "No valid comments found in any target."
             raise HTTPException(status_code=400, detail=first_err)
 
-        pooled = _pool_corpus_items(ok_fetched, max_total=3000)
+        pooled = _pool_corpus_items(ok_fetched, max_total=1200)
         if not pooled:
             raise HTTPException(status_code=400, detail="No valid comments found in the selected corpus.")
 
@@ -1691,7 +1691,7 @@ def create_app() -> FastAPI:
 
         if is_auto_discover:
             if ok_fetched:
-                pooled = _pool_corpus_items(ok_fetched, max_total=3000)
+                pooled = _pool_corpus_items(ok_fetched, max_total=1200)
                 eff_disc_base, eff_disc_key, eff_disc_model = (
                     _resolve_openai_creds(api_base_url, api_key, model_name)
                     if disc_engine_clean == "openai"
@@ -1737,8 +1737,10 @@ def create_app() -> FastAPI:
                 }
                 taxonomy = _taxonomy_from_discovered(discovered_taxonomy, "auto_discovered_corpus")
                 resolved_tax_id = "auto_discovered_corpus"
+                total_raw_comments = sum(len(e["items"]) for e in ok_fetched)
                 if (
                     backend_clean == "rule"
+                    and total_raw_comments <= 4000
                     and discovered_taxonomy.get("engine") == "semantic"
                     and "semantic" in _detect_capabilities()["backends"]
                 ):

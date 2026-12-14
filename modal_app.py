@@ -123,7 +123,7 @@ _cls_kwargs: dict[str, object] = {
     "cpu": 2.0,
     "memory": 8192 if MODAL_GPU else 2048,
     "max_containers": 3,
-    "timeout": 90 if MODAL_GPU else 60,
+    "timeout": 300,
     "scaledown_window": 120,
     "enable_memory_snapshot": True,
 }
