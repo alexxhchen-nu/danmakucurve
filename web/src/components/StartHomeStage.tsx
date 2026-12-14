@@ -64,6 +64,7 @@ interface StartHomeStageProps {
   onSubmitStart: () => void;
   onLaunchSample: (sampleId: string, mode: "emotion" | "topic") => void;
   onLaunchSampleCompare?: () => void;
+  onSubmitBatch?: (payload: { urlsText: string; files: File[]; sampleIds: string[] }) => void;
 }
 
 export function StartHomeStage({
@@ -99,13 +100,14 @@ export function StartHomeStage({
   onSubmitStart,
   onLaunchSample,
   onLaunchSampleCompare,
+  onSubmitBatch,
 }: StartHomeStageProps) {
   const isZh = lang === "zh";
   const t = getCopy(lang);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [dragging, setDragging] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
-  const [homeMode, setHomeMode] = useState<"single" | "multi">(() =>
+  const [homeMode, setHomeMode] = useState<"single" | "multi" | "batch">(() =>
     parseMultiVideoUrls(bilibiliUrl).length >= 2 ? "multi" : "single"
   );
   const [multiRows, setMultiRows] = useState<string[]>(() => {
@@ -113,13 +115,16 @@ export function StartHomeStage({
     if (existing.length >= 2) return existing;
     return [existing[0] || "", ""];
   });
+  const [batchUrlsText, setBatchUrlsText] = useState<string>("");
+  const [batchFiles, setBatchFiles] = useState<File[]>([]);
+  const [batchSampleIds, setBatchSampleIds] = useState<string[]>([]);
 
   const syncMultiRows = (nextRows: string[]) => {
     setMultiRows(nextRows);
     onChangeBilibiliUrl(nextRows.map((s) => s.trim()).filter(Boolean).join("\n"));
   };
 
-  const handleSwitchHomeMode = (nextMode: "single" | "multi") => {
+  const handleSwitchHomeMode = (nextMode: "single" | "multi" | "batch") => {
     if (nextMode === homeMode) return;
     if (nextMode === "multi") {
       if (uploadedFile) {
@@ -130,20 +135,42 @@ export function StartHomeStage({
       const seeded = parsed.length >= 2 ? parsed : [parsed[0] || "", ""];
       setMultiRows(seeded);
       setHomeMode("multi");
+    } else if (nextMode === "batch") {
+      if (!batchUrlsText.trim() && bilibiliUrl.trim()) {
+        setBatchUrlsText(bilibiliUrl.trim());
+      }
+      setHomeMode("batch");
     } else {
-      const cleaned = multiRows.map((s) => s.trim()).filter(Boolean);
-      onChangeBilibiliUrl(cleaned[0] || "");
+      if (homeMode === "multi") {
+        const cleaned = multiRows.map((s) => s.trim()).filter(Boolean);
+        onChangeBilibiliUrl(cleaned[0] || "");
+      }
       setHomeMode("single");
     }
   };
 
+  const batchParsedUrls = batchUrlsText
+    .split(/[\r\n,;，；]+/)
+    .map((s) => s.trim())
+    .filter((s) => s && !s.startsWith("#"));
+  const batchTotalCount = batchParsedUrls.length + batchFiles.length + batchSampleIds.length;
+  const isBatchMode = homeMode === "batch";
+  const batchTooMany = batchTotalCount > 100;
+  const canSubmitBatch = batchTotalCount >= 1 && !batchTooMany && isEngineConnected;
+
   const totalFiles = (uploadedFile ? 1 : 0) + extraFiles.length;
   const parsedUrls = uploadedFile ? [] : parseMultiVideoUrls(bilibiliUrl);
-  const isMultiUrl = parsedUrls.length >= 2;
+  const isMultiUrl = homeMode !== "batch" && parsedUrls.length >= 2;
   const isCrossPlatform =
     isMultiUrl && parsedUrls.some(isYoutubeUrl) && parsedUrls.some((u) => !isYoutubeUrl(u));
-  const canSubmit = Boolean(bilibiliUrl.trim() || uploadedFile);
-  const preflightReady = preflight ? preflight.ready : canSubmit;
+  const canSubmit = isBatchMode
+    ? batchTotalCount >= 1
+    : Boolean(bilibiliUrl.trim() || uploadedFile);
+  const preflightReady = isBatchMode
+    ? canSubmitBatch
+    : preflight
+    ? preflight.ready
+    : canSubmit;
   const hasMultiTrackFiles =
     totalFiles > 1 ||
     Boolean(uploadedFile?.name.toLowerCase().endsWith(".info.json")) ||
@@ -168,11 +195,40 @@ export function StartHomeStage({
   const handlePickedFiles = (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
     const arr = Array.from(fileList);
+    if (homeMode === "batch") {
+      setBatchFiles((prev) => {
+        const seen = new Set(prev.map((f) => `${f.name}:${f.size}`));
+        const next = [...prev];
+        for (const f of arr) {
+          const k = `${f.name}:${f.size}`;
+          if (!seen.has(k)) {
+            seen.add(k);
+            next.push(f);
+          }
+        }
+        return next.slice(0, 100);
+      });
+      return;
+    }
     if (onSelectFiles) {
       onSelectFiles(arr);
     } else {
       onSelectFile(arr[0] || null);
     }
+  };
+
+  const submitCurrentHome = () => {
+    if (isBatchMode) {
+      if (canSubmitBatch && onSubmitBatch) {
+        onSubmitBatch({
+          urlsText: batchUrlsText,
+          files: batchFiles,
+          sampleIds: batchSampleIds,
+        });
+      }
+      return;
+    }
+    if (canSubmit) onSubmitStart();
   };
 
   return (
@@ -223,14 +279,26 @@ export function StartHomeStage({
                   <Layers className="w-3.5 h-3.5" />
                   <span>{isZh ? "多视频对比 (2–5 条)" : "Compare (2–5 Videos)"}</span>
                 </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={homeMode === "batch"}
+                  onClick={() => handleSwitchHomeMode("batch")}
+                  className={`pressable inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-medium cursor-pointer transition-all ${
+                    homeMode === "batch"
+                      ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold shadow-xs"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  <span>{isZh ? "批量语料 (10–100+)" : "Batch Corpus (10–100+)"}</span>
+                </button>
               </div>
             </div>
 
           <PromptComposer
             dragging={dragging}
-            onSubmit={() => {
-              if (canSubmit) onSubmitStart();
-            }}
+            onSubmit={submitCurrentHome}
             onDragOver={(e) => {
               e.preventDefault();
               setDragging(true);
@@ -318,6 +386,86 @@ export function StartHomeStage({
                   onClear={() => onChangeBilibiliUrl("")}
                 />
               </>
+            ) : homeMode === "batch" ? (
+              <div className="space-y-2.5 pt-0.5 pb-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="text-[var(--text-secondary)] font-medium">
+                    {isZh
+                      ? "每行一条 B 站 / YouTube 链接，或点下方「上传文件」批量拖入 XML / CSV / SRT / .info.json（单次最多 100 条）"
+                      : "Paste one Bilibili / YouTube URL per line, or batch-upload files below (up to 100 items)"}
+                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-semibold tabular-nums border ${
+                        batchTooMany
+                          ? "bg-rose-500/10 border-rose-500/35 text-rose-700"
+                          : "bg-[var(--bg-subtle)] border-[var(--border-hairline)] text-[var(--text-primary)]"
+                      }`}
+                    >
+                      {isZh ? `已选 ${batchTotalCount} / 100 条` : `${batchTotalCount} / 100 queued`}
+                    </span>
+                    {presets.samples.length >= 2 && (
+                      <button
+                        type="button"
+                        onClick={() => setBatchSampleIds(presets.samples.map((s) => s.id))}
+                        className="px-2.5 py-0.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-[11px] font-medium text-[var(--text-primary)] cursor-pointer"
+                      >
+                        {isZh ? "填入内置 3 视频体验" : "Load 3 Sample Videos"}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <textarea
+                  rows={4}
+                  value={batchUrlsText}
+                  onChange={(e) => setBatchUrlsText(e.target.value)}
+                  placeholder={
+                    isZh
+                      ? "https://www.bilibili.com/video/BV...\nhttps://www.youtube.com/watch?v=...\n（每行粘贴一条链接，单条失败不会中断整批）"
+                      : "https://www.bilibili.com/video/BV...\nhttps://www.youtube.com/watch?v=..."
+                  }
+                  className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/55 focus:bg-[var(--bg-surface)] focus:border-[var(--border-strong)] p-3 text-xs sm:text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none resize-y min-h-[96px]"
+                />
+
+                {(batchFiles.length > 0 || batchSampleIds.length > 0) && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {batchSampleIds.map((sid) => {
+                      const sMeta = presets.samples.find((s) => s.id === sid);
+                      return (
+                        <span
+                          key={`bs-${sid}`}
+                          className="inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)]"
+                        >
+                          <span>{cleanSampleTitle(isZh ? sMeta?.title_zh || sid : sMeta?.title_en || sid)}</span>
+                          <button
+                            type="button"
+                            onClick={() => setBatchSampleIds((prev) => prev.filter((x) => x !== sid))}
+                            className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </span>
+                      );
+                    })}
+                    {batchFiles.map((f, idx) => (
+                      <span
+                        key={`bf-${f.name}-${idx}`}
+                        className="inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)]"
+                      >
+                        <span className="truncate max-w-[160px]">{f.name}</span>
+                        <button
+                          type="button"
+                          onClick={() => setBatchFiles((prev) => prev.filter((_, i) => i !== idx))}
+                          className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
             ) : (
               <div className="space-y-2 pt-0.5 pb-1.5">
                 {multiRows.map((val, idx) => {
@@ -399,7 +547,7 @@ export function StartHomeStage({
             )}
 
             {/* Explicit Step-by-Step Preflight Status Strip */}
-            {canSubmit && (
+            {canSubmit && !isBatchMode && (
               <div
                 id="start-ready-strip"
                 data-testid="start-ready-strip"
@@ -468,6 +616,31 @@ export function StartHomeStage({
                     )}
                   </div>
                 )}
+              </div>
+            )}
+
+            {isBatchMode && canSubmit && (
+              <div className="mt-1.5 px-3 py-2 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2 bg-[var(--bg-subtle)]/85 border-[var(--border-hairline)]">
+                <div className="flex flex-wrap items-center gap-2">
+                  {canSubmitBatch ? (
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  ) : (
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                  )}
+                  <span className="font-medium">
+                    {batchTooMany
+                      ? isZh
+                        ? "超出单次 100 条上限，请精简后再运行"
+                        : "Exceeds 100-item per-batch cap"
+                      : !isEngineConnected
+                      ? isZh
+                        ? "批量队列需要连接后端（点击右上角「连接算力」）"
+                        : "Batch mode requires a connected backend"
+                      : isZh
+                      ? `就绪：共 ${batchTotalCount} 条任务 · 词表 ${stagedModeLabel}`
+                      : `Ready: ${batchTotalCount} items · ${stagedModeLabel}`}
+                  </span>
+                </div>
               </div>
             )}
 
@@ -564,7 +737,11 @@ export function StartHomeStage({
                 >
                   <Play className="w-3.5 h-3.5 fill-current shrink-0" />
                   <span>
-                    {isMultiUrl
+                    {isBatchMode
+                      ? isZh
+                        ? `开始批量分析 (${batchTotalCount} 条)`
+                        : `Run Batch (${batchTotalCount})`
+                      : isMultiUrl
                       ? isCrossPlatform
                         ? isZh
                           ? `跨平台对比 ${parsedUrls.length} 条`

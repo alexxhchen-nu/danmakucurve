@@ -1,4 +1,10 @@
-import type { AnalyzeResponse, DiscoverResponse, HealthResponse, PresetsResponse } from "./types";
+import type {
+  AnalyzeResponse,
+  BatchAnalyzeResponse,
+  DiscoverResponse,
+  HealthResponse,
+  PresetsResponse,
+} from "./types";
 
 const STORAGE_KEY = "danmakucurve_api_base";
 const DEFAULT_PUBLIC_API_BASE =
@@ -193,6 +199,33 @@ export async function runDiscover(base: string, formData: FormData): Promise<Dis
     throw new Error(detail);
   }
   return (await res.json()) as DiscoverResponse;
+}
+
+export async function runBatchAnalyze(
+  base: string,
+  formData: FormData
+): Promise<BatchAnalyzeResponse> {
+  const signal =
+    typeof AbortSignal !== "undefined" && "timeout" in AbortSignal
+      ? AbortSignal.timeout(180000)
+      : undefined;
+  const res = await fetch(buildUrl(base, "/api/batch"), {
+    method: "POST",
+    headers: buildServiceAuthHeaders(),
+    body: formData,
+    signal,
+  });
+  if (!res.ok) {
+    let detail = `HTTP ${res.status}`;
+    try {
+      const errJson = await res.json();
+      if (errJson?.detail) detail = String(errJson.detail);
+    } catch {
+      // ignore json parse failure
+    }
+    throw new Error(detail);
+  }
+  return (await res.json()) as BatchAnalyzeResponse;
 }
 
 export async function fetchExternalModels(

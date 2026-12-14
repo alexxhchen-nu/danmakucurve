@@ -847,6 +847,34 @@ def test_youtube_untimestamped_comments_fallback_to_wallclock_timeline(monkeypat
     assert any("发布先后顺序" in w for w in data["manifest"]["multitrack"]["warnings"])
 
 
+def test_batch_endpoint_samples_and_partial_failure(monkeypatch):
+    def _fail_bili(*args, **kwargs):
+        raise ValueError("not found")
+
+    monkeypatch.setattr("api.fetch_xml", _fail_bili)
+    r = client.post(
+        "/api/batch",
+        data={
+            "sample_ids": "BV1614y197xJ,BV1JjZsYHEHE",
+            "urls_text": "https://www.bilibili.com/video/BV1INVALID000",
+            "taxonomy_id": "zh_danmaku_5",
+            "backend": "rule",
+            "youtube_api_key": "AIzaBatchDummySecret999",
+        },
+    )
+    assert r.status_code == 200
+    body = r.json()
+    agg = body["corpus_aggregate"]
+    assert agg["n_total"] == 3
+    assert agg["n_succeeded"] == 2
+    assert agg["n_failed"] == 1
+    assert len(agg["series"]["__total__"]["mean"]) == 20
+    assert len(agg["series"]["__total__"]["p25"]) == 20
+    assert len(agg["series"]["__total__"]["p75"]) == 20
+    assert "AIzaBatchDummySecret999" not in json.dumps(body["manifest"])
+
+
+
 
 
 

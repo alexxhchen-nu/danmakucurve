@@ -14,6 +14,7 @@ import { AlertCircle, Layers, Loader2 } from "lucide-react";
 import type {
   AnalyzeResponse,
   BackendType,
+  BatchAnalyzeResponse,
   CompareInputDraft,
   CompareVideoSlot,
   CustomTaxonomyRow,
@@ -29,6 +30,7 @@ import {
   getSessionYoutubeApiKey,
   getStoredApiBase,
   runAnalyze,
+  runBatchAnalyze,
   runDiscover,
   setStoredApiBase,
 } from "./apiClient";
@@ -72,6 +74,7 @@ import { DEFAULT_PRESETS } from "./defaultPresets";
 
 const EmotionChart = lazy(() => import("./components/EmotionChart"));
 const CompareWorkspace = lazy(() => import("./components/CompareWorkspace"));
+const BatchCorpusWorkspace = lazy(() => import("./components/BatchCorpusWorkspace"));
 
 function resolveUrlSource(src: SourceType, url: string): SourceType {
   if (src === "bilibili" || src === "youtube") {
@@ -161,6 +164,8 @@ export default function App() {
   const [discoverMaxCategories, setDiscoverMaxCategories] = useState<number>(5);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<AnalyzeResponse | null>(null);
+  const [batchResult, setBatchResult] = useState<BatchAnalyzeResponse | null>(null);
+  const [batchLoading, setBatchLoading] = useState<boolean>(false);
   const [compareSlots, setCompareSlots] = useState<CompareVideoSlot[]>([]);
   const [compareMode, setCompareMode] = useState<boolean>(false);
   const [extraCompareDrafts, setExtraCompareDrafts] = useState<CompareInputDraft[]>([]);
@@ -1527,7 +1532,99 @@ export default function App() {
     }
   };
 
-  const isStartHome = !result && !loading && !error;
+  const executeBatchAnalyze = useCallback(
+    async (payload: { urlsText: string; files: File[]; sampleIds: string[] }) => {
+      setBatchLoading(true);
+      setError(null);
+      setResult(null);
+      setCompareSlots([]);
+      setCompareMode(false);
+      setSelectedBin(null);
+
+      const effTax =
+        taxonomyId === "__auto__"
+          ? presets.taxonomies[0]?.id || "zh_danmaku_5"
+          : taxonomyId;
+      const effBackend: BackendType = isUniversalAiActive
+        ? "openai"
+        : backend === "semantic" && health?.backends.includes("semantic")
+        ? "semantic"
+        : health?.backends.includes(backend)
+        ? backend
+        : "rule";
+
+      const fd = new FormData();
+      fd.append("urls_text", payload.urlsText || "");
+      fd.append("sample_ids", (payload.sampleIds || []).join(","));
+      for (const f of payload.files || []) {
+        fd.append("files", f);
+      }
+      fd.append("taxonomy_id", effTax);
+      if (effTax === "__custom__") {
+        fd.append(
+          "custom_taxonomy_json",
+          JSON.stringify(
+            customRows
+              .filter((r) => r.label.trim().length > 0)
+              .map((r) => ({
+                label: r.label.trim(),
+                description: r.description.trim(),
+                examples: r.examples
+                  .split(/[,，、;；]+/)
+                  .map((s) => s.trim())
+                  .filter(Boolean),
+                color: r.color,
+                is_default: Boolean(r.is_default),
+              }))
+          )
+        );
+      }
+      fd.append("backend", effBackend);
+      if (effBackend === "hf" || effBackend === "vllm") {
+        fd.append("model_name", modelName);
+      } else if (effBackend === "openai") {
+        fd.append("api_base_url", extApiBaseUrl.trim());
+        fd.append("api_key", extApiKey.trim());
+        fd.append("model_name", extModelName.trim());
+        fd.append("api_protocol", extProtocol);
+        fd.append("auth_header", extAuthHeader);
+        if (extCustomHeaders.trim()) {
+          fd.append("custom_headers_json", extCustomHeaders.trim());
+        }
+      }
+      const ytKey = getSessionYoutubeApiKey();
+      if (ytKey) {
+        fd.append("youtube_api_key", ytKey);
+      }
+
+      try {
+        const res = await runBatchAnalyze(apiBase, fd);
+        setBatchResult(res);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setBatchLoading(false);
+      }
+    },
+    [
+      apiBase,
+      backend,
+      customRows,
+      extApiBaseUrl,
+      extApiKey,
+      extAuthHeader,
+      extCustomHeaders,
+      extModelName,
+      extProtocol,
+      health,
+      isUniversalAiActive,
+      modelName,
+      presets.taxonomies,
+      taxonomyId,
+    ]
+  );
+
+  const isStartHome = !result && !batchResult && !loading && !batchLoading && !error;
   const firstStartUrl = uploadedFile ? "" : parseMultiVideoUrls(bilibiliUrl)[0] || bilibiliUrl;
   const effectiveStartSource: SourceType = uploadedFile
     ? "upload"
@@ -1569,6 +1666,8 @@ export default function App() {
     }
     runWithViewTransition(() => {
       setResult(null);
+      setBatchResult(null);
+      setBatchLoading(false);
       setCompareSlots([]);
       setCompareMode(false);
       setExtraCompareDrafts([]);
@@ -1630,13 +1729,13 @@ export default function App() {
           />
         )}
       </AnimatePresence>
-      {/* Top Studio Header (Start Home only — Desk moves Brand/Modal/EN into the full-height left rail) */}
-      {isStartHome && (
+      {/* Top Studio Header (Start Home & Batch Corpus Workspace) */}
+      {(isStartHome || Boolean(batchResult) || batchLoading) && (
         <StudioHeader
           lang={lang}
-          loading={loading}
+          loading={loading || batchLoading}
           discoverLoading={discoverLoading}
-          hasResult={Boolean(result)}
+          hasResult={Boolean(result || batchResult)}
           connectionState={connectionState}
           latencyMs={latencyMs}
           apiBase={apiBase}
@@ -1709,7 +1808,51 @@ export default function App() {
             onLaunchSampleCompare={() => {
               void handleLaunchSampleCompare();
             }}
+            onSubmitBatch={(payload) => {
+              void executeBatchAnalyze(payload);
+            }}
           />
+        </main>
+      ) : batchLoading || batchResult ? (
+        <main className="flex-1 w-full flex flex-col">
+          {batchLoading && (
+            <div className="w-full max-w-[960px] mx-auto px-4 sm:px-6 py-8">
+              <AnalysisProgressStage
+                lang={lang}
+                isDiscovering={false}
+                sourceType="bilibili"
+                isYoutube={false}
+                backend={backend}
+                discoverMaxCategories={discoverMaxCategories}
+              />
+            </div>
+          )}
+          {error && (
+            <div className="w-full max-w-[960px] mx-auto px-4 sm:px-6 pt-4">
+              <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 flex items-start gap-3">
+                <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+                <div className="text-xs space-y-1">
+                  <div className="font-semibold text-rose-900">{t.errorTitle}</div>
+                  <div className="text-rose-800 font-mono-num">{error}</div>
+                </div>
+              </div>
+            </div>
+          )}
+          {batchResult && !batchLoading && (
+            <Suspense
+              fallback={
+                <section className="p-8 flex-1 flex items-center justify-center">
+                  <Loader2 className="w-6 h-6 animate-spin text-[var(--accent-primary)]" />
+                </section>
+              }
+            >
+              <BatchCorpusWorkspace
+                batch={batchResult}
+                lang={lang}
+                onBackHome={handleReturnStartHome}
+              />
+            </Suspense>
+          )}
         </main>
       ) : (
       <div

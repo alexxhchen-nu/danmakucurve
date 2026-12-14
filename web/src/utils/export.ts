@@ -22,7 +22,7 @@ function sanitizeFormulaPrefix(s: string): string {
   return s;
 }
 
-function escapeCsvCell(val: string | number, sanitizeFormula = false): string {
+export function escapeCsvCell(val: string | number, sanitizeFormula = false): string {
   const raw = String(val ?? "");
   const s = sanitizeFormula ? sanitizeFormulaPrefix(raw) : raw;
   if (/[",\r\n]/.test(s)) {
@@ -174,7 +174,7 @@ export function downloadDataUrl(dataUrl: string, filename: string): void {
   document.body.removeChild(a);
 }
 
-function triggerDownload(blob: Blob, filename: string): void {
+export function triggerDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

@@ -11,6 +11,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import asyncio
 from collections import Counter, deque
 from dataclasses import asdict
 import importlib.util
@@ -25,11 +26,13 @@ import time
 from typing import Optional
 from urllib.parse import urlparse
 
+import numpy as np
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
+from batch import parse_targets
 from cache import DanmakuCache
 from curve import (
     _fmt_mmss,
@@ -156,6 +159,7 @@ SAMPLE_CATALOG = [
 ]
 
 _SAMPLE_BY_ID = {item["id"]: item for item in SAMPLE_CATALOG}
+_SAMPLE_BY_BVID = {item["bvid"]: item["id"] for item in SAMPLE_CATALOG}
 _ALLOWED_TAXONOMY_IDS = frozenset(list(BUILTIN_NAMES) + ["__custom__"])
 
 MODEL_CHOICES = [
@@ -608,6 +612,7 @@ def create_app() -> FastAPI:
                 "youtube_keyless": bool(_has_module("yt_dlp") or _has_module("youtube_transcript_api")),
                 "youtube_server_key": bool(os.environ.get("DANMAKUCURVE_YOUTUBE_API_KEY", "").strip()),
                 "youtube_api": True,
+                "batch": True,
             },
         }
 
@@ -1293,6 +1298,366 @@ def create_app() -> FastAPI:
             response_payload["alignment_summary"] = asdict(bundle.alignment_report)
 
         return response_payload
+
+    @app.post("/api/batch")
+    async def analyze_batch(
+        request: Request,
+        urls_text: str = Form(""),
+        sample_ids: str = Form(""),
+        files: Optional[list[UploadFile]] = File(None),
+        taxonomy_id: str = Form("zh_danmaku_5"),
+        custom_taxonomy_json: Optional[str] = Form(None),
+        backend: str = Form("rule"),
+        model_name: Optional[str] = Form(None),
+        api_base_url: Optional[str] = Form(None),
+        api_key: Optional[str] = Form(None),
+        api_protocol: str = Form("auto"),
+        auth_header: str = Form("auto"),
+        custom_headers_json: Optional[str] = Form(None),
+        lang: str = Form("auto"),
+        youtube_api_key: Optional[str] = Form(None),
+        n_progress_bins: int = Form(20),
+    ):
+        _enforce_rate_limit(request)
+        t0 = time.perf_counter()
+
+        taxonomy = _resolve_taxonomy(taxonomy_id, custom_taxonomy_json)
+        labels_list = list(taxonomy.labels)
+        backend_clean = (backend or "rule").strip().lower()
+        if backend_clean not in {"rule", "semantic", "hf", "vllm", "openai"}:
+            raise HTTPException(status_code=400, detail=f"Unsupported backend: {backend_clean!r}")
+
+        n_bins = max(10, min(50, int(n_progress_bins or 20)))
+        step = 100.0 / n_bins
+        progress_labels = [f"{int(round(i * step))}%" for i in range(n_bins)]
+
+        # Collect deduplicated targets while preserving user order: samples -> urls -> uploaded files
+        targets: list[dict] = []
+        seen_keys: set[str] = set()
+
+        for raw_sid in [s.strip() for s in re.split(r"[\r\n,;，；]+", sample_ids or "") if s.strip()]:
+            resolved_sid = _SAMPLE_BY_BVID.get(raw_sid, raw_sid)
+            dedup_key = f"sample:{resolved_sid}"
+            if dedup_key in seen_keys:
+                continue
+            seen_keys.add(dedup_key)
+            targets.append({"kind": "sample", "sample_id": resolved_sid, "ref": raw_sid})
+
+        for raw_url in parse_targets(urls_text or ""):
+            clean_url = raw_url.strip()
+            if not clean_url:
+                continue
+            dedup_key = f"url:{clean_url}"
+            if dedup_key in seen_keys:
+                continue
+            seen_keys.add(dedup_key)
+            src_type = _normalize_url_source_type("bilibili", clean_url)
+            targets.append({"kind": src_type, "url": clean_url, "ref": clean_url})
+
+        for idx, uf in enumerate(files or []):
+            raw_bytes = await uf.read()
+            if not raw_bytes:
+                continue
+            safe_name, safe_bytes = _validate_upload_pair(uf.filename, raw_bytes)
+            targets.append({"kind": "upload", "filename": safe_name, "bytes": safe_bytes, "ref": f"{idx}:{safe_name}"})
+
+        if not targets:
+            raise HTTPException(status_code=400, detail="请至少提供 1 条链接、样例或本地文件。")
+        if len(targets) > 100:
+            raise HTTPException(status_code=400, detail=f"单次批量分析最多支持 100 条（当前 {len(targets)} 条）。")
+
+        sem = asyncio.Semaphore(4)
+        eff_yt_endpoint = YOUTUBE_COMMENT_THREADS_URL
+        clean_yt_key = (youtube_api_key or "").strip()
+
+        async def _process_one(order_idx: int, spec: dict) -> dict:
+            kind = spec["kind"]
+            async with sem:
+                try:
+                    bundle: Optional[TrackBundle] = None
+                    if kind == "youtube":
+                        bundle, source_format = await _resolve_youtube_bundle_async(
+                            clean_yt_url=spec["url"],
+                            clean_yt_key=clean_yt_key,
+                            eff_yt_endpoint=eff_yt_endpoint,
+                            extra_pairs=[],
+                            align_comments=False,
+                            lang=lang,
+                        )
+                        p_name, items, _, _ = bundle.resolve_tracks()
+                        bundle.primary_track_name = p_name
+                        resolved_title = bundle.title or f"YouTube {bundle.video_id or ''}".strip()
+                        source_ref = bundle.video_id or spec["url"]
+                    elif kind == "upload" and spec["filename"].lower().endswith(".info.json"):
+                        bundle = await run_in_threadpool(
+                            lambda: assemble_youtube_tracks([(spec["filename"], spec["bytes"])])
+                        )
+                        p_name, items, _, _ = bundle.resolve_tracks()
+                        bundle.primary_track_name = p_name
+                        resolved_title = bundle.title or os.path.splitext(spec["filename"])[0]
+                        source_format = "youtube_info"
+                        source_ref = spec["filename"]
+                    elif kind == "sample":
+                        items, resolved_title, source_format, source_ref = await run_in_threadpool(
+                            lambda: _load_source_items("sample", spec["sample_id"], None, None, None, None)
+                        )
+                    elif kind == "upload":
+                        items, resolved_title, source_format, source_ref = await run_in_threadpool(
+                            lambda: _load_source_items("upload", None, None, spec["bytes"], spec["filename"], None)
+                        )
+                    else:
+                        items, resolved_title, source_format, source_ref = await run_in_threadpool(
+                            lambda: _load_source_items("bilibili", None, spec["url"], None, None, None)
+                        )
+
+                    if not items:
+                        raise ValueError("No valid comments found in input.")
+                    _enforce_comment_limit(items)
+
+                    labeled, _ = await _label_items_async(
+                        items,
+                        taxonomy=taxonomy,
+                        backend_clean=backend_clean,
+                        model_name=model_name,
+                        api_base_url=api_base_url,
+                        api_key=api_key,
+                        api_protocol=api_protocol,
+                        auth_header=auth_header,
+                        custom_headers_json=custom_headers_json,
+                        lang=lang,
+                    )
+
+                    is_wallclock = bool(bundle is not None and bundle.primary_track_name == "comments_wallclock")
+                    max_primary_t = max((float(r[0]) for r in labeled), default=0.0)
+                    bundle_dur = float(bundle.duration_sec) if (bundle and bundle.duration_sec is not None) else 0.0
+                    bin_duration = 100.0 if is_wallclock else max(max_primary_t, bundle_dur)
+                    display_duration_sec = bundle_dur if (is_wallclock and bundle_dur > 0) else bin_duration
+                    duration_str = (
+                        "0%–100%"
+                        if (is_wallclock and bundle_dur <= 0)
+                        else _fmt_mmss(display_duration_sec)
+                    )
+
+                    starts, b_counts = bin_relative_progress(
+                        labeled, n_bins=n_bins, taxonomy=taxonomy, duration=bin_duration
+                    )
+                    totals = [
+                        sum(b_counts.get(lab, [0] * n_bins)[i] for lab in labels_list)
+                        for i in range(n_bins)
+                    ]
+                    max_bin_total = max(totals) if totals else 0
+                    activity_series = [
+                        round(totals[i] / max_bin_total * 100.0, 2) if max_bin_total > 0 else 0.0
+                        for i in range(n_bins)
+                    ]
+                    emotion_series = {
+                        lab: [
+                            round(b_counts.get(lab, [0] * n_bins)[i] / totals[i] * 100.0, 2)
+                            if totals[i] > 0
+                            else 0.0
+                            for i in range(n_bins)
+                        ]
+                        for lab in labels_list
+                    }
+                    series_map = {"__total__": activity_series, **emotion_series}
+
+                    dist_counter = Counter(str(r[2]) for r in labeled)
+                    total_n = len(labeled)
+                    ratios = {
+                        lab: round(dist_counter.get(lab, 0) / total_n * 100.0, 2) if total_n > 0 else 0.0
+                        for lab in labels_list
+                    }
+                    non_default = [lab for lab in labels_list if lab != taxonomy.default_label]
+                    dom_candidates = non_default or labels_list
+                    dominant_label = (
+                        max(dom_candidates, key=lambda l: ratios.get(l, 0.0))
+                        if dom_candidates
+                        else ""
+                    )
+                    dominant_pct = round(ratios.get(dominant_label, 0.0), 1)
+
+                    peak_idx = max(range(n_bins), key=lambda i: totals[i]) if totals else 0
+                    peak_progress_pct = int(round((peak_idx + 0.5) / n_bins * 100))
+                    peak_time_label = (
+                        f"~{peak_progress_pct}%"
+                        if (is_wallclock or display_duration_sec <= 0)
+                        else _fmt_mmss((peak_idx + 0.5) / n_bins * display_duration_sec)
+                    )
+                    peak_quote = ""
+                    for r in labeled:
+                        b_i = (
+                            0
+                            if bin_duration <= 0
+                            else min(int((float(r[0]) / bin_duration) * n_bins), n_bins - 1)
+                        )
+                        if b_i == peak_idx and str(r[2]) != taxonomy.default_label:
+                            peak_quote = str(r[1])
+                            break
+                    if not peak_quote and labeled:
+                        for r in labeled:
+                            b_i = (
+                                0
+                                if bin_duration <= 0
+                                else min(int((float(r[0]) / bin_duration) * n_bins), n_bins - 1)
+                            )
+                            if b_i == peak_idx:
+                                peak_quote = str(r[1])
+                                break
+
+                    return {
+                        "index": order_idx,
+                        "status": "ok",
+                        "title": resolved_title,
+                        "platform": kind,
+                        "source_ref": source_ref,
+                        "source_format": source_format,
+                        "total": total_n,
+                        "duration_sec": round(display_duration_sec, 2),
+                        "duration_str": duration_str,
+                        "counts": {lab: int(dist_counter.get(lab, 0)) for lab in labels_list},
+                        "ratios": ratios,
+                        "dominant_label": dominant_label,
+                        "dominant_pct": dominant_pct,
+                        "peak_progress_pct": peak_progress_pct,
+                        "peak_time_label": peak_time_label,
+                        "peak_quote": peak_quote,
+                        "series": series_map,
+                        "error": None,
+                    }
+                except HTTPException as exc:
+                    return {
+                        "index": order_idx,
+                        "status": "error",
+                        "title": spec.get("filename") or spec.get("url") or spec.get("ref") or f"Item {order_idx + 1}",
+                        "platform": kind,
+                        "source_ref": spec.get("ref", ""),
+                        "source_format": None,
+                        "total": 0,
+                        "duration_sec": 0.0,
+                        "duration_str": "-",
+                        "counts": {},
+                        "ratios": {},
+                        "dominant_label": "",
+                        "dominant_pct": 0.0,
+                        "peak_progress_pct": 0,
+                        "peak_time_label": "-",
+                        "peak_quote": "",
+                        "series": {},
+                        "error": str(exc.detail),
+                    }
+                except Exception as exc:
+                    return {
+                        "index": order_idx,
+                        "status": "error",
+                        "title": spec.get("filename") or spec.get("url") or spec.get("ref") or f"Item {order_idx + 1}",
+                        "platform": kind,
+                        "source_ref": spec.get("ref", ""),
+                        "source_format": None,
+                        "total": 0,
+                        "duration_sec": 0.0,
+                        "duration_str": "-",
+                        "counts": {},
+                        "ratios": {},
+                        "dominant_label": "",
+                        "dominant_pct": 0.0,
+                        "peak_progress_pct": 0,
+                        "peak_time_label": "-",
+                        "peak_quote": "",
+                        "series": {},
+                        "error": str(exc),
+                    }
+
+        video_results = await asyncio.gather(
+            *[_process_one(idx, spec) for idx, spec in enumerate(targets)]
+        )
+        ok_videos = [v for v in video_results if v["status"] == "ok"]
+        failed_videos = [v for v in video_results if v["status"] != "ok"]
+
+        platform_breakdown = dict(Counter(v["platform"] for v in video_results))
+        total_comments = sum(v["total"] for v in ok_videos)
+
+        metric_keys = ["__total__"] + labels_list
+        agg_series: dict[str, dict[str, list[float]]] = {}
+        for mk in metric_keys:
+            if ok_videos:
+                mat = np.array([v["series"].get(mk, [0.0] * n_bins) for v in ok_videos], dtype=float)
+                agg_series[mk] = {
+                    "mean": [round(float(x), 2) for x in np.mean(mat, axis=0)],
+                    "std": [round(float(x), 2) for x in np.std(mat, axis=0)],
+                    "p25": [round(float(x), 2) for x in np.percentile(mat, 25, axis=0)],
+                    "p75": [round(float(x), 2) for x in np.percentile(mat, 75, axis=0)],
+                }
+            else:
+                zeros = [0.0] * n_bins
+                agg_series[mk] = {"mean": zeros, "std": zeros, "p25": zeros, "p75": zeros}
+
+        mean_ratios = {
+            lab: round(
+                float(np.mean([v["ratios"].get(lab, 0.0) for v in ok_videos])), 2
+            )
+            if ok_videos
+            else 0.0
+            for lab in labels_list
+        }
+        non_default_labs = [lab for lab in labels_list if lab != taxonomy.default_label]
+        corpus_dom_candidates = non_default_labs or labels_list
+        corpus_dominant_label = (
+            max(corpus_dom_candidates, key=lambda l: mean_ratios.get(l, 0.0))
+            if (ok_videos and corpus_dom_candidates)
+            else ""
+        )
+        corpus_dominant_pct = round(mean_ratios.get(corpus_dominant_label, 0.0), 1)
+        act_mean = agg_series["__total__"]["mean"]
+        corpus_peak_idx = max(range(n_bins), key=lambda i: act_mean[i]) if ok_videos else 0
+        corpus_peak_label = (
+            f"{int(round(corpus_peak_idx * step))}%–{int(round(min(100.0, (corpus_peak_idx + 1) * step)))}%"
+            if ok_videos
+            else "-"
+        )
+
+        elapsed_sec = round(time.perf_counter() - t0, 3)
+
+        return {
+            "meta": {
+                "taxonomy": {
+                    "id": taxonomy_id,
+                    "name": taxonomy.name,
+                    "labels": labels_list,
+                    "default_label": taxonomy.default_label,
+                    "colors": dict(taxonomy.colors),
+                },
+                "backend": backend_clean,
+                "elapsed_sec": elapsed_sec,
+            },
+            "corpus_aggregate": {
+                "n_total": len(video_results),
+                "n_succeeded": len(ok_videos),
+                "n_failed": len(failed_videos),
+                "total_comments": total_comments,
+                "platform_breakdown": platform_breakdown,
+                "n_bins": n_bins,
+                "progress_labels": progress_labels,
+                "mean_ratios": mean_ratios,
+                "dominant_label": corpus_dominant_label,
+                "dominant_pct": corpus_dominant_pct,
+                "peak_progress_label": corpus_peak_label,
+                "series": agg_series,
+            },
+            "videos": video_results,
+            "manifest": {
+                "tool": "DanmakuCurve",
+                "tool_version": TOOL_VERSION,
+                "mode": "batch_corpus",
+                "taxonomy_id": taxonomy_id,
+                "taxonomy_labels": labels_list,
+                "backend": backend_clean,
+                "n_progress_bins": n_bins,
+                "n_total": len(video_results),
+                "n_succeeded": len(ok_videos),
+                "n_failed": len(failed_videos),
+                "elapsed_sec": elapsed_sec,
+            },
+        }
 
     # Optional: if pre-built frontend exists in web/dist, serve it at /
     if os.path.isdir(WEB_DIST_DIR) and os.path.isfile(os.path.join(WEB_DIST_DIR, "index.html")):

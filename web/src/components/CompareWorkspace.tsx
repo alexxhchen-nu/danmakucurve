@@ -28,6 +28,7 @@ import {
   getSlotSeriesOnGrid,
 } from "../lib/compareUtils";
 import { resolveBadgeTextColor } from "../lib/palette";
+import { escapeHtml } from "../lib/studioHelpers";
 import { downloadCompareCsv, downloadDataUrl } from "../utils/export";
 
 echarts.use([LineChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer]);
@@ -38,14 +39,6 @@ type CompareChartOption = echarts.ComposeOption<
 
 const GRID_SIZE = 21;
 const PROGRESS_LABELS = Array.from({ length: GRID_SIZE }, (_, i) => `${i * 5}%`);
-
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
 
 function shortTitle(raw: string, maxLen = 20): string {
   const s = (raw || "").trim();

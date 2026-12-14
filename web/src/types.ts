@@ -7,6 +7,7 @@ export interface HealthCapabilities {
   youtube_keyless?: boolean;
   youtube_server_key?: boolean;
   youtube_api?: boolean;
+  batch?: boolean;
 }
 
 export interface HealthResponse {
@@ -241,4 +242,64 @@ export interface CompareInputDraft {
   url: string;
   sampleId: string;
   file: File | null;
+}
+
+export interface BatchVideoItem {
+  index: number;
+  status: "ok" | "error";
+  title: string;
+  platform: SourceType;
+  source_ref: string;
+  source_format: string | null;
+  total: number;
+  duration_sec: number;
+  duration_str: string;
+  counts: Record<string, number>;
+  ratios: Record<string, number>;
+  dominant_label: string;
+  dominant_pct: number;
+  peak_progress_pct: number;
+  peak_time_label: string;
+  peak_quote: string;
+  series: Record<string, number[]>;
+  error: string | null;
+}
+
+export interface BatchSeriesStats {
+  mean: number[];
+  std: number[];
+  p25: number[];
+  p75: number[];
+}
+
+export interface BatchCorpusAggregate {
+  n_total: number;
+  n_succeeded: number;
+  n_failed: number;
+  total_comments: number;
+  platform_breakdown: Record<string, number>;
+  n_bins: number;
+  progress_labels: string[];
+  mean_ratios: Record<string, number>;
+  dominant_label: string;
+  dominant_pct: number;
+  peak_progress_label: string;
+  series: Record<string, BatchSeriesStats>;
+}
+
+export interface BatchAnalyzeResponse {
+  meta: {
+    taxonomy: {
+      id: string;
+      name: string;
+      labels: string[];
+      default_label: string;
+      colors: Record<string, string>;
+    };
+    backend: BackendType;
+    elapsed_sec: number;
+  };
+  corpus_aggregate: BatchCorpusAggregate;
+  videos: BatchVideoItem[];
+  manifest: Record<string, unknown>;
 }
