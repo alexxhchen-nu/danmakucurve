@@ -141,6 +141,7 @@ export function LeftConfigSidebar({
   isUniversalAiActive,
   loading,
   discoverLoading,
+  discoveryResult,
   result,
   canAnalyze,
   preflight,
@@ -183,6 +184,10 @@ export function LeftConfigSidebar({
     : lang === "zh"
     ? "接入模型与算力"
     : "Connect AI / GPU";
+
+  const showEditTaxonomy =
+    Boolean(result) &&
+    (taxonomyId === "__auto__" || taxonomyId === "__custom__" || Boolean(discoveryResult));
 
   return (
     <div
@@ -262,9 +267,9 @@ export function LeftConfigSidebar({
               onClick={() => onSetSidebarCollapsed(false)}
               title={t.expandPanel}
               aria-label={t.expandPanel}
-              className="pressable w-9 h-9 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+              className="pressable w-9 h-9 rounded-lg border border-[var(--border-strong)]/80 bg-[var(--bg-subtle)] text-[var(--text-primary)] hover:bg-[var(--accent-primary)] hover:border-[var(--accent-primary)] hover:text-[var(--accent-ink)] flex items-center justify-center cursor-pointer transition-colors"
             >
-              <PanelLeftOpen className="w-4 h-4" strokeWidth={1.8} />
+              <PanelLeftOpen className="w-4 h-4" strokeWidth={1.9} />
             </button>
 
             <div className="w-5 h-px bg-[var(--border-hairline)] my-0.5" />
@@ -320,6 +325,18 @@ export function LeftConfigSidebar({
                 <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-[var(--bg-surface)]" />
               )}
             </button>
+
+            {showEditTaxonomy && (
+              <button
+                type="button"
+                onClick={() => onSetDiscoveryReviewOpen(true)}
+                title={t.discoverEditAgain}
+                aria-label={t.discoverEditAgain}
+                className="pressable w-9 h-9 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+              >
+                <Pencil className="w-4 h-4" strokeWidth={1.8} />
+              </button>
+            )}
 
             <div className="mt-auto w-full flex flex-col items-center gap-2 pt-2">
               <div className="w-5 h-px bg-[var(--border-hairline)]" />
@@ -382,9 +399,9 @@ export function LeftConfigSidebar({
                 onClick={() => onSetSidebarCollapsed(true)}
                 title={t.collapsePanel}
                 aria-label={t.collapsePanel}
-                className="pressable inline-flex items-center justify-center w-8 h-8 lg:w-7 lg:h-7 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer shrink-0"
+                className="pressable inline-flex items-center justify-center w-8 h-8 lg:w-7 lg:h-7 rounded-lg border border-[var(--border-strong)]/80 bg-[var(--bg-subtle)] text-[var(--text-primary)] hover:bg-[var(--accent-primary)] hover:border-[var(--accent-primary)] hover:text-[var(--accent-ink)] cursor-pointer shrink-0 transition-colors"
               >
-                <PanelLeftClose className="w-4 h-4" strokeWidth={1.8} />
+                <PanelLeftClose className="w-4 h-4" strokeWidth={1.9} />
               </button>
             </div>
           )}
@@ -402,9 +419,9 @@ export function LeftConfigSidebar({
                   onClick={() => onSetSidebarCollapsed(true)}
                   title={t.collapsePanel}
                   aria-label={t.collapsePanel}
-                  className="pressable inline-flex items-center justify-center w-8 h-8 lg:w-7 lg:h-7 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+                  className="pressable inline-flex items-center justify-center w-8 h-8 lg:w-7 lg:h-7 rounded-lg border border-[var(--border-strong)]/80 bg-[var(--bg-subtle)] text-[var(--text-primary)] hover:bg-[var(--accent-primary)] hover:border-[var(--accent-primary)] hover:text-[var(--accent-ink)] cursor-pointer transition-colors"
                 >
-                  <PanelLeftClose className="w-4 h-4" strokeWidth={1.8} />
+                  <PanelLeftClose className="w-4 h-4" strokeWidth={1.9} />
                 </button>
               )}
             </div>
@@ -1028,6 +1045,19 @@ export function LeftConfigSidebar({
                 </>
               )}
             </button>
+
+            {showEditTaxonomy && (
+              <div className="pt-2 border-t border-dashed border-[var(--border-hairline)]">
+                <button
+                  type="button"
+                  onClick={() => onSetDiscoveryReviewOpen(true)}
+                  className="pressable w-full inline-flex items-center justify-center gap-1.5 text-xs font-medium px-3 py-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-[var(--text-primary)] cursor-pointer"
+                >
+                  <Pencil className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+                  <span>{t.discoverEditAgain}</span>
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="mt-auto pt-3 border-t border-[var(--border-hairline)] flex items-center justify-between gap-2">

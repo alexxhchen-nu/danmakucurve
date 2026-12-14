@@ -1322,22 +1322,14 @@ export default function App() {
             >
               {/* Center Unified Flush Full-Height Analytical Card */}
               <div className="min-w-0 flex flex-col lg:h-full lg:min-h-0 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
-                {/* Compact Video Overview Header Band + Overview Popover */}
+                {/* Compact Video Overview Header Band */}
                 <DeskHeader
                   result={result}
                   lang={lang}
-                  taxonomyId={taxonomyId}
-                  discoveryResult={discoveryResult}
-                  exportMenuOpen={exportMenuOpen}
-                  exportMenuRef={exportMenuRef}
-                  chartExportRef={chartExportRef}
                   onOpenOverview={() => {
                     setInspectorTab("overview");
                     setInspectorCollapsed(false);
                   }}
-                  onOpenDiscoveryReview={() => setDiscoveryReviewOpen(true)}
-                  onToggleExportMenu={() => setExportMenuOpen((prev) => !prev)}
-                  onCloseExportMenu={() => setExportMenuOpen(false)}
                 />
 
                 {/* Interactive ECharts Timeline (Async Lazy Chunk, Embedded Flush in Center Card) */}
@@ -1353,6 +1345,10 @@ export default function App() {
                     fillHeight
                     embedded
                     exportTriggerRef={chartExportRef}
+                    exportMenuOpen={exportMenuOpen}
+                    exportMenuRef={exportMenuRef}
+                    onToggleExportMenu={() => setExportMenuOpen((prev) => !prev)}
+                    onCloseExportMenu={() => setExportMenuOpen(false)}
                     result={result}
                     lang={lang}
                     dark={dark}

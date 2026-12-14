@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
-  AlertTriangle,
+  Activity,
   Check,
+  ChevronRight,
   Clock,
   Database,
   Flame,
@@ -82,6 +83,14 @@ export function RightInspectorRail({
       : [];
 
   const [copiedLink, setCopiedLink] = useState(false);
+  const [expandedDiag, setExpandedDiag] = useState<{ density: boolean; source: boolean }>({
+    density: false,
+    source: false,
+  });
+
+  useEffect(() => {
+    setExpandedDiag({ density: false, source: false });
+  }, [result]);
 
   const overviewLabel = lang === "zh" ? "概览" : "Overview";
 
@@ -118,9 +127,9 @@ export function RightInspectorRail({
               onClick={() => onSetInspectorCollapsed(false)}
               title={t.expandInspector}
               aria-label={t.expandInspector}
-              className="pressable w-9 h-9 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)] cursor-pointer"
+              className="pressable w-9 h-9 rounded-lg border border-[var(--border-strong)]/80 bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--accent-primary)] hover:border-[var(--accent-primary)] hover:text-[var(--accent-ink)] flex items-center justify-center cursor-pointer transition-colors"
             >
-              <PanelRightOpen className="w-4 h-4" strokeWidth={1.8} />
+              <PanelRightOpen className="w-4 h-4" strokeWidth={1.9} />
             </button>
 
             <div className="w-5 h-px bg-[var(--border-strong)]/60 my-0.5" />
@@ -282,15 +291,17 @@ export function RightInspectorRail({
                 {t.tabBreakdown}
               </button>
             </div>
-            <button
-              type="button"
-              onClick={() => onSetInspectorCollapsed(true)}
-              title={t.collapseInspector}
-              aria-label={t.collapseInspector}
-              className="pressable inline-flex items-center justify-center w-11 sm:w-9 shrink-0 border-l border-[var(--border-hairline)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)] cursor-pointer"
-            >
-              <PanelRightClose className="w-4 h-4" strokeWidth={1.8} />
-            </button>
+            <div className="flex items-center px-1.5 border-l border-[var(--border-hairline)]">
+              <button
+                type="button"
+                onClick={() => onSetInspectorCollapsed(true)}
+                title={t.collapseInspector}
+                aria-label={t.collapseInspector}
+                className="pressable inline-flex items-center justify-center w-8 h-8 sm:w-7 sm:h-7 rounded-lg border border-[var(--border-strong)]/80 bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--accent-primary)] hover:border-[var(--accent-primary)] hover:text-[var(--accent-ink)] cursor-pointer shrink-0 transition-colors"
+              >
+                <PanelRightClose className="w-4 h-4" strokeWidth={1.9} />
+              </button>
+            </div>
           </div>
 
           {inspectorTab === "overview" ? (
@@ -437,58 +448,112 @@ export function RightInspectorRail({
                       : "Playback seconds"}
                   </span>
                 </div>
-              </div>
 
-              {(hasSparsity || warnings.length > 0) && (
-                <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 space-y-2 text-[11px] text-amber-900">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 font-semibold text-amber-800">
-                      <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                      <span>
-                        {hasSparsity
-                          ? unitLabels.sparsityTitle
-                          : lang === "zh"
-                          ? "抓取说明"
-                          : "Source Notes"}
+                {/* Expandable Row 1: Sample Density */}
+                {hasSparsity ? (
+                  <div>
+                    <button
+                      type="button"
+                      aria-expanded={expandedDiag.density}
+                      onClick={() =>
+                        setExpandedDiag((prev) => ({ ...prev, density: !prev.density }))
+                      }
+                      className="w-full flex items-center justify-between gap-2 px-1.5 py-1.5 rounded-lg hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer text-left"
+                    >
+                      <span className="inline-flex items-center gap-2 text-[var(--text-muted)]">
+                        <Activity className="w-3.5 h-3.5 shrink-0" />
+                        <span>{lang === "zh" ? "样本充足度" : "Sample Density"}</span>
                       </span>
-                    </div>
-                    {hasSparsity && (
-                      <span className="font-mono text-[10.5px] font-medium text-amber-800/90 tabular-nums shrink-0">
-                        {lang === "zh"
-                          ? `均 ${result.sparsity.mean_per_bin.toFixed(1)} 条/段`
-                          : `${result.sparsity.mean_per_bin.toFixed(1)}/bin`}
+                      <span className="inline-flex items-center gap-1 shrink-0">
+                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-amber-500/12 text-amber-800 text-[11px] font-medium tabular-nums">
+                          <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
+                          <span>
+                            {lang === "zh"
+                              ? `偏少 · ${result.sparsity.mean_per_bin.toFixed(1)} 条/段`
+                              : `Sparse · ${result.sparsity.mean_per_bin.toFixed(1)}/bin`}
+                          </span>
+                        </span>
+                        <ChevronRight
+                          className={`w-3.5 h-3.5 text-[var(--text-muted)] transition-transform duration-150 ${
+                            expandedDiag.density ? "rotate-90" : ""
+                          }`}
+                        />
                       </span>
+                    </button>
+                    {expandedDiag.density && (
+                      <div className="mt-1 mb-1.5 ml-5 pl-2.5 pr-2 py-2 rounded-lg bg-[var(--bg-subtle)]/80 border-l-2 border-amber-400/80 text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                        <ul className="list-disc pl-3.5 space-y-1">
+                          {result.sparsity.warnings.map((w, i) => (
+                            <li key={`s-${i}`}>{w}</li>
+                          ))}
+                        </ul>
+                      </div>
                     )}
                   </div>
+                ) : (
+                  <div className="flex items-center justify-between gap-2 px-1.5 py-1.5 rounded-lg hover:bg-[var(--bg-subtle)] transition-colors">
+                    <span className="inline-flex items-center gap-2 text-[var(--text-muted)]">
+                      <Activity className="w-3.5 h-3.5 shrink-0" />
+                      <span>{lang === "zh" ? "样本充足度" : "Sample Density"}</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 text-[11px] font-medium tabular-nums">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                      <span>
+                        {lang === "zh"
+                          ? `充足 · ${result.sparsity.mean_per_bin.toFixed(1)} 条/段`
+                          : `Healthy · ${result.sparsity.mean_per_bin.toFixed(1)}/bin`}
+                      </span>
+                    </span>
+                  </div>
+                )}
 
-                  {hasSparsity && (
-                    <ul className="list-disc pl-4 space-y-1 leading-relaxed">
-                      {result.sparsity.warnings.map((w, i) => (
-                        <li key={`s-${i}`}>{w}</li>
-                      ))}
-                    </ul>
-                  )}
-
-                  {warnings.length > 0 && (
-                    <div
-                      className={`space-y-1 leading-relaxed ${
-                        hasSparsity ? "border-t border-dashed border-amber-500/30 pt-2" : ""
-                      }`}
+                {/* Expandable Row 2: Fetch Channel / Notes (when warnings present) */}
+                {warnings.length > 0 && (
+                  <div>
+                    <button
+                      type="button"
+                      aria-expanded={expandedDiag.source}
+                      onClick={() =>
+                        setExpandedDiag((prev) => ({ ...prev, source: !prev.source }))
+                      }
+                      className="w-full flex items-center justify-between gap-2 px-1.5 py-1.5 rounded-lg hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer text-left"
                     >
-                      {hasSparsity && (
-                        <div className="font-semibold text-amber-800">
-                          {lang === "zh" ? "抓取说明" : "Notes"}
-                        </div>
-                      )}
-                      <ul className="list-disc pl-4 space-y-1">
-                        {warnings.map((w, i) => (
-                          <li key={`w-${i}`}>{w}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                </div>
-              )}
+                      <span className="inline-flex items-center gap-2 text-[var(--text-muted)]">
+                        <Link2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>{lang === "zh" ? "抓取通道" : "Fetch Notes"}</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1 shrink-0">
+                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-hairline)] text-[var(--text-secondary)] text-[11px] font-medium">
+                          <span className="w-1.5 h-1.5 rounded-full bg-sky-500 shrink-0" />
+                          <span>
+                            {warnings.some((w) => /API|回退/i.test(w))
+                              ? lang === "zh"
+                                ? "API 备用通道"
+                                : "API Fallback"
+                              : lang === "zh"
+                              ? "抓取提示"
+                              : "Notes"}
+                          </span>
+                        </span>
+                        <ChevronRight
+                          className={`w-3.5 h-3.5 text-[var(--text-muted)] transition-transform duration-150 ${
+                            expandedDiag.source ? "rotate-90" : ""
+                          }`}
+                        />
+                      </span>
+                    </button>
+                    {expandedDiag.source && (
+                      <div className="mt-1 mb-1.5 ml-5 pl-2.5 pr-2 py-2 rounded-lg bg-[var(--bg-subtle)]/80 border-l-2 border-sky-400/80 text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                        <ul className="list-disc pl-3.5 space-y-1">
+                          {warnings.map((w, i) => (
+                            <li key={`w-${i}`}>{w}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
           ) : inspectorTab === "comments" ? (
             <div className="min-h-0 flex-1 flex flex-col overflow-hidden">

@@ -6,6 +6,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MutableRefObject,
   type PointerEvent as ReactPointerEvent,
+  type RefObject,
 } from "react";
 import * as echarts from "echarts/core";
 import {
@@ -33,8 +34,11 @@ import {
 import { CanvasRenderer } from "echarts/renderers";
 import {
   ChevronDown,
+  ChevronsLeftRight,
   ChevronsUpDown,
   Download,
+  FileJson,
+  FileSpreadsheet,
   RotateCcw,
   SlidersHorizontal,
 } from "lucide-react";
@@ -47,7 +51,7 @@ import {
 } from "../lib/chartModes";
 import { getContrastInk, resolveSeriesColor } from "../lib/palette";
 import { getContentUnitLabels } from "../lib/studioHelpers";
-import { downloadDataUrl, sanitizeStem } from "../utils/export";
+import { downloadCsv, downloadDataUrl, downloadManifest, sanitizeStem } from "../utils/export";
 
 echarts.use([
   LineChart,
@@ -88,6 +92,10 @@ interface EmotionChartProps {
   fillHeight?: boolean;
   embedded?: boolean;
   exportTriggerRef?: MutableRefObject<(() => void) | null>;
+  exportMenuOpen?: boolean;
+  exportMenuRef?: RefObject<HTMLDivElement | null>;
+  onToggleExportMenu?: () => void;
+  onCloseExportMenu?: () => void;
 }
 
 function escapeHtml(text: string): string {
@@ -118,6 +126,10 @@ export function EmotionChart({
   fillHeight = false,
   embedded = false,
   exportTriggerRef,
+  exportMenuOpen = false,
+  exportMenuRef,
+  onToggleExportMenu,
+  onCloseExportMenu,
 }: EmotionChartProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<echarts.EChartsType | null>(null);
@@ -142,7 +154,12 @@ export function EmotionChart({
   const [optionsOpen, setOptionsOpen] = useState<boolean>(false);
   const optionsMenuRef = useRef<HTMLDivElement | null>(null);
   const heightTrackRef = useRef<HTMLDivElement | null>(null);
+  const hTrackRef = useRef<HTMLDivElement | null>(null);
   const [measuredStageH, setMeasuredStageH] = useState<number>(380);
+  const [zoomRange, setZoomRange] = useState<[number, number]>([0, 100]);
+  const zoomRangeRef = useRef<[number, number]>([0, 100]);
+  zoomRangeRef.current = zoomRange;
+  const [draggingThumb, setDraggingThumb] = useState<"left" | "right" | "range" | null>(null);
 
   useEffect(() => {
     setHeightPreset("auto");
@@ -151,6 +168,7 @@ export function EmotionChart({
     setShowCompareTrack(true);
     setShowChapters(true);
     setOptionsOpen(false);
+    setZoomRange([0, 100]);
   }, [result]);
 
   useEffect(() => {
@@ -421,7 +439,7 @@ export function EmotionChart({
         left: 48,
         right: 52,
         top: 52,
-        bottom: 64,
+        bottom: 34,
       },
       legend: {
         top: 6,
@@ -546,25 +564,25 @@ export function EmotionChart({
       dataZoom: [
         {
           type: "inside",
-          start: 0,
-          end: 100,
-        },
-        {
-          type: "slider",
-          height: 20,
-          bottom: 12,
-          borderColor: splitLineColor,
-          fillerColor: dark ? "rgba(255, 255, 255, 0.14)" : "rgba(9, 9, 11, 0.10)",
-          handleStyle: {
-            color: dark ? "#fafafa" : "#111111",
-          },
-          textStyle: { color: mutedColor, fontSize: 10 },
+          start: zoomRangeRef.current[0],
+          end: zoomRangeRef.current[1],
         },
       ],
       series,
     };
 
     chart.setOption(option, true);
+
+    chart.off("datazoom");
+    chart.on("datazoom", () => {
+      const dz = (chart.getOption() as any)?.dataZoom?.[0];
+      if (!dz) return;
+      const s = Math.max(0, Math.min(100, Number(dz.start ?? 0)));
+      const e = Math.max(0, Math.min(100, Number(dz.end ?? 100)));
+      setZoomRange((prev) =>
+        Math.abs(prev[0] - s) < 0.2 && Math.abs(prev[1] - e) < 0.2 ? prev : [s, e]
+      );
+    });
 
     chart.off("click");
     chart.on("click", (params: any) => {
@@ -590,13 +608,98 @@ export function EmotionChart({
     showCompareTrack,
   ]);
 
-  const handleResetZoom = () => {
+  const applyZoomRange = useCallback((nextStart: number, nextEnd: number) => {
+    const clampedStart = Math.max(0, Math.min(95, nextStart));
+    const clampedEnd = Math.max(clampedStart + 5, Math.min(100, nextEnd));
+    setZoomRange([clampedStart, clampedEnd]);
     chartRef.current?.dispatchAction({
       type: "dataZoom",
-      start: 0,
-      end: 100,
+      start: clampedStart,
+      end: clampedEnd,
     });
+  }, []);
+
+  const handleResetZoom = () => {
+    applyZoomRange(0, 100);
   };
+
+  const handleHThumbPointerDown = (
+    mode: "left" | "right" | "range",
+    e: ReactPointerEvent<HTMLDivElement>
+  ) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const trackEl = hTrackRef.current;
+    if (!trackEl) return;
+    const rect = trackEl.getBoundingClientRect();
+    if (rect.width <= 0) return;
+
+    const initialStart = zoomRangeRef.current[0];
+    const initialEnd = zoomRangeRef.current[1];
+    const anchorPct = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
+
+    setDraggingThumb(mode);
+    const prevCursor = document.body.style.cursor;
+    const prevUserSelect = document.body.style.userSelect;
+    document.body.style.cursor = mode === "range" ? "grabbing" : "ew-resize";
+    document.body.style.userSelect = "none";
+
+    const onMove = (ev: PointerEvent) => {
+      const pct = Math.max(0, Math.min(100, ((ev.clientX - rect.left) / rect.width) * 100));
+      if (mode === "left") {
+        applyZoomRange(Math.min(pct, initialEnd - 5), initialEnd);
+      } else if (mode === "right") {
+        applyZoomRange(initialStart, Math.max(pct, initialStart + 5));
+      } else {
+        const span = initialEnd - initialStart;
+        const delta = pct - anchorPct;
+        const nextS = Math.max(0, Math.min(100 - span, initialStart + delta));
+        applyZoomRange(nextS, nextS + span);
+      }
+    };
+
+    const onUp = () => {
+      setDraggingThumb(null);
+      document.body.style.cursor = prevCursor;
+      document.body.style.userSelect = prevUserSelect;
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  };
+
+  const handleHThumbKeyDown = (
+    which: "left" | "right",
+    e: ReactKeyboardEvent<HTMLDivElement>
+  ) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    const delta = e.key === "ArrowRight" ? 4 : -4;
+    if (which === "left") {
+      applyZoomRange(Math.min(zoomRange[0] + delta, zoomRange[1] - 5), zoomRange[1]);
+    } else {
+      applyZoomRange(zoomRange[0], Math.max(zoomRange[1] + delta, zoomRange[0] + 5));
+    }
+  };
+
+  const zoomReadout = (() => {
+    if (zoomRange[0] <= 0.5 && zoomRange[1] >= 99.5) {
+      return lang === "zh" ? "全部" : "All";
+    }
+    const labels = result.timeline.axis_labels;
+    if (!labels.length) {
+      return `${Math.round(zoomRange[0])}%-${Math.round(zoomRange[1])}%`;
+    }
+    const maxIdx = labels.length - 1;
+    const sIdx = Math.max(0, Math.min(maxIdx, Math.round((zoomRange[0] / 100) * maxIdx)));
+    const eIdx = Math.max(0, Math.min(maxIdx, Math.round((zoomRange[1] / 100) * maxIdx)));
+    return `${labels[sIdx]}-${labels[eIdx]}`;
+  })();
 
   const handleExportPng = useCallback(() => {
     if (!chartRef.current) return;
@@ -918,43 +1021,187 @@ export function EmotionChart({
             <span className="hidden sm:inline">{t.resetZoom}</span>
           </button>
 
-          {!compactHeader && (
-            <button
-              type="button"
-              onClick={handleExportPng}
-              className="pressable inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>{t.exportPng}</span>
-            </button>
+          {onToggleExportMenu ? (
+            <div ref={exportMenuRef} className="relative">
+              <button
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={exportMenuOpen}
+                onClick={onToggleExportMenu}
+                className="pressable inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg border border-[var(--accent-primary)] bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] shadow-xs cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span>{t.exportMenu}</span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 opacity-80 transition-transform duration-150 ${
+                    exportMenuOpen ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
+
+              {exportMenuOpen && (
+                <div
+                  role="menu"
+                  className="animate-stage-enter absolute right-0 mt-1.5 w-52 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-lg py-1 z-30"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      onCloseExportMenu?.();
+                      handleExportPng();
+                    }}
+                    className="w-full min-h-[40px] sm:min-h-[34px] px-3 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] flex items-center gap-2 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
+                    <span>{t.exportPng} (PNG)</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      onCloseExportMenu?.();
+                      downloadCsv(result);
+                    }}
+                    className="w-full min-h-[40px] sm:min-h-[34px] px-3 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] flex items-center gap-2 cursor-pointer"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <span>{t.exportCsv} (CSV)</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      onCloseExportMenu?.();
+                      downloadManifest(result);
+                    }}
+                    className="w-full min-h-[40px] sm:min-h-[34px] px-3 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] flex items-center gap-2 cursor-pointer"
+                  >
+                    <FileJson className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
+                    <span>{t.exportManifest}</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+            !compactHeader && (
+              <button
+                type="button"
+                onClick={handleExportPng}
+                className="pressable inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>{t.exportPng}</span>
+              </button>
+            )
           )}
         </div>
       </div>
 
-      {/* Resizable Chart Canvas Stage + Right-Side Vertical Height Slider */}
+      {/* Resizable Chart Canvas Stage + Matching Directional Sliders */}
       <div
         className={`flex items-stretch gap-2 w-full ${
           effectiveHeightPx === null && fillHeight ? "flex-1 min-h-0" : ""
         }`}
       >
         <div
-          ref={stageRef}
-          style={effectiveHeightPx !== null ? { height: `${effectiveHeightPx}px` } : undefined}
-          className={`flex-1 min-w-0 min-h-[220px] ${
-            effectiveHeightPx !== null
-              ? "shrink-0"
-              : fillHeight
-              ? "h-[340px] sm:h-[390px] lg:h-auto lg:min-h-0"
-              : compactHeader
-              ? "h-[330px] sm:h-[385px]"
-              : "h-[380px] sm:h-[430px]"
+          className={`flex-1 min-w-0 flex flex-col gap-1.5 ${
+            effectiveHeightPx === null && fillHeight ? "min-h-0" : ""
           }`}
         >
-          <div ref={containerRef} className="w-full h-full" />
+          <div
+            ref={stageRef}
+            style={effectiveHeightPx !== null ? { height: `${effectiveHeightPx}px` } : undefined}
+            className={`w-full min-h-[220px] ${
+              effectiveHeightPx !== null
+                ? "shrink-0"
+                : fillHeight
+                ? "h-[340px] sm:h-[390px] lg:h-auto lg:flex-1 lg:min-h-0"
+                : compactHeader
+                ? "h-[330px] sm:h-[385px]"
+                : "h-[380px] sm:h-[430px]"
+            }`}
+          >
+            <div ref={containerRef} className="w-full h-full" />
+          </div>
+
+          {/* Minimalist Dual-Thumb Horizontal Time-Range Slider (Matches Vertical Slider) */}
+          <div
+            className="h-7 shrink-0 flex items-center gap-2.5 pl-10 pr-2 select-none"
+            onDoubleClick={handleResetZoom}
+            title={
+              lang === "zh"
+                ? "拖动左右胶囊调整时间区间，双击恢复全部"
+                : "Drag handles to zoom time range; double-click to reset"
+            }
+          >
+            <div ref={hTrackRef} className="relative flex-1 h-5 flex items-center">
+              <div className="w-full h-1 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-hairline)] overflow-hidden relative">
+                <div
+                  onPointerDown={(e) => {
+                    if (zoomRange[0] > 0.5 || zoomRange[1] < 99.5) {
+                      handleHThumbPointerDown("range", e);
+                    }
+                  }}
+                  style={{
+                    left: `${zoomRange[0]}%`,
+                    right: `${100 - zoomRange[1]}%`,
+                  }}
+                  className={`absolute top-0 bottom-0 bg-[var(--text-primary)]/25 ${
+                    zoomRange[0] > 0.5 || zoomRange[1] < 99.5 ? "cursor-grab" : ""
+                  }`}
+                />
+              </div>
+
+              <div
+                role="slider"
+                aria-orientation="horizontal"
+                aria-label={lang === "zh" ? "起始时间" : "Start time"}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(zoomRange[0])}
+                tabIndex={0}
+                onPointerDown={(e) => handleHThumbPointerDown("left", e)}
+                onKeyDown={(e) => handleHThumbKeyDown("left", e)}
+                style={{ left: `${zoomRange[0]}%` }}
+                className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-6 h-4 rounded-full border flex items-center justify-center cursor-ew-resize transition-colors ${
+                  draggingThumb === "left"
+                    ? "bg-[var(--accent-primary)] text-[var(--accent-ink)] border-[var(--accent-primary)] shadow-xs"
+                    : "bg-[var(--bg-surface)] text-[var(--text-muted)] border-[var(--border-hairline)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <ChevronsLeftRight className="w-3 h-3" />
+              </div>
+
+              <div
+                role="slider"
+                aria-orientation="horizontal"
+                aria-label={lang === "zh" ? "结束时间" : "End time"}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(zoomRange[1])}
+                tabIndex={0}
+                onPointerDown={(e) => handleHThumbPointerDown("right", e)}
+                onKeyDown={(e) => handleHThumbKeyDown("right", e)}
+                style={{ left: `${zoomRange[1]}%` }}
+                className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-6 h-4 rounded-full border flex items-center justify-center cursor-ew-resize transition-colors ${
+                  draggingThumb === "right"
+                    ? "bg-[var(--accent-primary)] text-[var(--accent-ink)] border-[var(--accent-primary)] shadow-xs"
+                    : "bg-[var(--bg-surface)] text-[var(--text-muted)] border-[var(--border-hairline)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <ChevronsLeftRight className="w-3 h-3" />
+              </div>
+            </div>
+
+            <span className="min-w-[68px] text-right text-[10px] font-mono-num text-[var(--text-muted)] leading-none">
+              {zoomReadout}
+            </span>
+          </div>
         </div>
 
         {/* Vertical Chart Height Slider Rail */}
-        <div className="w-7 shrink-0 flex flex-col items-center justify-center gap-1.5 py-2 select-none">
+        <div className="w-7 shrink-0 flex flex-col items-center justify-center gap-1.5 pt-2 pb-8 select-none">
           <div
             ref={heightTrackRef}
             role="slider"
