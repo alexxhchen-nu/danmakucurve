@@ -9,6 +9,7 @@ import {
   FileJson,
   FileSpreadsheet,
   Globe,
+  Layers,
   Link2,
   Loader2,
   Music2,
@@ -17,6 +18,7 @@ import {
   Pencil,
   Play,
   PlugZap,
+  Plus,
   Server,
   SlidersHorizontal,
   Sparkles,
@@ -28,6 +30,7 @@ import {
 import type {
   AnalyzeResponse,
   BackendType,
+  CompareVideoSlot,
   CustomTaxonomyRow,
   DiscoverResponse,
   HealthResponse,
@@ -43,6 +46,7 @@ import {
   providerShortName,
   TAXONOMY_DISPLAY,
 } from "../lib/studioHelpers";
+import { MAX_COMPARE_SLOTS } from "../lib/compareUtils";
 import { downloadCsv, downloadManifest } from "../utils/export";
 import { BrandMark } from "./BrandMark";
 
@@ -117,6 +121,13 @@ export interface LeftConfigSidebarProps {
   onToggleExportMenu?: () => void;
   onCloseExportMenu?: () => void;
   onExportPng?: () => void;
+  compareSlots?: CompareVideoSlot[];
+  compareMode?: boolean;
+  onPinCurrentToCompare?: () => void;
+  onToggleCompareMode?: (enabled: boolean) => void;
+  onFocusCompareSlot?: (slotId: string) => void;
+  onRemoveCompareSlot?: (slotId: string) => void;
+  onClearCompareSlots?: () => void;
 }
 
 export function LeftConfigSidebar({
@@ -182,6 +193,13 @@ export function LeftConfigSidebar({
   onToggleExportMenu,
   onCloseExportMenu,
   onExportPng,
+  compareSlots = [],
+  compareMode = false,
+  onPinCurrentToCompare,
+  onToggleCompareMode,
+  onFocusCompareSlot,
+  onRemoveCompareSlot,
+  onClearCompareSlots,
 }: LeftConfigSidebarProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const t = getCopy(lang);
@@ -364,6 +382,26 @@ export function LeftConfigSidebar({
                 className="pressable w-9 h-9 rounded-lg flex items-center justify-center bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] cursor-pointer"
               >
                 <Download className="w-4 h-4" strokeWidth={1.9} />
+              </button>
+            )}
+
+            {compareSlots.length >= 2 && onToggleCompareMode && (
+              <button
+                type="button"
+                onClick={() => onToggleCompareMode(!compareMode)}
+                title={
+                  lang === "zh"
+                    ? `同屏对比 (${compareSlots.length})`
+                    : `Compare (${compareSlots.length})`
+                }
+                aria-label={lang === "zh" ? "多视频对比" : "Compare Videos"}
+                className={`pressable w-9 h-9 rounded-lg flex items-center justify-center cursor-pointer ${
+                  compareMode
+                    ? "bg-[var(--accent-soft)] text-[var(--accent-primary)] border border-[var(--border-strong)]"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                }`}
+              >
+                <Layers className="w-4 h-4" strokeWidth={1.8} />
               </button>
             )}
 
@@ -1151,6 +1189,110 @@ export function LeftConfigSidebar({
                         </button>
                       </div>
                     )}
+                  </div>
+                )}
+
+                {onPinCurrentToCompare && (
+                  <div className="pt-1">
+                    {compareSlots.length === 0 && result ? (
+                      <button
+                        type="button"
+                        onClick={onPinCurrentToCompare}
+                        className="pressable w-full inline-flex items-center justify-center gap-1.5 text-xs font-medium px-3 py-2 rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-[var(--text-primary)] cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+                        <span>
+                          {lang === "zh" ? "加入多视频对比 (最多 5 条)" : "Add to Multi-Video Compare"}
+                        </span>
+                      </button>
+                    ) : compareSlots.length > 0 ? (
+                      <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/55 p-2.5 space-y-2">
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <span className="font-semibold text-[var(--text-primary)] inline-flex items-center gap-1.5">
+                            <Layers className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+                            <span>
+                              {lang === "zh"
+                                ? `对比清单 (${compareSlots.length}/${MAX_COMPARE_SLOTS})`
+                                : `Compare (${compareSlots.length}/${MAX_COMPARE_SLOTS})`}
+                            </span>
+                          </span>
+                          {onClearCompareSlots && (
+                            <button
+                              type="button"
+                              onClick={onClearCompareSlots}
+                              className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                            >
+                              {lang === "zh" ? "清空" : "Clear"}
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="space-y-1">
+                          {compareSlots.map((slot) => (
+                            <div
+                              key={slot.id}
+                              className="flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[11px]"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => onFocusCompareSlot?.(slot.id)}
+                                title={slot.result.meta.title}
+                                className="flex items-center gap-1.5 min-w-0 text-left flex-1 cursor-pointer hover:underline"
+                              >
+                                <span
+                                  className="w-2 h-2 rounded-full shrink-0"
+                                  style={{ backgroundColor: slot.color }}
+                                />
+                                <span className="truncate text-[var(--text-primary)]">
+                                  {slot.result.meta.title}
+                                </span>
+                              </button>
+                              {onRemoveCompareSlot && (
+                                <button
+                                  type="button"
+                                  onClick={() => onRemoveCompareSlot(slot.id)}
+                                  aria-label={lang === "zh" ? "移除" : "Remove"}
+                                  className="text-[var(--text-muted)] hover:text-[var(--text-primary)] p-0.5 cursor-pointer shrink-0"
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+
+                        {compareSlots.length === 1 ? (
+                          <p className="text-[11px] text-[var(--text-muted)] leading-snug">
+                            {lang === "zh"
+                              ? "再选一条示例、粘贴新链接或上传文件点「开始分析」，即可同屏对比。"
+                              : "Analyze one more video above to open side-by-side curve comparison."}
+                          </p>
+                        ) : (
+                          onToggleCompareMode && (
+                            <button
+                              type="button"
+                              onClick={() => onToggleCompareMode(!compareMode)}
+                              className={`pressable w-full inline-flex items-center justify-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg border cursor-pointer ${
+                                compareMode
+                                  ? "border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                                  : "border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-ink)] hover:bg-[var(--accent-hover)]"
+                              }`}
+                            >
+                              <Layers className="w-3.5 h-3.5" />
+                              <span>
+                                {compareMode
+                                  ? lang === "zh"
+                                    ? "切回单视频视图"
+                                    : "Back to Single View"
+                                  : lang === "zh"
+                                  ? `同屏对比 (${compareSlots.length})`
+                                  : `Compare Now (${compareSlots.length})`}
+                              </span>
+                            </button>
+                          )
+                        )}
+                      </div>
+                    ) : null}
                   </div>
                 )}
               </div>

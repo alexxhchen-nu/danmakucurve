@@ -1,4 +1,5 @@
-import type { AnalyzeResponse, CustomTaxonomyRow } from "../types";
+import type { AnalyzeResponse, CompareVideoSlot, CustomTaxonomyRow } from "../types";
+import { computeSlotSummary } from "../lib/compareUtils";
 
 export function sanitizeStem(name: string, fallback = "danmakucurve"): string {
   const cleaned = name
@@ -64,6 +65,61 @@ export function downloadManifest(result: AnalyzeResponse): void {
   const json = JSON.stringify(result.manifest, null, 2);
   const blob = new Blob([json], { type: "application/json;charset=utf-8;" });
   triggerDownload(blob, `${sanitizeStem(result.meta.title)}_manifest.json`);
+}
+
+export function downloadCompareCsv(slots: CompareVideoSlot[]): void {
+  if (slots.length === 0) return;
+
+  const emotionLabels: string[] = [];
+  const seen = new Set<string>();
+  for (const s of slots) {
+    const tax = s.result.meta.taxonomy;
+    for (const label of tax.labels) {
+      if (label === tax.default_label || seen.has(label)) continue;
+      seen.add(label);
+      emotionLabels.push(label);
+    }
+  }
+
+  const header = [
+    "title",
+    "source_type",
+    "source_ref",
+    "duration",
+    "total_comments",
+    "dominant_emotion",
+    "dominant_pct",
+    "peak_time",
+    "peak_progress_pct",
+    "peak_quote",
+    ...emotionLabels.map((l) => `pct_${l}`),
+  ];
+
+  const lines: string[] = [header.map((h) => escapeCsvCell(h, true)).join(",")];
+  for (const s of slots) {
+    const summary = computeSlotSummary(s);
+    const cells: string[] = [
+      escapeCsvCell(s.result.meta.title, true),
+      escapeCsvCell(s.result.meta.source_type, true),
+      escapeCsvCell(s.result.meta.source_ref, true),
+      escapeCsvCell(summary.durationStr, true),
+      escapeCsvCell(summary.total, false),
+      escapeCsvCell(summary.dominantLabel || "", true),
+      escapeCsvCell(summary.dominantPct, false),
+      escapeCsvCell(summary.peakTimeLabel, true),
+      escapeCsvCell(summary.peakProgressPct, false),
+      escapeCsvCell(summary.peakQuote, true),
+    ];
+    for (const lab of emotionLabels) {
+      const dist = s.result.distribution.find((d) => d.label === lab);
+      cells.push(escapeCsvCell(dist ? (dist.ratio * 100).toFixed(1) : "0.0", false));
+    }
+    lines.push(cells.join(","));
+  }
+
+  const bom = "\uFEFF";
+  const blob = new Blob([bom + lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+  triggerDownload(blob, `danmakucurve_compare_${slots.length}videos.csv`);
 }
 
 function yamlQuote(val: string): string {

@@ -14,6 +14,7 @@ import { AlertCircle, Loader2 } from "lucide-react";
 import type {
   AnalyzeResponse,
   BackendType,
+  CompareVideoSlot,
   CustomTaxonomyRow,
   DiscoverResponse,
   HealthResponse,
@@ -59,10 +60,12 @@ import {
   isYoutubeUrl,
   providerShortName,
 } from "./lib/studioHelpers";
+import { MAX_COMPARE_SLOTS, pickNextSlotColor } from "./lib/compareUtils";
 import { useAnimatedNumber } from "./hooks/useAnimatedNumber";
 import { DEFAULT_PRESETS } from "./defaultPresets";
 
 const EmotionChart = lazy(() => import("./components/EmotionChart"));
+const CompareWorkspace = lazy(() => import("./components/CompareWorkspace"));
 
 function resolveUrlSource(src: SourceType, url: string): SourceType {
   if (src === "bilibili" || src === "youtube") {
@@ -152,6 +155,8 @@ export default function App() {
   const [discoverMaxCategories, setDiscoverMaxCategories] = useState<number>(5);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<AnalyzeResponse | null>(null);
+  const [compareSlots, setCompareSlots] = useState<CompareVideoSlot[]>([]);
+  const [compareMode, setCompareMode] = useState<boolean>(false);
   const [lastAnalyzedKey, setLastAnalyzedKey] = useState<string | null>(null);
   const [lastAnalyzedSourceKey, setLastAnalyzedSourceKey] = useState<string | null>(null);
   const [proportion, setProportion] = useState<boolean>(false);
@@ -163,7 +168,84 @@ export default function App() {
 
   const exportMenuRef = useRef<HTMLDivElement | null>(null);
   const chartExportRef = useRef<(() => void) | null>(null);
+  const compareSlotsRef = useRef<CompareVideoSlot[]>([]);
+  compareSlotsRef.current = compareSlots;
   const t = getCopy(lang);
+
+  const commitAnalysisResult = useCallback((nextRes: AnalyzeResponse) => {
+    setResult(nextRes);
+    const prev = compareSlotsRef.current;
+    if (prev.length === 0) return;
+
+    const dedupeKey = `${nextRes.meta.source_type}::${nextRes.meta.source_ref}::${nextRes.meta.title}`;
+    const existingIdx = prev.findIndex(
+      (s) =>
+        `${s.result.meta.source_type}::${s.result.meta.source_ref}::${s.result.meta.title}` ===
+        dedupeKey
+    );
+    if (existingIdx >= 0) {
+      setCompareSlots(prev.map((s, i) => (i === existingIdx ? { ...s, result: nextRes } : s)));
+      return;
+    }
+    if (prev.length >= MAX_COMPARE_SLOTS) return;
+
+    const nextSlot: CompareVideoSlot = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      color: pickNextSlotColor(prev),
+      result: nextRes,
+    };
+    const nextList = [...prev, nextSlot];
+    setCompareSlots(nextList);
+    if (nextList.length >= 2) {
+      setCompareMode(true);
+    }
+  }, []);
+
+  const handlePinCurrentToCompare = useCallback(() => {
+    if (!result) return;
+    setCompareSlots((prev) => {
+      if (prev.length >= MAX_COMPARE_SLOTS) return prev;
+      const dedupeKey = `${result.meta.source_type}::${result.meta.source_ref}::${result.meta.title}`;
+      if (
+        prev.some(
+          (s) =>
+            `${s.result.meta.source_type}::${s.result.meta.source_ref}::${s.result.meta.title}` ===
+            dedupeKey
+        )
+      ) {
+        return prev;
+      }
+      return [
+        ...prev,
+        {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          color: pickNextSlotColor(prev),
+          result,
+        },
+      ];
+    });
+  }, [result]);
+
+  const handleFocusCompareSlot = useCallback((slotId: string) => {
+    const found = compareSlotsRef.current.find((s) => s.id === slotId);
+    if (!found) return;
+    setResult(found.result);
+    setSelectedBin(null);
+    setCompareMode(false);
+  }, []);
+
+  const handleRemoveCompareSlot = useCallback((slotId: string) => {
+    const next = compareSlotsRef.current.filter((s) => s.id !== slotId);
+    setCompareSlots(next);
+    if (next.length < 2) {
+      setCompareMode(false);
+    }
+  }, []);
+
+  const handleClearCompareSlots = useCallback(() => {
+    setCompareSlots([]);
+    setCompareMode(false);
+  }, []);
 
   useEffect(() => {
     document.documentElement.classList.remove("dark");
@@ -423,7 +505,7 @@ export default function App() {
               setCustomRows(mappedRows);
               setDiscoveryResult(disc);
               setDiscoveryReviewOpen(false);
-              setResult(rescoreDemoSnapshot(baseData, mappedRows));
+              commitAnalysisResult(rescoreDemoSnapshot(baseData, mappedRows));
               recordAnalyzedSnapshot(activeTaxonomy, mappedRows);
             } else {
               let rawItems;
@@ -480,13 +562,13 @@ export default function App() {
                   extModelName,
                   uniOpts
                 );
-                setResult(scored);
+                commitAnalysisResult(scored);
                 recordAnalyzedSnapshot(activeTaxonomy, mappedRows);
               } else {
                 const fallbackPreset = presets.taxonomies[0];
                 const fallbackRows = fallbackPreset ? presetToCustomRows(fallbackPreset) : DEFAULT_CUSTOM_ROWS;
                 setCustomRows(fallbackRows);
-                setResult(rescoreDemoSnapshot(baseShell, fallbackRows));
+                commitAnalysisResult(rescoreDemoSnapshot(baseShell, fallbackRows));
                 recordAnalyzedSnapshot(activeTaxonomy, fallbackRows);
               }
             }
@@ -583,7 +665,7 @@ export default function App() {
           if (titleOverride.trim()) anaFd.append("title", titleOverride.trim());
 
           const res = await runAnalyze(apiBase, anaFd);
-          setResult(res);
+          commitAnalysisResult(res);
           recordAnalyzedSnapshot(activeTaxonomy, mappedRows);
         } catch (err) {
           setError(err instanceof Error ? err.message : String(err));
@@ -641,11 +723,11 @@ export default function App() {
                 customHeaders: extCustomHeaders,
               }
             );
-            setResult(aiRes);
+            commitAnalysisResult(aiRes);
           } else if (activeSource === "sample" && activeTaxonomy === "zh_danmaku_5") {
-            setResult(baseData);
+            commitAnalysisResult(baseData);
           } else {
-            setResult(rescoreDemoSnapshot(baseData, targetRows));
+            commitAnalysisResult(rescoreDemoSnapshot(baseData, targetRows));
           }
           recordAnalyzedSnapshot(activeTaxonomy, activeCustomRows);
         } catch (err) {
@@ -714,7 +796,7 @@ export default function App() {
 
       try {
         const res = await runAnalyze(apiBase, fd);
-        setResult(res);
+        commitAnalysisResult(res);
         recordAnalyzedSnapshot(activeTaxonomy, activeCustomRows);
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
@@ -753,6 +835,7 @@ export default function App() {
       lang,
       openConfigModal,
       presets.taxonomies,
+      commitAnalysisResult,
     ]
   );
 
@@ -1071,6 +1154,8 @@ export default function App() {
     }
     runWithViewTransition(() => {
       setResult(null);
+      setCompareSlots([]);
+      setCompareMode(false);
       setLastAnalyzedKey(null);
       setLastAnalyzedSourceKey(null);
       setDiscoveryReviewOpen(false);
@@ -1264,6 +1349,13 @@ export default function App() {
           onToggleExportMenu={() => setExportMenuOpen((prev) => !prev)}
           onCloseExportMenu={() => setExportMenuOpen(false)}
           onExportPng={() => chartExportRef.current?.()}
+          compareSlots={compareSlots}
+          compareMode={compareMode}
+          onPinCurrentToCompare={handlePinCurrentToCompare}
+          onToggleCompareMode={setCompareMode}
+          onFocusCompareSlot={handleFocusCompareSlot}
+          onRemoveCompareSlot={handleRemoveCompareSlot}
+          onClearCompareSlots={handleClearCompareSlots}
         />
 
         {/* Main Analytical Stage */}
@@ -1324,8 +1416,24 @@ export default function App() {
             />
           )}
 
-          {/* Results Editing Desk: Fixed-Height Middle Curve + Compact Peak Strip, Right 3-Tab Inspector */}
-          {result && (
+          {/* Multi-Video Compare Workspace vs Single-Video Editing Desk */}
+          {compareMode && compareSlots.length >= 2 ? (
+            <Suspense
+              fallback={
+                <section className="p-5 flex-1 min-h-0 flex items-center justify-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
+                  <Loader2 className="w-6 h-6 animate-spin text-[var(--accent-primary)]" />
+                </section>
+              }
+            >
+              <CompareWorkspace
+                slots={compareSlots}
+                lang={lang}
+                onExitCompare={() => setCompareMode(false)}
+                onFocusSlot={handleFocusCompareSlot}
+                onRemoveSlot={handleRemoveCompareSlot}
+              />
+            </Suspense>
+          ) : result && (
             <div
               key={`${result.meta.source_ref}-${result.meta.elapsed_sec}`}
               data-inspector-collapsed={inspectorCollapsed ? "true" : "false"}

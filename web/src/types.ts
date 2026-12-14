@@ -228,3 +228,9 @@ export interface AnalyzeResponse {
   alignment_summary?: AlignmentSummary;
   backdrop_mode?: "count" | "heatmap";
 }
+
+export interface CompareVideoSlot {
+  id: string;
+  color: string;
+  result: AnalyzeResponse;
+}
