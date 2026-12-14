@@ -231,16 +231,12 @@ export function LeftConfigSidebar({
     (taxonomyId === "__auto__" || taxonomyId === "__custom__" || Boolean(discoveryResult));
 
   return (
-    <div
-      className={`lg:sticky lg:top-3.5 lg:h-[calc(100vh-28px)] overflow-x-hidden flex flex-col ${
-        sidebarCollapsed
-          ? "lg:overflow-y-hidden"
-          : "lg:overflow-y-auto lg:overscroll-contain"
-      }`}
-    >
+    <div className="lg:sticky lg:top-3.5 lg:h-[calc(100vh-28px)] flex flex-col">
       <aside
-        className={`rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden flex-1 flex flex-col ${
-          sidebarCollapsed ? "px-3.5 py-2.5 lg:py-2.5 lg:px-1" : "p-4"
+        className={`rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] min-h-0 flex-1 flex flex-col overflow-x-hidden ${
+          sidebarCollapsed
+            ? "px-3.5 py-2.5 lg:py-2.5 lg:px-1 lg:overflow-y-hidden"
+            : "p-4 overflow-y-auto overscroll-contain"
         }`}
       >
         {/* Mobile Compact Collapsed Bar */}
@@ -457,7 +453,7 @@ export function LeftConfigSidebar({
         )}
 
         {/* Full Controls Content */}
-        <div className={`space-y-4 ${sidebarCollapsed ? "hidden" : "flex-1 flex flex-col"}`}>
+        <div className={`space-y-4 ${sidebarCollapsed ? "hidden" : "min-h-full flex flex-col"}`}>
           {/* 0. Compact Brand Identity Header inside Expanded Sidebar */}
           {onReturnStartHome && (
             <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[var(--border-hairline)]">

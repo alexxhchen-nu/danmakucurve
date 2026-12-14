@@ -305,7 +305,7 @@ export function RightInspectorRail({
           </div>
 
           {inspectorTab === "overview" ? (
-            <div className="min-h-0 flex-1 overflow-y-auto p-3.5 space-y-3.5 text-xs">
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3.5 space-y-3.5 text-xs">
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-medium text-[var(--text-muted)]">
@@ -562,7 +562,7 @@ export function RightInspectorRail({
               />
             </div>
           ) : inspectorTab === "peaks" ? (
-            <div className="min-h-0 flex-1 overflow-y-auto">
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
               <PeakCards
                 embedded
                 hideSparsity
@@ -581,7 +581,7 @@ export function RightInspectorRail({
               />
             </div>
           ) : (
-            <div className="min-h-0 flex-1 overflow-y-auto">
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
               <EmotionDonutCard
                 embedded
                 result={result}

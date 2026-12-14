@@ -271,6 +271,7 @@ body {
   .desk-grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 16px var(--inspector-width, 320px);
+    grid-template-rows: minmax(0, 1fr);
     transition: grid-template-columns var(--spring-glide-duration) var(--spring-glide);
   }
 

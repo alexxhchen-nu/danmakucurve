@@ -304,7 +304,7 @@ export function CompareWorkspace({
   );
 
   return (
-    <div className="animate-stage-enter grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_340px] gap-4 items-stretch lg:flex-1 lg:min-h-0">
+    <div className="animate-stage-enter grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-[minmax(0,1fr)] gap-4 items-stretch lg:flex-1 lg:min-h-0">
       {/* Center Compare Overlay Card */}
       <div className="min-w-0 flex flex-col rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] lg:h-full lg:min-h-0">
         {/* Header Bar */}
@@ -419,7 +419,7 @@ export function CompareWorkspace({
           </span>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 space-y-2.5">
           {slotSummaries.map(({ slot, summary }, idx) => {
             const letter = String.fromCharCode(65 + idx);
             const domText = summary.dominantLabel

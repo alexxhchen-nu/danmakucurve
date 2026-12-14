@@ -204,7 +204,7 @@ export function CommentInspector({
             {t.noMatchingComments}
           </div>
         ) : (
-          <div className="flex-1 min-h-0 overflow-y-auto max-h-[420px] lg:max-h-none divide-y divide-[var(--border-hairline)] rounded-lg border border-[var(--border-hairline)]">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain max-h-[420px] lg:max-h-none divide-y divide-[var(--border-hairline)] rounded-lg border border-[var(--border-hairline)]">
             {pageItems.map((c) => {
               const isDefaultLabel = c.label === result.meta.taxonomy.default_label;
               const color = resolveSeriesColor(colors[c.label], dark, isDefaultLabel);
