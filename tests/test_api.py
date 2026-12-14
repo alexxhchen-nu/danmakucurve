@@ -874,6 +874,67 @@ def test_batch_endpoint_samples_and_partial_failure(monkeypatch):
     assert "AIzaBatchDummySecret999" not in json.dumps(body["manifest"])
 
 
+def test_bilibili_fetch_xml_cdn_fallback_on_412(monkeypatch):
+    import io
+    import danmaku
+    import requests
+
+    monkeypatch.setattr(danmaku.time, "sleep", lambda _s: None)
+    seen_urls = []
+
+    class _Resp:
+        def __init__(self, status_code: int, payload: bytes, url: str):
+            self.status_code = status_code
+            self.raw = io.BytesIO(payload)
+            self.raw.read = lambda decode_content=False: payload
+            self._url = url
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise requests.HTTPError(
+                    f"{self.status_code} Client Error: Precondition Failed for url: {self._url}"
+                )
+
+    def _fake_get(url, params=None, headers=None, timeout=15, stream=True):
+        seen_urls.append(url)
+        if "pagelist" in url:
+            return _Resp(200, json.dumps({"code": 0, "data": [{"cid": 987654, "part": "P1"}]}).encode("utf-8"), url)
+        if "web-interface/view" in url:
+            return _Resp(200, json.dumps({"code": 0, "data": {"title": "Fallback Title"}}).encode("utf-8"), url)
+        if "dm/list.so" in url:
+            return _Resp(412, b"", url)
+        if "comment.bilibili.com/987654.xml" in url:
+            return _Resp(200, b'<i><d p="1.5,1,25,16777215,1700000000,0,abc,1">ok</d></i>', url)
+        raise AssertionError(f"Unexpected url: {url}")
+
+    monkeypatch.setattr(requests, "get", _fake_get)
+    title, xml_text = danmaku.fetch_xml("https://www.bilibili.com/video/BV1JjZsYHEHE")
+    assert title == "Fallback Title"
+    assert "<d p=" in xml_text
+    assert any("comment.bilibili.com/987654.xml" in u for u in seen_urls)
+
+
+def test_format_bilibili_fetch_error_412():
+    from api import _format_bilibili_fetch_error
+
+    msg = _format_bilibili_fetch_error(
+        RuntimeError("412 Client Error: Precondition Failed for url: https://api.bilibili.com/x/player/pagelist")
+    )
+    assert "412" in msg
+    assert "风控" in msg
+    assert "xml" in msg.lower()
+
+    other = _format_bilibili_fetch_error(ValueError("not found"))
+    assert other == "Failed to fetch Bilibili danmaku: not found"
+
+
+
 
 
 

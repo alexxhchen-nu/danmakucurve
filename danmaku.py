@@ -8,10 +8,14 @@ import hashlib
 import math
 import re
 import secrets
+import time
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 
-UA = "Mozilla/5.0 (DanmakuCurve research script)"
+UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
 
 
 def bvid_from_url(url_or_bvid):
@@ -46,18 +50,26 @@ def _decode(raw):
     raise ValueError(f"接口返回的内容解不开（开头几个字节: {raw[:8]!r}）")
 
 
-def _get_text(url, params, timeout):
-    """B 站弹幕接口常返回压缩过的内容，而且响应头不一定写对，所以拿原始字节自己解。"""
+def _get_text(url, params, timeout, referer="https://www.bilibili.com/", retries=2):
+    """B 站弹幕接口常返回压缩过的内容，而且响应头不一定写对，所以拿原始字节自己解；遇 412/429/503 短退避重试。"""
     import requests
 
     headers = {
         "User-Agent": UA,
-        "Referer": "https://www.bilibili.com/",
+        "Referer": referer,
+        "Origin": "https://www.bilibili.com",
+        "Accept": "*/*",
+        "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
         "Accept-Encoding": "gzip, deflate",
     }
-    with requests.get(url, params=params, headers=headers, timeout=timeout, stream=True) as r:
-        r.raise_for_status()
-        return _decode(r.raw.read(decode_content=False))
+    for attempt in range(retries + 1):
+        with requests.get(url, params=params, headers=headers, timeout=timeout, stream=True) as r:
+            status = getattr(r, "status_code", None)
+            if status in (412, 429, 503) and attempt < retries:
+                time.sleep(0.8 * (attempt + 1))
+                continue
+            r.raise_for_status()
+            return _decode(r.raw.read(decode_content=False))
 
 
 def fetch_xml(url_or_bvid, page=1, timeout=15):
@@ -67,7 +79,10 @@ def fetch_xml(url_or_bvid, page=1, timeout=15):
     if isinstance(page, bool) or not isinstance(page, int) or page < 1:
         raise ValueError(f"分 P 页码必须为正整数，当前为: {page!r}")
     bvid = bvid_from_url(url_or_bvid)
-    data = json.loads(_get_text("https://api.bilibili.com/x/player/pagelist", {"bvid": bvid}, timeout))
+    referer = f"https://www.bilibili.com/video/{bvid}/"
+    data = json.loads(
+        _get_text("https://api.bilibili.com/x/player/pagelist", {"bvid": bvid}, timeout, referer=referer)
+    )
     if data.get("code") != 0:
         raise RuntimeError(f"B 站返回错误: {data.get('message')}")
     pages = data.get("data") or []
@@ -77,11 +92,30 @@ def fetch_xml(url_or_bvid, page=1, timeout=15):
     cid = part["cid"]
     title = part.get("part") or bvid
     try:  # 视频标题，拿不到就用分 P 名
-        view = json.loads(_get_text("https://api.bilibili.com/x/web-interface/view", {"bvid": bvid}, timeout))
+        view = json.loads(
+            _get_text("https://api.bilibili.com/x/web-interface/view", {"bvid": bvid}, timeout, referer=referer)
+        )
         title = view["data"]["title"] or title
     except Exception:
         pass
-    return title, _get_text("https://api.bilibili.com/x/v1/dm/list.so", {"oid": cid}, timeout)
+    try:
+        xml_text = _get_text(
+            "https://api.bilibili.com/x/v1/dm/list.so",
+            {"oid": cid},
+            timeout,
+            referer=referer,
+        )
+    except Exception as primary_exc:
+        try:
+            xml_text = _get_text(
+                f"https://comment.bilibili.com/{cid}.xml",
+                None,
+                timeout,
+                referer=referer,
+            )
+        except Exception:
+            raise primary_exc
+    return title, xml_text
 
 
 _XML_FORBIDDEN_RE = re.compile(rb"<!\s*(?:DOCTYPE|ENTITY)\b", re.IGNORECASE)

@@ -122,7 +122,7 @@ export function BatchCorpusWorkspace({
       instance.dispose();
       chartRef.current = null;
     };
-  }, []);
+  }, [agg.n_succeeded]);
 
   useEffect(() => {
     const chart = chartRef.current;
@@ -552,7 +552,23 @@ export function BatchCorpusWorkspace({
         </div>
 
         <div className="h-[340px] w-full">
-          <div ref={chartElRef} className="w-full h-full" />
+          {agg.n_succeeded === 0 ? (
+            <div className="h-full w-full rounded-xl border border-dashed border-[var(--border-hairline)] bg-[var(--bg-subtle)]/40 flex flex-col items-center justify-center text-center px-6 gap-2">
+              <AlertTriangle className="w-6 h-6 text-amber-600 shrink-0" />
+              <p className="text-sm font-semibold text-[var(--text-primary)]">
+                {isZh
+                  ? "本批视频暂未成功拉取到弹幕 / 评论数据"
+                  : "No videos succeeded in this batch"}
+              </p>
+              <p className="text-xs text-[var(--text-muted)] max-w-md leading-relaxed">
+                {isZh
+                  ? "请查看下方队列状态列的具体报错（如云端遇到 B 站 412 风控限流，可稍后重试，或改用本地部署 / 直接上传 .xml 文件）。"
+                  : "Check the error reasons in the queue table below. If Bilibili returned HTTP 412 rate limits from the cloud IP, retry shortly or upload local .xml files."}
+              </p>
+            </div>
+          ) : (
+            <div ref={chartElRef} className="w-full h-full" />
+          )}
         </div>
       </section>
 

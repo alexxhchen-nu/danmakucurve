@@ -77,6 +77,49 @@ MAX_UPLOAD_BYTES = 20 * 1024 * 1024  # 20 MB
 _RATE_BUCKETS: dict[str, deque[float]] = {}
 _RATE_LOCK = threading.Lock()
 
+_BILI_XML_CACHE: dict[tuple[int, str], tuple[float, str, str]] = {}
+_BILI_CACHE_LOCK = threading.Lock()
+_BILI_CACHE_TTL_SEC = 900.0
+_BILI_CACHE_MAX = 256
+
+
+def _format_bilibili_fetch_error(exc: Exception) -> str:
+    msg = str(exc)
+    if "412" in msg or "Precondition Failed" in msg:
+        return "B 站云端风控限流 (HTTP 412)：请稍后重试，或改用本地部署 / 上传 .xml 文件"
+    return f"Failed to fetch Bilibili danmaku: {exc}"
+
+
+def _fetch_bilibili_xml_cached(clean_url: str) -> tuple[str, str, str, bool]:
+    bvid = bvid_from_url(clean_url)
+    cache_key = (id(fetch_xml), bvid)
+    now = time.monotonic()
+    with _BILI_CACHE_LOCK:
+        hit = _BILI_XML_CACHE.get(cache_key)
+        if hit and (now - hit[0]) < _BILI_CACHE_TTL_SEC:
+            return bvid, hit[1], hit[2], True
+    title, xml_text = fetch_xml(clean_url)
+    with _BILI_CACHE_LOCK:
+        if len(_BILI_XML_CACHE) >= _BILI_CACHE_MAX:
+            oldest_key = min(_BILI_XML_CACHE, key=lambda k: _BILI_XML_CACHE[k][0])
+            _BILI_XML_CACHE.pop(oldest_key, None)
+        _BILI_XML_CACHE[cache_key] = (time.monotonic(), str(title or bvid), xml_text)
+    return bvid, str(title or bvid), xml_text, False
+
+
+def _parse_bilibili_xml_bytes(xml_text: str | bytes):
+    tmp_path = None
+    try:
+        xml_bytes = xml_text.encode("utf-8") if isinstance(xml_text, str) else bytes(xml_text)
+        with tempfile.NamedTemporaryFile(suffix=".xml", delete=False) as tf:
+            tf.write(xml_bytes)
+            tmp_path = tf.name
+        items, _ = load_corpus(tmp_path)
+        return items
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            os.unlink(tmp_path)
+
 
 def _resolve_cache_path() -> str:
     env_path = os.environ.get("DANMAKUCURVE_CACHE_PATH", "").strip()
@@ -439,22 +482,13 @@ def _load_source_items(
         if not clean_url:
             raise HTTPException(status_code=400, detail="Please provide a Bilibili video URL or BV ID.")
         try:
-            bvid = bvid_from_url(clean_url)
-            title, xml_text = fetch_xml(clean_url)
+            bvid, title, xml_text, _ = _fetch_bilibili_xml_cached(clean_url)
         except Exception as exc:
-            raise HTTPException(status_code=400, detail=f"Failed to fetch Bilibili danmaku: {exc}") from exc
-        tmp_path = None
+            raise HTTPException(status_code=400, detail=_format_bilibili_fetch_error(exc)) from exc
         try:
-            xml_bytes = xml_text.encode("utf-8") if isinstance(xml_text, str) else bytes(xml_text)
-            with tempfile.NamedTemporaryFile(suffix=".xml", delete=False) as tf:
-                tf.write(xml_bytes)
-                tmp_path = tf.name
-            items, _ = load_corpus(tmp_path)
+            items = _parse_bilibili_xml_bytes(xml_text)
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f"Failed to parse Bilibili XML: {exc}") from exc
-        finally:
-            if tmp_path and os.path.exists(tmp_path):
-                os.unlink(tmp_path)
         return items, title_override or title or bvid, "xml", bvid
 
     if source_type == "upload":
@@ -1367,6 +1401,7 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=400, detail=f"单次批量分析最多支持 100 条（当前 {len(targets)} 条）。")
 
         sem = asyncio.Semaphore(4)
+        bili_sem = asyncio.Semaphore(2)
         eff_yt_endpoint = YOUTUBE_COMMENT_THREADS_URL
         clean_yt_key = (youtube_api_key or "").strip()
 
@@ -1406,9 +1441,24 @@ def create_app() -> FastAPI:
                             lambda: _load_source_items("upload", None, None, spec["bytes"], spec["filename"], None)
                         )
                     else:
-                        items, resolved_title, source_format, source_ref = await run_in_threadpool(
-                            lambda: _load_source_items("bilibili", None, spec["url"], None, None, None)
-                        )
+                        async with bili_sem:
+                            try:
+                                source_ref, resolved_title, xml_text, cache_hit = await run_in_threadpool(
+                                    lambda: _fetch_bilibili_xml_cached(spec["url"])
+                                )
+                            except Exception as exc:
+                                raise HTTPException(
+                                    status_code=400, detail=_format_bilibili_fetch_error(exc)
+                                ) from exc
+                            if not cache_hit:
+                                await asyncio.sleep(0.35)
+                        try:
+                            items = await run_in_threadpool(lambda: _parse_bilibili_xml_bytes(xml_text))
+                        except Exception as exc:
+                            raise HTTPException(
+                                status_code=400, detail=f"Failed to parse Bilibili XML: {exc}"
+                            ) from exc
+                        source_format = "xml"
 
                     if not items:
                         raise ValueError("No valid comments found in input.")
