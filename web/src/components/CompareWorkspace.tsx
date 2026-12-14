@@ -369,6 +369,39 @@ export function CompareWorkspace({
           </span>
         </div>
 
+        {/* Steep-Inspired Horizontal KPI Summary Strip */}
+        <div className="shrink-0 mx-4 mt-2 grid grid-cols-2 sm:grid-cols-3 lg:grid-flow-col lg:auto-cols-fr gap-2.5 p-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/55">
+          {slotSummaries.map(({ slot, summary }, idx) => {
+            const letter = String.fromCharCode(65 + idx);
+            const domText = summary.dominantLabel
+              ? `${localizeLabel(summary.dominantLabel, lang)} ${summary.dominantPct}%`
+              : "-";
+            const domInk = resolveBadgeTextColor(summary.dominantColor, false, false);
+            return (
+              <button
+                key={slot.id}
+                type="button"
+                onMouseEnter={() => setHoveredSlotId(slot.id)}
+                onMouseLeave={() => setHoveredSlotId(null)}
+                onClick={() => onFocusSlot(slot.id)}
+                title={slot.result.meta.title}
+                style={{ borderLeftColor: slot.color }}
+                className="min-w-0 border-l-[3px] pl-2.5 text-left cursor-pointer rounded-r-lg hover:bg-[var(--bg-surface)]/80 py-0.5 transition-colors"
+              >
+                <div className="text-[11px] font-semibold text-[var(--text-primary)] truncate">
+                  {letter}. {slot.result.meta.title}
+                </div>
+                <div className="text-xs font-bold tabular-nums mt-0.5 truncate" style={{ color: domInk }}>
+                  {domText}
+                </div>
+                <div className="text-[10.5px] text-[var(--text-muted)] tabular-nums truncate">
+                  {summary.total.toLocaleString()} {isZh ? "条" : "items"} · {isZh ? `${summary.peakProgressPct}% 峰` : `${summary.peakProgressPct}% peak`}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
         {/* ECharts Overlay Canvas */}
         <div className="flex-1 min-h-[300px] px-3 pb-3 pt-1">
           <div ref={chartElRef} className="w-full h-full min-h-[290px]" />
@@ -387,7 +420,8 @@ export function CompareWorkspace({
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5">
-          {slotSummaries.map(({ slot, summary }) => {
+          {slotSummaries.map(({ slot, summary }, idx) => {
+            const letter = String.fromCharCode(65 + idx);
             const domText = summary.dominantLabel
               ? `${localizeLabel(summary.dominantLabel, lang)} ${summary.dominantPct}%`
               : "-";
@@ -398,8 +432,13 @@ export function CompareWorkspace({
                 key={slot.id}
                 onMouseEnter={() => setHoveredSlotId(slot.id)}
                 onMouseLeave={() => setHoveredSlotId(null)}
-                className="group rounded-xl border border-[var(--border-hairline)] hover:border-[var(--border-strong)] bg-[var(--bg-surface)] p-3 space-y-2 transition-colors"
+                className="group relative rounded-xl border border-[var(--border-hairline)] hover:border-[var(--border-strong)] bg-[var(--bg-surface)] p-3 pl-3.5 space-y-2 transition-colors overflow-hidden"
               >
+                <span
+                  aria-hidden="true"
+                  className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r"
+                  style={{ backgroundColor: slot.color }}
+                />
                 <div className="flex items-start justify-between gap-2">
                   <button
                     type="button"
@@ -408,9 +447,11 @@ export function CompareWorkspace({
                     title={slot.result.meta.title}
                   >
                     <span
-                      className="w-2.5 h-2.5 rounded-full mt-1 shrink-0"
+                      className="w-4 h-4 rounded text-[10px] font-bold text-white inline-flex items-center justify-center mt-0.5 shrink-0"
                       style={{ backgroundColor: slot.color }}
-                    />
+                    >
+                      {letter}
+                    </span>
                     <span className="text-xs font-semibold text-[var(--text-primary)] leading-snug line-clamp-2 group-hover:underline">
                       {slot.result.meta.title}
                     </span>

@@ -234,3 +234,11 @@ export interface CompareVideoSlot {
   color: string;
   result: AnalyzeResponse;
 }
+
+export interface CompareInputDraft {
+  id: string;
+  sourceType: "url" | "sample" | "upload";
+  url: string;
+  sampleId: string;
+  file: File | null;
+}

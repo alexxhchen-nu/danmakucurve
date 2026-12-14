@@ -14,6 +14,7 @@ import { AlertCircle, Loader2 } from "lucide-react";
 import type {
   AnalyzeResponse,
   BackendType,
+  CompareInputDraft,
   CompareVideoSlot,
   CustomTaxonomyRow,
   DiscoverResponse,
@@ -60,7 +61,7 @@ import {
   isYoutubeUrl,
   providerShortName,
 } from "./lib/studioHelpers";
-import { MAX_COMPARE_SLOTS, pickNextSlotColor } from "./lib/compareUtils";
+import { COMPARE_SLOT_COLORS, MAX_COMPARE_SLOTS, pickNextSlotColor } from "./lib/compareUtils";
 import { useAnimatedNumber } from "./hooks/useAnimatedNumber";
 import { DEFAULT_PRESETS } from "./defaultPresets";
 
@@ -157,6 +158,7 @@ export default function App() {
   const [result, setResult] = useState<AnalyzeResponse | null>(null);
   const [compareSlots, setCompareSlots] = useState<CompareVideoSlot[]>([]);
   const [compareMode, setCompareMode] = useState<boolean>(false);
+  const [extraCompareDrafts, setExtraCompareDrafts] = useState<CompareInputDraft[]>([]);
   const [lastAnalyzedKey, setLastAnalyzedKey] = useState<string | null>(null);
   const [lastAnalyzedSourceKey, setLastAnalyzedSourceKey] = useState<string | null>(null);
   const [proportion, setProportion] = useState<boolean>(false);
@@ -201,30 +203,32 @@ export default function App() {
     }
   }, []);
 
-  const handlePinCurrentToCompare = useCallback(() => {
-    if (!result) return;
-    setCompareSlots((prev) => {
-      if (prev.length >= MAX_COMPARE_SLOTS) return prev;
-      const dedupeKey = `${result.meta.source_type}::${result.meta.source_ref}::${result.meta.title}`;
-      if (
-        prev.some(
-          (s) =>
-            `${s.result.meta.source_type}::${s.result.meta.source_ref}::${s.result.meta.title}` ===
-            dedupeKey
-        )
-      ) {
-        return prev;
-      }
-      return [
-        ...prev,
-        {
-          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          color: pickNextSlotColor(prev),
-          result,
-        },
-      ];
+  const handleAddCompareDraft = useCallback(() => {
+    setExtraCompareDrafts((prev) => {
+      if (1 + prev.length >= MAX_COMPARE_SLOTS) return prev;
+      const fallbackSample =
+        presets.samples.find((s) => s.id !== sampleId)?.id || presets.samples[0]?.id || "sample_cat_house";
+      const nextDraft: CompareInputDraft = {
+        id: `draft-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        sourceType: sourceType === "sample" ? "sample" : "url",
+        url: "",
+        sampleId: fallbackSample,
+        file: null,
+      };
+      return [...prev, nextDraft];
     });
-  }, [result]);
+  }, [presets.samples, sampleId, sourceType]);
+
+  const handleUpdateCompareDraft = useCallback(
+    (id: string, patch: Partial<CompareInputDraft>) => {
+      setExtraCompareDrafts((prev) => prev.map((d) => (d.id === id ? { ...d, ...patch } : d)));
+    },
+    []
+  );
+
+  const handleRemoveCompareDraft = useCallback((id: string) => {
+    setExtraCompareDrafts((prev) => prev.filter((d) => d.id !== id));
+  }, []);
 
   const handleFocusCompareSlot = useCallback((slotId: string) => {
     const found = compareSlotsRef.current.find((s) => s.id === slotId);
@@ -246,6 +250,220 @@ export default function App() {
     setCompareSlots([]);
     setCompareMode(false);
   }, []);
+
+  const isUniversalAiActive =
+    backend === "openai" &&
+    Boolean(
+      extApiKey.trim() ||
+        extCustomHeaders.trim() ||
+        health?.server_api_key ||
+        extApiBaseUrl.includes("127.0.0.1") ||
+        extApiBaseUrl.includes("localhost")
+    );
+
+  const analyzeSingleDraft = useCallback(
+    async (
+      draft: {
+        sourceType: SourceType;
+        sampleId: string;
+        url: string;
+        file: File | null;
+        extraFiles?: File[];
+      },
+      forcedTaxonomyId?: string
+    ): Promise<AnalyzeResponse> => {
+      const resolvedSource = resolveUrlSource(draft.sourceType, draft.url);
+      const chosenTaxRaw = forcedTaxonomyId ?? taxonomyId;
+      const effTax =
+        chosenTaxRaw === "__auto__"
+          ? discoveryResult || customRows.length >= 2
+            ? "__custom__"
+            : presets.taxonomies[0]?.id || "zh_danmaku_5"
+          : chosenTaxRaw;
+
+      if (!health) {
+        if (resolvedSource === "bilibili" || resolvedSource === "youtube") {
+          throw new Error(
+            lang === "zh"
+              ? "分析网页视频链接需要连接后端服务"
+              : "Web URL analysis requires a connected backend."
+          );
+        }
+        let baseData: AnalyzeResponse;
+        if (resolvedSource === "sample") {
+          const res = await fetch(`/demo/${draft.sampleId}.json`);
+          if (!res.ok) throw new Error(`Demo snapshot unavailable (HTTP ${res.status})`);
+          baseData = (await res.json()) as AnalyzeResponse;
+        } else {
+          if (!draft.file) {
+            throw new Error(lang === "zh" ? "请先选择弹幕文件" : "Select a file first");
+          }
+          const rawItems = await parseUploadedDanmakuFile(draft.file);
+          baseData = buildBaseAnalyzeShell(
+            rawItems,
+            draft.file.name.replace(/\.[^.]+$/, ""),
+            binMode,
+            Number(binSecInput) || 10,
+            relativeProgress
+          );
+        }
+        const targetRows: CustomTaxonomyRow[] =
+          effTax === "__custom__"
+            ? customRows
+            : presetToCustomRows(
+                presets.taxonomies.find((tx) => tx.id === effTax) || presets.taxonomies[0]
+              );
+        if (isUniversalAiActive) {
+          return await scoreCommentsDirectAi(
+            baseData,
+            targetRows,
+            extApiBaseUrl,
+            extApiKey,
+            extModelName,
+            {
+              protocol: extProtocol,
+              authHeader: extAuthHeader,
+              customHeaders: extCustomHeaders,
+            }
+          );
+        }
+        if (resolvedSource === "sample" && effTax === "zh_danmaku_5") {
+          return baseData;
+        }
+        return rescoreDemoSnapshot(baseData, targetRows);
+      }
+
+      const fd = new FormData();
+      fd.append("source_type", resolvedSource);
+      if (resolvedSource === "sample") {
+        fd.append("sample_id", draft.sampleId);
+      } else if (resolvedSource === "bilibili" || resolvedSource === "youtube") {
+        fd.append("url", draft.url.trim());
+        if (resolvedSource === "youtube") {
+          const ytKey = getSessionYoutubeApiKey();
+          if (ytKey) fd.append("youtube_api_key", ytKey);
+        }
+      } else if (resolvedSource === "upload" && draft.file) {
+        fd.append("file", draft.file);
+        for (const ef of draft.extraFiles || []) {
+          fd.append("extra_files", ef);
+        }
+      }
+      fd.append("align_comments", String(alignComments));
+      fd.append("taxonomy_id", effTax);
+      if (effTax === "__custom__") {
+        fd.append("custom_taxonomy_json", JSON.stringify(customRows));
+      }
+      fd.append("bin_sec", binMode === "custom" ? binSecInput : "auto");
+      fd.append("relative_progress", String(relativeProgress));
+
+      const effectiveBackend: BackendType =
+        backend === "rule" &&
+        effTax === "__custom__" &&
+        discoveryResult?.engine === "semantic" &&
+        health.backends.includes("semantic")
+          ? "semantic"
+          : backend === "semantic" && !health.backends.includes("semantic")
+          ? "rule"
+          : backend;
+
+      fd.append("backend", effectiveBackend);
+      if (effectiveBackend === "openai") {
+        fd.append("api_base_url", extApiBaseUrl.trim());
+        fd.append("api_key", extApiKey.trim());
+        fd.append("model_name", extModelName.trim());
+        fd.append("api_protocol", extProtocol);
+        fd.append("auth_header", extAuthHeader);
+        if (extCustomHeaders.trim()) fd.append("custom_headers_json", extCustomHeaders.trim());
+      } else if (effectiveBackend === "hf" || effectiveBackend === "vllm") {
+        fd.append("model_name", modelName);
+      }
+      return await runAnalyze(apiBase, fd);
+    },
+    [
+      taxonomyId,
+      discoveryResult,
+      customRows,
+      presets.taxonomies,
+      health,
+      lang,
+      binMode,
+      binSecInput,
+      relativeProgress,
+      isUniversalAiActive,
+      extApiBaseUrl,
+      extApiKey,
+      extModelName,
+      extProtocol,
+      extAuthHeader,
+      extCustomHeaders,
+      alignComments,
+      backend,
+      modelName,
+      apiBase,
+    ]
+  );
+
+  const handleQuickAddCompare = useCallback(
+    async (payload: { sourceType: "url" | "sample"; url?: string; sampleId?: string }) => {
+      if (!result) return;
+      const urlVal = (payload.url || "").trim();
+      const sampleVal =
+        payload.sampleId ||
+        presets.samples.find((s) => s.id !== sampleId)?.id ||
+        presets.samples[0]?.id ||
+        "sample_cat_house";
+      if (payload.sourceType === "url" && !urlVal) return;
+
+      const draftB: CompareInputDraft = {
+        id: `draft-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        sourceType: payload.sourceType,
+        url: urlVal,
+        sampleId: sampleVal,
+        file: null,
+      };
+      setExtraCompareDrafts((prev) =>
+        1 + prev.length >= MAX_COMPARE_SLOTS ? prev : [...prev, draftB]
+      );
+      setLoading(true);
+      setError(null);
+      try {
+        const resTaxId =
+          result.meta.taxonomy.id === "custom_web_taxonomy"
+            ? "__custom__"
+            : result.meta.taxonomy.id;
+        const resB = await analyzeSingleDraft(
+          {
+            sourceType: payload.sourceType === "url" ? "bilibili" : "sample",
+            sampleId: sampleVal,
+            url: urlVal,
+            file: null,
+          },
+          resTaxId
+        );
+        const existingA: CompareVideoSlot = compareSlotsRef.current[0] || {
+          id: `slot-a-${Date.now()}`,
+          color: COMPARE_SLOT_COLORS[0],
+          result,
+        };
+        const slotB: CompareVideoSlot = {
+          id: `slot-b-${Date.now()}`,
+          color: COMPARE_SLOT_COLORS[1],
+          result: resB,
+        };
+        const baseList =
+          compareSlotsRef.current.length > 0 ? compareSlotsRef.current : [existingA];
+        const nextList = [...baseList, slotB].slice(0, MAX_COMPARE_SLOTS);
+        setCompareSlots(nextList);
+        setCompareMode(true);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [analyzeSingleDraft, presets.samples, result, sampleId]
+  );
 
   useEffect(() => {
     document.documentElement.classList.remove("dark");
@@ -382,16 +600,6 @@ export default function App() {
     setBackendModalOpen(true);
   }, []);
 
-  const isUniversalAiActive =
-    backend === "openai" &&
-    Boolean(
-      extApiKey.trim() ||
-        extCustomHeaders.trim() ||
-        health?.server_api_key ||
-        extApiBaseUrl.includes("127.0.0.1") ||
-        extApiBaseUrl.includes("localhost")
-    );
-
   useEffect(() => {
     loadBackendInfo(apiBase);
   }, [apiBase, loadBackendInfo]);
@@ -410,6 +618,73 @@ export default function App() {
       const activeExtraFiles = override?.file !== undefined ? extraFiles : extraFiles;
       const activeTaxonomy = override?.taxonomyId ?? taxonomyId;
       const activeCustomRows = override?.customRows ?? customRows;
+
+      // Multi-Video Concurrent Compare Execution when B..E drafts are filled in top sidebar slots
+      const readyExtraDrafts = !override
+        ? extraCompareDrafts.filter(
+            (d) =>
+              (d.sourceType === "url" && d.url.trim().length > 0) ||
+              d.sourceType === "sample" ||
+              (d.sourceType === "upload" && Boolean(d.file))
+          )
+        : [];
+      if (readyExtraDrafts.length > 0) {
+        setLoading(true);
+        setError(null);
+        setSelectedBin(null);
+        try {
+          const allJobs = [
+            {
+              label: lang === "zh" ? "视频 A" : "Video A",
+              sourceType: activeSource,
+              sampleId: activeSample,
+              url: bilibiliUrl,
+              file: activeFile,
+              extraFiles: activeExtraFiles,
+            },
+            ...readyExtraDrafts.map((d, i) => ({
+              label: `${lang === "zh" ? "视频" : "Video"} ${String.fromCharCode(66 + i)}`,
+              sourceType: (d.sourceType === "url" ? "bilibili" : d.sourceType) as SourceType,
+              sampleId: d.sampleId,
+              url: d.url,
+              file: d.file,
+              extraFiles: [] as File[],
+            })),
+          ];
+          const settled = await Promise.allSettled(
+            allJobs.map((job) => analyzeSingleDraft(job))
+          );
+          const succeeded: CompareVideoSlot[] = [];
+          const failures: string[] = [];
+          settled.forEach((outcome, i) => {
+            if (outcome.status === "fulfilled") {
+              succeeded.push({
+                id: `slot-${Date.now()}-${i}`,
+                color: COMPARE_SLOT_COLORS[succeeded.length % COMPARE_SLOT_COLORS.length],
+                result: outcome.value,
+              });
+            } else {
+              const reason =
+                outcome.reason instanceof Error
+                  ? outcome.reason.message
+                  : String(outcome.reason);
+              failures.push(`${allJobs[i].label}: ${reason}`);
+            }
+          });
+          if (succeeded.length > 0) {
+            setResult(succeeded[0].result);
+            setCompareSlots(succeeded);
+            setCompareMode(succeeded.length >= 2);
+          }
+          if (failures.length > 0) {
+            setError(failures.join(" | "));
+          }
+        } finally {
+          setDiscoverLoading(false);
+          setLoading(false);
+        }
+        return;
+      }
       const activeSourceKey = buildSourceKey(
         activeSource,
         activeSample,
@@ -836,6 +1111,8 @@ export default function App() {
       openConfigModal,
       presets.taxonomies,
       commitAnalysisResult,
+      extraCompareDrafts,
+      analyzeSingleDraft,
     ]
   );
 
@@ -1156,6 +1433,7 @@ export default function App() {
       setResult(null);
       setCompareSlots([]);
       setCompareMode(false);
+      setExtraCompareDrafts([]);
       setLastAnalyzedKey(null);
       setLastAnalyzedSourceKey(null);
       setDiscoveryReviewOpen(false);
@@ -1351,7 +1629,10 @@ export default function App() {
           onExportPng={() => chartExportRef.current?.()}
           compareSlots={compareSlots}
           compareMode={compareMode}
-          onPinCurrentToCompare={handlePinCurrentToCompare}
+          extraCompareDrafts={extraCompareDrafts}
+          onAddCompareDraft={handleAddCompareDraft}
+          onUpdateCompareDraft={handleUpdateCompareDraft}
+          onRemoveCompareDraft={handleRemoveCompareDraft}
           onToggleCompareMode={setCompareMode}
           onFocusCompareSlot={handleFocusCompareSlot}
           onRemoveCompareSlot={handleRemoveCompareSlot}
@@ -1466,6 +1747,8 @@ export default function App() {
                     fillHeight
                     embedded
                     exportTriggerRef={chartExportRef}
+                    presets={presets}
+                    onQuickAddCompare={handleQuickAddCompare}
                     result={result}
                     lang={lang}
                     dark={dark}

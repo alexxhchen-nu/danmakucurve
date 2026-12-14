@@ -307,43 +307,38 @@ export function RightInspectorRail({
           {inspectorTab === "overview" ? (
             <div className="min-h-0 flex-1 overflow-y-auto p-3.5 space-y-3.5 text-xs">
               <div>
-                <div className="text-[11px] font-medium text-[var(--text-muted)]">
-                  {lang === "zh" ? "完整标题" : "Title"}
-                </div>
-                <div className="text-sm font-semibold text-[var(--text-primary)] leading-snug break-words mt-1">
-                  {result.meta.title || t.chartTitle}
-                </div>
-                {copyableUrl && (
-                  <div className="mt-2 flex items-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] overflow-hidden">
-                    <span
-                      title={copyableUrl}
-                      className="flex-1 min-w-0 px-2.5 py-1.5 text-[11px] font-mono text-[var(--text-secondary)] truncate"
-                    >
-                      {copyableUrl}
-                    </span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-medium text-[var(--text-muted)]">
+                    {lang === "zh" ? "完整标题" : "Title"}
+                  </span>
+                  {copyableUrl && (
                     <button
                       type="button"
                       onClick={handleCopyLink}
-                      className={`shrink-0 border-l border-[var(--border-hairline)] px-2.5 py-1.5 text-[11px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                      title={copyableUrl}
+                      className={`pressable shrink-0 rounded-lg border px-2 py-1 text-[11px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer ${
                         copiedLink
-                          ? "bg-emerald-500/12 text-emerald-700"
-                          : "bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                          ? "border-emerald-500/40 bg-emerald-500/12 text-emerald-700"
+                          : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)]"
                       }`}
                     >
                       {copiedLink ? (
                         <>
-                          <Check className="w-3 h-3" />
+                          <Check className="w-3 h-3 shrink-0" />
                           <span>{lang === "zh" ? "已复制" : "Copied"}</span>
                         </>
                       ) : (
                         <>
-                          <Link2 className="w-3 h-3" />
-                          <span>{lang === "zh" ? "复制" : "Copy"}</span>
+                          <Link2 className="w-3 h-3 shrink-0" />
+                          <span>{lang === "zh" ? "复制链接" : "Copy Link"}</span>
                         </>
                       )}
                     </button>
-                  </div>
-                )}
+                  )}
+                </div>
+                <div className="text-sm font-semibold text-[var(--text-primary)] leading-snug break-words mt-1">
+                  {result.meta.title || t.chartTitle}
+                </div>
               </div>
 
               <div className="border-t border-[var(--border-hairline)] pt-2.5 space-y-0.5">

@@ -35,10 +35,12 @@ import {
   ChevronDown,
   ChevronsLeftRight,
   ChevronsUpDown,
+  Plus,
   RotateCcw,
   SlidersHorizontal,
+  X,
 } from "lucide-react";
-import type { AnalyzeResponse, Lang } from "../types";
+import type { AnalyzeResponse, Lang, PresetsResponse } from "../types";
 import { getCopy, localizeLabel } from "../i18n";
 import {
   getAutoChartHeightPx,
@@ -46,7 +48,7 @@ import {
   type ChartHeightPreset,
 } from "../lib/chartModes";
 import { getContrastInk, resolveSeriesColor } from "../lib/palette";
-import { getContentUnitLabels } from "../lib/studioHelpers";
+import { cleanSampleTitle, getContentUnitLabels } from "../lib/studioHelpers";
 import { downloadDataUrl, sanitizeStem } from "../utils/export";
 
 echarts.use([
@@ -88,6 +90,12 @@ interface EmotionChartProps {
   fillHeight?: boolean;
   embedded?: boolean;
   exportTriggerRef?: MutableRefObject<(() => void) | null>;
+  presets?: PresetsResponse;
+  onQuickAddCompare?: (payload: {
+    sourceType: "url" | "sample";
+    url?: string;
+    sampleId?: string;
+  }) => void;
 }
 
 function escapeHtml(text: string): string {
@@ -118,6 +126,8 @@ export function EmotionChart({
   fillHeight = false,
   embedded = false,
   exportTriggerRef,
+  presets,
+  onQuickAddCompare,
 }: EmotionChartProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<echarts.EChartsType | null>(null);
@@ -141,6 +151,9 @@ export function EmotionChart({
   const [showChapters, setShowChapters] = useState<boolean>(true);
   const [optionsOpen, setOptionsOpen] = useState<boolean>(false);
   const optionsMenuRef = useRef<HTMLDivElement | null>(null);
+  const [quickCompareOpen, setQuickCompareOpen] = useState<boolean>(false);
+  const [quickCompareUrl, setQuickCompareUrl] = useState<string>("");
+  const quickCompareRef = useRef<HTMLDivElement | null>(null);
   const heightTrackRef = useRef<HTMLDivElement | null>(null);
   const hTrackRef = useRef<HTMLDivElement | null>(null);
   const [measuredStageH, setMeasuredStageH] = useState<number>(380);
@@ -176,6 +189,24 @@ export function EmotionChart({
       window.removeEventListener("keydown", onKey);
     };
   }, [optionsOpen]);
+
+  useEffect(() => {
+    if (!quickCompareOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (quickCompareRef.current && !quickCompareRef.current.contains(e.target as Node)) {
+        setQuickCompareOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setQuickCompareOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [quickCompareOpen]);
 
   // Initialize ECharts instance on mount (all 3 views use ECharts)
   useEffect(() => {
@@ -1019,6 +1050,106 @@ export function EmotionChart({
             <RotateCcw className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">{t.resetZoom}</span>
           </button>
+
+          {onQuickAddCompare && (
+            <div ref={quickCompareRef} className="relative">
+              <button
+                type="button"
+                aria-expanded={quickCompareOpen}
+                onClick={() => setQuickCompareOpen((prev) => !prev)}
+                className="pressable inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-lg border border-[var(--accent-primary)] bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] cursor-pointer"
+                title={lang === "zh" ? "加入第 2 条视频立即对比" : "Add another video to compare"}
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{lang === "zh" ? "对比" : "Compare"}</span>
+              </button>
+
+              {quickCompareOpen && (
+                <div className="animate-stage-enter absolute right-0 mt-1.5 w-72 sm:w-80 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] shadow-xl p-3.5 z-30 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[var(--text-primary)]">
+                      {lang === "zh" ? "加入第 2 条视频立即对比" : "Compare with Another Video"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setQuickCompareOpen(false)}
+                      aria-label={lang === "zh" ? "关闭" : "Close"}
+                      className="p-0.5 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  <p className="text-[11px] text-[var(--text-muted)] leading-snug">
+                    {lang === "zh"
+                      ? "保留当前视频，贴入另一条 B 站或 YouTube 链接即可同屏对比："
+                      : "Keep this video as A and paste a Bilibili or YouTube link as B:"}
+                  </p>
+
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={quickCompareUrl}
+                      onChange={(e) => setQuickCompareUrl(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && quickCompareUrl.trim()) {
+                          e.preventDefault();
+                          const url = quickCompareUrl.trim();
+                          setQuickCompareOpen(false);
+                          setQuickCompareUrl("");
+                          onQuickAddCompare({ sourceType: "url", url });
+                        }
+                      }}
+                      placeholder={t.bilibiliPlaceholder}
+                      className="flex-1 min-w-0 px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
+                    />
+                    <button
+                      type="button"
+                      disabled={!quickCompareUrl.trim()}
+                      onClick={() => {
+                        const url = quickCompareUrl.trim();
+                        if (!url) return;
+                        setQuickCompareOpen(false);
+                        setQuickCompareUrl("");
+                        onQuickAddCompare({ sourceType: "url", url });
+                      }}
+                      className="pressable shrink-0 px-2.5 py-1.5 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-45 text-[var(--accent-ink)] text-xs font-medium cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      {lang === "zh" ? "立即对比" : "Go"}
+                    </button>
+                  </div>
+
+                  {(presets?.samples?.length || 0) > 0 && (
+                    <div className="pt-2 border-t border-[var(--border-hairline)] space-y-1">
+                      <div className="text-[10.5px] font-medium text-[var(--text-muted)]">
+                        {lang === "zh" ? "或直接选一条内置示例对比：" : "Or pick a sample:"}
+                      </div>
+                      <div className="space-y-1 max-h-36 overflow-y-auto">
+                        {(presets?.samples || []).map((s) => (
+                          <button
+                            key={s.id}
+                            type="button"
+                            onClick={() => {
+                              setQuickCompareOpen(false);
+                              onQuickAddCompare({ sourceType: "sample", sampleId: s.id });
+                            }}
+                            className="w-full text-left px-2 py-1.5 rounded-lg text-[11px] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] truncate cursor-pointer flex items-center justify-between gap-2"
+                          >
+                            <span className="truncate">
+                              {cleanSampleTitle(lang === "zh" ? s.title_zh : s.title_en)}
+                            </span>
+                            <span className="text-[10px] text-[var(--text-muted)] shrink-0">
+                              {s.bvid}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
