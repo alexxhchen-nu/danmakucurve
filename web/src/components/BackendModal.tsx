@@ -1190,7 +1190,7 @@ export function BackendModal({
                       }`}
                     >
                       <Globe className="w-3 h-3" />
-                      <span>{isZh ? "免费公共云端" : "Public Cloud"}</span>
+                      <span>{isZh ? "默认引擎" : "Default Engine"}</span>
                     </button>
                     <button
                       type="button"

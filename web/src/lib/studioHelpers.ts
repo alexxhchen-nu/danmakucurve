@@ -72,7 +72,7 @@ export function providerShortName(baseUrl: string): string {
 export function backendHostShortName(apiBase: string, lang: Lang): string {
   const clean = apiBase.trim().replace(/\/+$/, "");
   if (!clean || clean === DEFAULT_PUBLIC_API_BASE) {
-    return lang === "zh" ? "公共云端" : "Public Cloud";
+    return lang === "zh" ? "默认引擎" : "Default Engine";
   }
   const u = clean.toLowerCase();
   if (u.includes("127.0.0.1") || u.includes("localhost")) {
