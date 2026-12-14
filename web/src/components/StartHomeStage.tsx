@@ -187,10 +187,10 @@ export function StartHomeStage({
     taxonomyId === "__auto__"
       ? `${isZh ? "自动识别" : "Auto-Detect"} (${discoverMaxCategories}${isZh ? " 类" : ""})`
       : taxonomyId === "__custom__"
-      ? `${isZh ? "手动词表" : "Manual"} (${stagedValidCount}${isZh ? " 类" : ""})`
+      ? `${isZh ? "自定义词表" : "Custom"} (${stagedValidCount}${isZh ? " 类" : ""})`
       : isZh
-      ? "默认五情绪"
-      : "Default (5)";
+      ? "基础五情绪"
+      : "5 Basic";
 
   const handlePickedFiles = (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
@@ -388,29 +388,42 @@ export function StartHomeStage({
               </>
             ) : homeMode === "batch" ? (
               <div className="space-y-2.5 pt-0.5 pb-1.5">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="text-[var(--text-secondary)] font-medium">
-                    {isZh
-                      ? "每行一条 B 站 / YouTube 链接，或点下方「上传文件」批量拖入 XML / CSV / SRT / .info.json（单次最多 100 条）"
-                      : "Paste one Bilibili / YouTube URL per line, or batch-upload files below (up to 100 items)"}
-                  </span>
-                  <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2 min-w-0">
                     <span
-                      className={`px-2 py-0.5 rounded-full text-[11px] font-semibold tabular-nums border ${
+                      className={`shrink-0 px-2.5 py-0.5 rounded-full text-[11px] font-semibold tabular-nums border ${
                         batchTooMany
                           ? "bg-rose-500/10 border-rose-500/35 text-rose-700"
                           : "bg-[var(--bg-subtle)] border-[var(--border-hairline)] text-[var(--text-primary)]"
                       }`}
                     >
-                      {isZh ? `已选 ${batchTotalCount} / 100 条` : `${batchTotalCount} / 100 queued`}
+                      {isZh ? `已排队 ${batchTotalCount} / 100` : `${batchTotalCount} / 100 queued`}
                     </span>
+                    <span className="hidden sm:inline text-[var(--text-muted)] truncate">
+                      {isZh ? "每行一条 B 站 / YouTube 链接" : "One Bilibili / YouTube URL per line"}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {batchTotalCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBatchUrlsText("");
+                          setBatchFiles([]);
+                          setBatchSampleIds([]);
+                        }}
+                        className="px-2 py-0.5 rounded-full text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer transition-colors"
+                      >
+                        {isZh ? "清空" : "Clear"}
+                      </button>
+                    )}
                     {presets.samples.length >= 2 && (
                       <button
                         type="button"
                         onClick={() => setBatchSampleIds(presets.samples.map((s) => s.id))}
-                        className="px-2.5 py-0.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-[11px] font-medium text-[var(--text-primary)] cursor-pointer"
+                        className="px-2.5 py-0.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-[11px] font-medium text-[var(--text-primary)] cursor-pointer transition-colors"
                       >
-                        {isZh ? "填入内置 3 视频体验" : "Load 3 Sample Videos"}
+                        {isZh ? "填入 3 条示例" : "Load 3 Samples"}
                       </button>
                     )}
                   </div>
@@ -421,11 +434,9 @@ export function StartHomeStage({
                   value={batchUrlsText}
                   onChange={(e) => setBatchUrlsText(e.target.value)}
                   placeholder={
-                    isZh
-                      ? "https://www.bilibili.com/video/BV...\nhttps://www.youtube.com/watch?v=...\n（每行粘贴一条链接，单条失败不会中断整批）"
-                      : "https://www.bilibili.com/video/BV...\nhttps://www.youtube.com/watch?v=..."
+                    "https://www.bilibili.com/video/BV...\nhttps://www.youtube.com/watch?v=..."
                   }
-                  className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/55 focus:bg-[var(--bg-surface)] focus:border-[var(--border-strong)] p-3 text-xs sm:text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none resize-y min-h-[96px]"
+                  className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/55 focus:bg-[var(--bg-surface)] focus:border-[var(--border-strong)] px-3 py-2.5 text-xs sm:text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none resize-none min-h-[96px]"
                 />
 
                 {(batchFiles.length > 0 || batchSampleIds.length > 0) && (
@@ -664,17 +675,25 @@ export function StartHomeStage({
                   <button
                     type="button"
                     onClick={() => onChangeTaxonomyId("zh_danmaku_5")}
-                    className={`pressable min-h-[40px] sm:min-h-[28px] px-3 py-1 rounded-full cursor-pointer ${
+                    title={isZh ? "开心 · 惊讶 · 感动 · 愤怒 · 无感" : "Happy · Surprised · Moved · Angry · Neutral"}
+                    className={`pressable min-h-[40px] sm:min-h-[28px] inline-flex items-center gap-1.5 px-3 py-1 rounded-full cursor-pointer ${
                       !isAutoTopic && taxonomyId !== "__custom__"
                         ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium shadow-xs"
                         : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     }`}
                   >
-                    {isZh ? "默认情绪" : "Default"}
+                    <span aria-hidden="true" className="inline-flex items-center gap-0.5 shrink-0">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#F17B1E]" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#07A4F6]" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#32B39B]" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#F1280A]" />
+                    </span>
+                    <span>{isZh ? "基础五情绪" : "5 Basic"}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => onChangeTaxonomyId("__auto__")}
+                    title={isZh ? "按弹幕/评论内容自动识别 4–7 类细分情绪" : "Auto-discover 4–7 fine emotions from video text"}
                     className={`pressable min-h-[40px] sm:min-h-[28px] inline-flex items-center gap-1 px-3 py-1 rounded-full cursor-pointer ${
                       isAutoTopic
                         ? "bg-[var(--accent-primary)] text-[var(--accent-ink)] font-medium shadow-xs"
@@ -687,6 +706,7 @@ export function StartHomeStage({
                   <button
                     type="button"
                     onClick={onOpenCustomModal}
+                    title={isZh ? "自由编辑情绪标签与关键词" : "Customize your own emotion labels & keywords"}
                     className={`pressable min-h-[40px] sm:min-h-[28px] inline-flex items-center gap-1 px-3 py-1 rounded-full cursor-pointer ${
                       taxonomyId === "__custom__"
                         ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium shadow-xs"
@@ -694,7 +714,7 @@ export function StartHomeStage({
                     }`}
                   >
                     <Pencil className="w-3 h-3 shrink-0" />
-                    <span>{isZh ? "手动" : "Manual"}</span>
+                    <span>{isZh ? "自定义" : "Custom"}</span>
                   </button>
                 </div>
               </div>
@@ -776,13 +796,13 @@ export function StartHomeStage({
                     className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)]"
                   >
                     <option value="zh_danmaku_5">
-                      {isZh ? "默认五情绪（开心 / 惊讶 / 感动 / 愤怒 / 无感）" : "Default (5 Basic Emotions)"}
+                      {isZh ? "基础五情绪（开心 / 惊讶 / 感动 / 愤怒 / 无感）" : "5 Basic Emotions"}
                     </option>
                     <option value="__auto__">
                       {isZh ? "自动识别细分情绪（GoEmotions × 大连理工本体）" : "Auto-Detect Fine Emotions"}
                     </option>
                     <option value="__custom__">
-                      {isZh ? "手动自定义情绪词表" : "Manual Custom Emotions"}
+                      {isZh ? "自定义情绪词表" : "Custom Emotions"}
                     </option>
                   </select>
                 </div>

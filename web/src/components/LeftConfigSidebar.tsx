@@ -1011,13 +1011,14 @@ export function LeftConfigSidebar({
                   onSetTaxonomyId("zh_danmaku_5");
                   onSetDiscoveryReviewOpen(false);
                 }}
+                title={lang === "zh" ? "开心 · 惊讶 · 感动 · 愤怒 · 无感" : "Happy · Surprised · Moved · Angry · Neutral"}
                 className={`pressable py-1.5 px-1.5 rounded-md cursor-pointer ${
                   taxonomyId !== "__auto__" && taxonomyId !== "__custom__"
                     ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium shadow-xs"
                     : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
-                {lang === "zh" ? "默认情绪" : "Default"}
+                {lang === "zh" ? "基础五情绪" : "5 Basic"}
               </button>
               <button
                 type="button"
@@ -1026,6 +1027,7 @@ export function LeftConfigSidebar({
                   onSetTaxonomyId("__auto__");
                   onSetDiscoveryReviewOpen(false);
                 }}
+                title={lang === "zh" ? "按弹幕/评论内容自动识别 4–7 类细分情绪" : "Auto-discover 4–7 fine emotions from video text"}
                 className={`pressable inline-flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-md cursor-pointer ${
                   taxonomyId === "__auto__"
                     ? "bg-[var(--accent-primary)] text-[var(--accent-ink)] font-medium shadow-xs"
@@ -1042,6 +1044,7 @@ export function LeftConfigSidebar({
                   onSetTaxonomyId("__custom__");
                   onSetDiscoveryReviewOpen(true);
                 }}
+                title={lang === "zh" ? "自由编辑情绪标签与关键词" : "Customize your own emotion labels & keywords"}
                 className={`pressable inline-flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-md cursor-pointer ${
                   taxonomyId === "__custom__"
                     ? "bg-[var(--bg-surface)] text-[var(--accent-primary)] font-medium shadow-xs"
@@ -1049,7 +1052,7 @@ export function LeftConfigSidebar({
                 }`}
               >
                 <Pencil className="w-3 h-3 shrink-0" />
-                <span>{lang === "zh" ? "手动" : "Manual"}</span>
+                <span>{lang === "zh" ? "自定义" : "Custom"}</span>
               </button>
             </div>
           </div>
@@ -1157,8 +1160,8 @@ export function LeftConfigSidebar({
                   >
                     <option value="zh_danmaku_5">
                       {lang === "zh"
-                        ? "默认五情绪（开心 / 惊讶 / 感动 / 愤怒 / 无感）"
-                        : "Default (5 Basic Emotions)"}
+                        ? "基础五情绪（开心 / 惊讶 / 感动 / 愤怒 / 无感）"
+                        : "5 Basic Emotions"}
                     </option>
                     <option value="__auto__">
                       {lang === "zh"
@@ -1166,7 +1169,7 @@ export function LeftConfigSidebar({
                         : "Auto-Detect Fine Emotions"}
                     </option>
                     <option value="__custom__">
-                      {lang === "zh" ? "手动自定义情绪词表" : "Manual Custom Emotions"}
+                      {lang === "zh" ? "自定义情绪词表" : "Custom Emotions"}
                     </option>
                   </select>
 
