@@ -40,7 +40,7 @@ import {
   SlidersHorizontal,
   X,
 } from "lucide-react";
-import type { AnalyzeResponse, Lang, PresetsResponse } from "../types";
+import type { AnalyzeResponse, Lang } from "../types";
 import { getCopy, localizeLabel } from "../i18n";
 import {
   getAutoChartHeightPx,
@@ -48,7 +48,7 @@ import {
   type ChartHeightPreset,
 } from "../lib/chartModes";
 import { getContrastInk, resolveSeriesColor } from "../lib/palette";
-import { CHART_FONT_FAMILY, cleanSampleTitle, getContentUnitLabels } from "../lib/studioHelpers";
+import { CHART_FONT_FAMILY, getContentUnitLabels } from "../lib/studioHelpers";
 import { downloadDataUrl, sanitizeStem } from "../utils/export";
 
 echarts.use([
@@ -90,7 +90,6 @@ interface EmotionChartProps {
   fillHeight?: boolean;
   embedded?: boolean;
   exportTriggerRef?: MutableRefObject<(() => void) | null>;
-  presets?: PresetsResponse;
   onQuickAddCompare?: (payload: {
     sourceType: "url" | "sample";
     url?: string;
@@ -126,7 +125,6 @@ export function EmotionChart({
   fillHeight = false,
   embedded = false,
   exportTriggerRef,
-  presets,
   onQuickAddCompare,
 }: EmotionChartProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -1119,34 +1117,6 @@ export function EmotionChart({
                       {lang === "zh" ? "立即对比" : "Go"}
                     </button>
                   </div>
-
-                  {(presets?.samples?.length || 0) > 0 && (
-                    <div className="pt-2 border-t border-[var(--border-hairline)] space-y-1">
-                      <div className="text-[10.5px] font-medium text-[var(--text-muted)]">
-                        {lang === "zh" ? "或直接选一条内置示例对比：" : "Or pick a sample:"}
-                      </div>
-                      <div className="space-y-1 max-h-36 overflow-y-auto">
-                        {(presets?.samples || []).map((s) => (
-                          <button
-                            key={s.id}
-                            type="button"
-                            onClick={() => {
-                              setQuickCompareOpen(false);
-                              onQuickAddCompare({ sourceType: "sample", sampleId: s.id });
-                            }}
-                            className="w-full text-left px-2 py-1.5 rounded-lg text-[11px] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] truncate cursor-pointer flex items-center justify-between gap-2"
-                          >
-                            <span className="truncate">
-                              {cleanSampleTitle(lang === "zh" ? s.title_zh : s.title_en)}
-                            </span>
-                            <span className="text-[10px] text-[var(--text-muted)] shrink-0">
-                              {s.bvid}
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
                 </div>
               )}
             </div>

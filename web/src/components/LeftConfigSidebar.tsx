@@ -1,7 +1,6 @@
 import { useRef, type RefObject } from "react";
 import {
   AlertTriangle,
-  Cat,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -13,17 +12,15 @@ import {
   Layers,
   Link2,
   Loader2,
-  Music2,
   PanelLeftClose,
   PanelLeftOpen,
   Pencil,
   Play,
+  PlayCircle,
   PlugZap,
   Plus,
   Server,
   SlidersHorizontal,
-  Sparkles,
-  Trees,
   Upload,
   Wand2,
   X,
@@ -53,14 +50,6 @@ import {
 import { COMPARE_SLOT_COLORS, MAX_COMPARE_SLOTS } from "../lib/compareUtils";
 import { downloadCsv, downloadManifest } from "../utils/export";
 import { BrandMark } from "./BrandMark";
-
-function SampleIcon({ id, active }: { id: string; active?: boolean }) {
-  const cls = `w-4 h-4 ${active ? "text-[var(--accent-primary)]" : "text-[var(--text-secondary)]"}`;
-  if (id === "sample_hajimi") return <Music2 className={cls} strokeWidth={1.8} />;
-  if (id === "sample_cat_house") return <Cat className={cls} strokeWidth={1.8} />;
-  if (id === "sample_mountain_water") return <Trees className={cls} strokeWidth={1.8} />;
-  return <Sparkles className={cls} strokeWidth={1.8} />;
-}
 
 export interface LeftConfigSidebarProps {
   lang: Lang;
@@ -103,7 +92,7 @@ export interface LeftConfigSidebarProps {
   onToggleLang?: () => void;
   onSetSidebarCollapsed: (collapsed: boolean) => void;
   onSetSourceType: (src: SourceType) => void;
-  onSelectSample: (sampleId: string) => void;
+  onOpenDemoModal?: () => void;
   onChangeBilibiliUrl: (url: string) => void;
   onSelectFile: (file: File | null) => void;
   onSelectFiles?: (files: File[]) => void;
@@ -179,7 +168,7 @@ export function LeftConfigSidebar({
   onToggleLang,
   onSetSidebarCollapsed,
   onSetSourceType,
-  onSelectSample,
+  onOpenDemoModal,
   onChangeBilibiliUrl,
   onSelectFile,
   onSelectFiles,
@@ -257,7 +246,7 @@ export function LeftConfigSidebar({
                     ? cleanSampleTitle(
                         (presets?.samples.find((s) => s.id === sampleId)?.[
                           lang === "zh" ? "title_zh" : "title_en"
-                        ] || t.tabSample)
+                        ] || (lang === "zh" ? "演示视频" : "Demo"))
                       )
                     : sourceType === "bilibili" || sourceType === "youtube"
                     ? bilibiliUrl.trim() || t.tabBilibili
@@ -310,7 +299,6 @@ export function LeftConfigSidebar({
 
             {(
               [
-                { id: "sample", label: t.tabSample, icon: Sparkles },
                 { id: "bilibili", label: t.tabBilibili, icon: Link2 },
                 { id: "upload", label: t.tabUpload, icon: Upload },
               ] as const
@@ -512,8 +500,8 @@ export function LeftConfigSidebar({
                 const aPlatform =
                   aTab === "sample"
                     ? lang === "zh"
-                      ? "示例"
-                      : "Sample"
+                      ? "演示"
+                      : "Demo"
                     : aTab === "upload"
                     ? lang === "zh"
                       ? "文件"
@@ -565,7 +553,6 @@ export function LeftConfigSidebar({
                         {(
                           [
                             { id: "url", src: "bilibili" as SourceType, label: lang === "zh" ? "链接" : "URL" },
-                            { id: "sample", src: "sample" as SourceType, label: lang === "zh" ? "示例" : "Sample" },
                             { id: "upload", src: "upload" as SourceType, label: lang === "zh" ? "文件" : "File" },
                           ] as const
                         ).map((k) => (
@@ -596,17 +583,16 @@ export function LeftConfigSidebar({
                     )}
 
                     {aTab === "sample" && (
-                      <select
-                        value={sampleId}
-                        onChange={(e) => onSelectSample(e.target.value)}
-                        className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
-                      >
-                        {(presets?.samples || []).map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {cleanSampleTitle(lang === "zh" ? s.title_zh : s.title_en)} ({s.bvid})
-                          </option>
-                        ))}
-                      </select>
+                      <div className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] flex items-center gap-1.5 truncate">
+                        <PlayCircle className="w-3.5 h-3.5 shrink-0 text-[var(--accent-primary)]" />
+                        <span className="truncate">
+                          {cleanSampleTitle(
+                            presets?.samples.find((s) => s.id === sampleId)?.[
+                              lang === "zh" ? "title_zh" : "title_en"
+                            ] || sampleId
+                          )}
+                        </span>
+                      </div>
                     )}
 
                     {aTab === "upload" && (
@@ -643,10 +629,9 @@ export function LeftConfigSidebar({
               })()
             ) : (
             <>
-            <div className="grid grid-cols-3 gap-1 rounded-lg bg-[var(--bg-subtle)] p-1 text-xs">
+            <div className="grid grid-cols-2 gap-1 rounded-lg bg-[var(--bg-subtle)] p-1 text-xs">
               {(
                 [
-                  { id: "sample", label: t.tabSample, icon: Sparkles },
                   { id: "bilibili", label: t.tabBilibili, icon: Link2 },
                   { id: "upload", label: t.tabUpload, icon: Upload },
                 ] as const
@@ -669,50 +654,39 @@ export function LeftConfigSidebar({
               ))}
             </div>
 
-            {sourceType === "sample" && (
-              <div className="space-y-2">
-                <p className="text-[11px] text-[var(--text-muted)]">{t.sampleHint}</p>
-                <div className="space-y-1.5">
-                  {(presets?.samples || []).map((s) => {
-                    const isActive = sampleId === s.id;
-                    const displayTitle = cleanSampleTitle(
-                      lang === "zh" ? s.title_zh : s.title_en
-                    );
-                    const category = lang === "zh" ? s.category_zh : s.category_en;
-                    return (
-                      <button
-                        key={s.id}
-                        type="button"
-                        onClick={() => onSelectSample(s.id)}
-                        className={`card-lift w-full text-left px-3 py-2.5 rounded-xl border text-xs cursor-pointer flex items-center gap-3 ${
-                          isActive
-                            ? "border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--text-primary)]"
-                            : "border-[var(--border-hairline)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] text-[var(--text-secondary)]"
-                        }`}
-                      >
-                        <span
-                          className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                            isActive ? "bg-[var(--bg-surface)]" : "bg-[var(--bg-subtle)]"
-                          }`}
-                        >
-                          <SampleIcon id={s.id} active={isActive} />
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block font-medium text-[var(--text-primary)] truncate">
-                            {displayTitle}
-                          </span>
-                          <span className="flex items-center gap-2 text-[11px] text-[var(--text-muted)] mt-0.5 tabular-nums">
-                            <span>{category}</span>
-                            <span className="opacity-50">/</span>
-                            <span>{s.bvid}</span>
-                          </span>
-                        </span>
-                      </button>
-                    );
-                  })}
+            {sourceType === "sample" && (() => {
+              const activeSample = presets?.samples.find((s) => s.id === sampleId);
+              const activeTitle = cleanSampleTitle(
+                (activeSample && (lang === "zh" ? activeSample.title_zh : activeSample.title_en)) ||
+                  sampleId
+              );
+              return (
+                <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/65 p-3 space-y-2 text-xs">
+                  <div className="flex items-start gap-2">
+                    <PlayCircle className="w-4 h-4 shrink-0 text-[var(--accent-primary)] mt-0.5" strokeWidth={1.8} />
+                    <div className="min-w-0 flex-1">
+                      <div className="font-medium text-[var(--text-primary)] truncate">
+                        {activeTitle}
+                      </div>
+                      <p className="text-[11px] text-[var(--text-muted)] mt-1 leading-relaxed">
+                        {lang === "zh"
+                          ? "当前正在查看演示视频，点击上方「链接」或「上传文件」可分析你自己的视频。"
+                          : "Viewing a demo video. Switch to URL or Upload above to analyze your own video."}
+                      </p>
+                    </div>
+                  </div>
+                  {onOpenDemoModal && (
+                    <button
+                      type="button"
+                      onClick={onOpenDemoModal}
+                      className="pressable w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)] text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
+                    >
+                      {lang === "zh" ? "切换其他演示" : "Switch Demo"}
+                    </button>
+                  )}
                 </div>
-              </div>
-            )}
+              );
+            })()}
 
             {(sourceType === "bilibili" || sourceType === "youtube") && (
               <div className="space-y-1.5">
@@ -830,8 +804,8 @@ export function LeftConfigSidebar({
               const slotPlatform =
                 draft.sourceType === "sample"
                   ? lang === "zh"
-                    ? "示例"
-                    : "Sample"
+                    ? "演示"
+                    : "Demo"
                   : draft.sourceType === "upload"
                   ? lang === "zh"
                     ? "文件"
@@ -885,7 +859,6 @@ export function LeftConfigSidebar({
                         {(
                           [
                             { id: "url", label: lang === "zh" ? "链接" : "URL" },
-                            { id: "sample", label: lang === "zh" ? "示例" : "Sample" },
                             { id: "upload", label: lang === "zh" ? "文件" : "File" },
                           ] as const
                         ).map((k) => (
@@ -925,19 +898,16 @@ export function LeftConfigSidebar({
                   )}
 
                   {draft.sourceType === "sample" && (
-                    <select
-                      value={draft.sampleId}
-                      onChange={(e) =>
-                        onUpdateCompareDraft?.(draft.id, { sampleId: e.target.value })
-                      }
-                      className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
-                    >
-                      {(presets?.samples || []).map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {cleanSampleTitle(lang === "zh" ? s.title_zh : s.title_en)} ({s.bvid})
-                        </option>
-                      ))}
-                    </select>
+                    <div className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] flex items-center gap-1.5 truncate">
+                      <PlayCircle className="w-3.5 h-3.5 shrink-0 text-[var(--accent-primary)]" />
+                      <span className="truncate">
+                        {cleanSampleTitle(
+                          presets?.samples.find((s) => s.id === draft.sampleId)?.[
+                            lang === "zh" ? "title_zh" : "title_en"
+                          ] || draft.sampleId
+                        )}
+                      </span>
+                    </div>
                   )}
 
                   {draft.sourceType === "upload" && (

@@ -38,7 +38,7 @@ import {
   runDiscoverCorpus,
   setStoredApiBase,
 } from "./apiClient";
-import { mergeBatchResults } from "./lib/batchUtils";
+import { buildOfflineBatchFromSnapshots, mergeBatchResults } from "./lib/batchUtils";
 import { rescoreDemoSnapshot } from "./utils/clientCustomScore";
 import {
   buildBaseAnalyzeShell,
@@ -50,6 +50,7 @@ import {
   type AuthHeaderStyle,
 } from "./utils/browserDirectAi";
 import { BackendModal, type ConfigTab } from "./components/BackendModal";
+import { DemoModal } from "./components/DemoModal";
 import { DiscoveryReviewCard } from "./components/DiscoveryReviewCard";
 import { StartHomeStage } from "./components/StartHomeStage";
 import { BrandIdentIntro } from "./components/BrandIdentIntro";
@@ -124,6 +125,7 @@ export default function App() {
   const [presets, setPresets] = useState<PresetsResponse>(DEFAULT_PRESETS);
   const [backendModalOpen, setBackendModalOpen] = useState(false);
   const [backendModalTab, setBackendModalTab] = useState<ConfigTab>("universal");
+  const [demoModalOpen, setDemoModalOpen] = useState(false);
   const [identRunKey, setIdentRunKey] = useState<number>(0);
   const [showBrandIdent, setShowBrandIdent] = useState<boolean>(() => {
     if (typeof window === "undefined") return false;
@@ -136,7 +138,7 @@ export default function App() {
   });
 
   // Input form state
-  const [sourceType, setSourceType] = useState<SourceType>("sample");
+  const [sourceType, setSourceType] = useState<SourceType>("bilibili");
   const [sampleId, setSampleId] = useState<string>("sample_cat_house");
   const [bilibiliUrl, setBilibiliUrl] = useState<string>("");
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
@@ -229,14 +231,14 @@ export default function App() {
         presets.samples.find((s) => s.id !== sampleId)?.id || presets.samples[0]?.id || "sample_cat_house";
       const nextDraft: CompareInputDraft = {
         id: `draft-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        sourceType: sourceType === "sample" ? "sample" : "url",
+        sourceType: "url",
         url: "",
         sampleId: fallbackSample,
         file: null,
       };
       return [...prev, nextDraft];
     });
-  }, [presets.samples, sampleId, sourceType]);
+  }, [presets.samples, sampleId]);
 
   const handleUpdateCompareDraft = useCallback(
     (id: string, patch: Partial<CompareInputDraft>) => {
@@ -1499,29 +1501,6 @@ export default function App() {
     }
   };
 
-  const handleSelectSidebarSample = (id: string) => {
-    setSampleId(id);
-    setDiscoveryReviewOpen(false);
-    if (taxonomyId === "__auto__") {
-      void executeAnalyze({
-        sourceType: "sample",
-        sampleId: id,
-        taxonomyId: "__auto__",
-      });
-    } else if (taxonomyId === "__custom__" && discoveryResult) {
-      void executeDiscover({
-        autoApply: true,
-        sourceType: "sample",
-        sampleId: id,
-      });
-    } else {
-      void executeAnalyze({
-        sourceType: "sample",
-        sampleId: id,
-      });
-    }
-  };
-
   const handleLaunchSampleFromStart = (id: string, mode: "emotion" | "topic") => {
     setSourceType("sample");
     setSampleId(id);
@@ -1617,7 +1596,7 @@ export default function App() {
         .map((id) => list.find((s) => s.id === id))
         .filter((s): s is (typeof list)[number] => Boolean(s)),
       ...list.filter((s) => !preferredOrder.includes(s.id)),
-    ].slice(0, 3);
+    ].slice(0, 2);
     if (picked.length < 2) return;
 
     const firstSample = picked[0];
@@ -1690,6 +1669,38 @@ export default function App() {
         ? backend
         : "rule";
 
+      const isSampleOnlyBatch =
+        !payload.urlsText.trim() &&
+        (payload.files?.length || 0) === 0 &&
+        (payload.sampleIds?.length || 0) > 0;
+
+      const runOfflineSampleBatch = async (): Promise<BatchAnalyzeResponse> => {
+        const snapshots = await Promise.all(
+          (payload.sampleIds || []).map(async (sid) => {
+            const snapRes = await fetch(`/demo/${sid}.json`);
+            if (!snapRes.ok) {
+              throw new Error(`Demo snapshot unavailable (HTTP ${snapRes.status})`);
+            }
+            const data = (await snapRes.json()) as AnalyzeResponse;
+            return { sampleId: sid, data };
+          })
+        );
+        return buildOfflineBatchFromSnapshots(snapshots);
+      };
+
+      if (isSampleOnlyBatch && connectionState !== "connected") {
+        try {
+          const res = await runOfflineSampleBatch();
+          setBatchResult(res);
+        } catch (err) {
+          setError(err instanceof Error ? err.message : String(err));
+        } finally {
+          setBatchLoading(false);
+          setBatchProgress(null);
+        }
+        return;
+      }
+
       const fd = new FormData();
       fd.append("urls_text", payload.urlsText || "");
       fd.append("sample_ids", (payload.sampleIds || []).join(","));
@@ -1757,6 +1768,16 @@ export default function App() {
           setDiscoveryResult(res.discovered_taxonomy);
         }
       } catch (err) {
+        if (isSampleOnlyBatch) {
+          try {
+            const res = await runOfflineSampleBatch();
+            setBatchResult(res);
+            return;
+          } catch (fallbackErr) {
+            setError(fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr));
+            return;
+          }
+        }
         setError(err instanceof Error ? err.message : String(err));
       } finally {
         setBatchLoading(false);
@@ -1766,6 +1787,7 @@ export default function App() {
     [
       apiBase,
       backend,
+      connectionState,
       customRows,
       discoverMaxCategories,
       extApiBaseUrl,
@@ -2149,6 +2171,7 @@ export default function App() {
           extApiBaseUrl={extApiBaseUrl}
           isUniversalAiActive={isUniversalAiActive}
           onReturnStartHome={handleReturnStartHome}
+          onOpenDemoModal={() => setDemoModalOpen(true)}
           onOpenBackendModal={() => openConfigModal("universal")}
           onToggleLang={() => setLang((l) => (l === "zh" ? "en" : "zh"))}
         />
@@ -2160,7 +2183,6 @@ export default function App() {
           <StartHomeStage
             lang={lang}
             dark={dark}
-            presets={presets}
             bilibiliUrl={bilibiliUrl}
             uploadedFile={uploadedFile}
             extraFiles={extraFiles}
@@ -2210,10 +2232,6 @@ export default function App() {
                   void executeAnalyze({ sourceType: nextSrc });
                 }
               }
-            }}
-            onLaunchSample={handleLaunchSampleFromStart}
-            onLaunchSampleCompare={() => {
-              void handleLaunchSampleCompare();
             }}
             onSubmitBatch={(payload) => {
               void executeBatchAnalyze(payload);
@@ -2312,7 +2330,7 @@ export default function App() {
           onToggleLang={() => setLang((l) => (l === "zh" ? "en" : "zh"))}
           onSetSidebarCollapsed={setSidebarCollapsed}
           onSetSourceType={setSourceType}
-          onSelectSample={handleSelectSidebarSample}
+          onOpenDemoModal={() => setDemoModalOpen(true)}
           onChangeBilibiliUrl={setBilibiliUrl}
           onSelectFile={(f) => {
             setUploadedFile(f);
@@ -2534,7 +2552,6 @@ export default function App() {
                     fillHeight
                     embedded
                     exportTriggerRef={chartExportRef}
-                    presets={presets}
                     onQuickAddCompare={handleQuickAddCompare}
                     result={result}
                     lang={lang}
@@ -2626,6 +2643,22 @@ export default function App() {
         onChangeRows={setCustomRows}
         onConfirm={handleConfirmDiscovered}
         onResetDefault={handleResetDefaultTaxonomy}
+      />
+
+      {/* Interactive Demo Center Modal */}
+      <DemoModal
+        open={demoModalOpen}
+        lang={lang}
+        presets={presets}
+        taxonomyId={taxonomyId}
+        onClose={() => setDemoModalOpen(false)}
+        onLaunchSample={handleLaunchSampleFromStart}
+        onLaunchSampleCompare={() => {
+          void handleLaunchSampleCompare();
+        }}
+        onLaunchSampleBatch={(sampleIds) => {
+          void executeBatchAnalyze({ urlsText: "", files: [], sampleIds });
+        }}
       />
 
       {/* Universal Model / GPU / Server Config Modal */}

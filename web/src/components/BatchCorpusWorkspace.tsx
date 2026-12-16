@@ -58,7 +58,7 @@ function platformLabel(plat: string, isZh: boolean): string {
   if (plat === "youtube") return "YouTube";
   if (plat === "bilibili") return isZh ? "B站" : "Bilibili";
   if (plat === "upload") return isZh ? "本地文件" : "Upload";
-  if (plat === "sample") return isZh ? "内置示例" : "Sample";
+  if (plat === "sample") return isZh ? "演示" : "Demo";
   return plat;
 }
 

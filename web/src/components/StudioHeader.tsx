@@ -1,4 +1,4 @@
-import { Globe, Loader2, PlugZap } from "lucide-react";
+import { Globe, Loader2, PlayCircle, PlugZap } from "lucide-react";
 import type { Lang } from "../types";
 import { getCopy } from "../i18n";
 import { backendHostShortName, providerShortName } from "../lib/studioHelpers";
@@ -15,6 +15,7 @@ export interface StudioHeaderProps {
   extApiBaseUrl: string;
   isUniversalAiActive: boolean;
   onReturnStartHome: () => void;
+  onOpenDemoModal?: () => void;
   onOpenBackendModal: () => void;
   onToggleLang: () => void;
 }
@@ -30,6 +31,7 @@ export function StudioHeader({
   extApiBaseUrl,
   isUniversalAiActive,
   onReturnStartHome,
+  onOpenDemoModal,
   onOpenBackendModal,
   onToggleLang,
 }: StudioHeaderProps) {
@@ -81,6 +83,22 @@ export function StudioHeader({
         </button>
 
         <div className="flex items-center gap-2">
+          {/* Interactive Demo Modal Trigger */}
+          {onOpenDemoModal && (
+            <button
+              type="button"
+              data-testid="open-demo-modal-btn"
+              onClick={onOpenDemoModal}
+              title={lang === "zh" ? "打开演示中心" : "Open Interactive Demos"}
+              className="pressable min-h-[48px] min-w-[48px] sm:min-h-[36px] sm:min-w-0 inline-flex items-center justify-center gap-1.5 text-[13px] px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer whitespace-nowrap"
+            >
+              <PlayCircle className="w-3.5 h-3.5 shrink-0 text-[var(--accent-primary)]" />
+              <span className="sr-only sm:not-sr-only font-medium">
+                {lang === "zh" ? "演示" : "Demo"}
+              </span>
+            </button>
+          )}
+
           {/* Universal AI / GPU / Server Connection Pill */}
           <button
             type="button"

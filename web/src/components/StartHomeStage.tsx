@@ -24,17 +24,15 @@ import type {
   CustomTaxonomyRow,
   Lang,
   PreflightReport,
-  PresetsResponse,
 } from "../types";
 import { getCopy } from "../i18n";
 import { COMPARE_SLOT_COLORS, parseMultiVideoUrls } from "../lib/compareUtils";
 import { resolveSeriesColor } from "../lib/palette";
-import { cleanSampleTitle, isYoutubeUrl } from "../lib/studioHelpers";
+import { isYoutubeUrl } from "../lib/studioHelpers";
 
 interface StartHomeStageProps {
   lang: Lang;
   dark?: boolean;
-  presets: PresetsResponse;
   bilibiliUrl: string;
   uploadedFile: File | null;
   extraFiles?: File[];
@@ -62,15 +60,12 @@ interface StartHomeStageProps {
   onOpenEngineModal: () => void;
   onOpenServiceModal?: (tab?: "universal" | "service") => void;
   onSubmitStart: () => void;
-  onLaunchSample: (sampleId: string, mode: "emotion" | "topic") => void;
-  onLaunchSampleCompare?: () => void;
   onSubmitBatch?: (payload: { urlsText: string; files: File[]; sampleIds: string[] }) => void;
 }
 
 export function StartHomeStage({
   lang,
   dark = false,
-  presets,
   bilibiliUrl,
   uploadedFile,
   extraFiles = [],
@@ -98,8 +93,6 @@ export function StartHomeStage({
   onOpenEngineModal,
   onOpenServiceModal,
   onSubmitStart,
-  onLaunchSample,
-  onLaunchSampleCompare,
   onSubmitBatch,
 }: StartHomeStageProps) {
   const isZh = lang === "zh";
@@ -117,7 +110,6 @@ export function StartHomeStage({
   });
   const [batchUrlsText, setBatchUrlsText] = useState<string>("");
   const [batchFiles, setBatchFiles] = useState<File[]>([]);
-  const [batchSampleIds, setBatchSampleIds] = useState<string[]>([]);
 
   const syncMultiRows = (nextRows: string[]) => {
     setMultiRows(nextRows);
@@ -153,7 +145,7 @@ export function StartHomeStage({
     .split(/[\r\n,;，；]+/)
     .map((s) => s.trim())
     .filter((s) => s && !s.startsWith("#"));
-  const batchTotalCount = batchParsedUrls.length + batchFiles.length + batchSampleIds.length;
+  const batchTotalCount = batchParsedUrls.length + batchFiles.length;
   const isBatchMode = homeMode === "batch";
   const batchTooMany = batchTotalCount > 100;
   const canSubmitBatch = batchTotalCount >= 1 && !batchTooMany && isEngineConnected;
@@ -223,7 +215,7 @@ export function StartHomeStage({
         onSubmitBatch({
           urlsText: batchUrlsText,
           files: batchFiles,
-          sampleIds: batchSampleIds,
+          sampleIds: [],
         });
       }
       return;
@@ -410,20 +402,10 @@ export function StartHomeStage({
                         onClick={() => {
                           setBatchUrlsText("");
                           setBatchFiles([]);
-                          setBatchSampleIds([]);
                         }}
                         className="px-2 py-0.5 rounded-full text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer transition-colors"
                       >
                         {isZh ? "清空" : "Clear"}
-                      </button>
-                    )}
-                    {presets.samples.length >= 2 && (
-                      <button
-                        type="button"
-                        onClick={() => setBatchSampleIds(presets.samples.map((s) => s.id))}
-                        className="px-2.5 py-0.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-[11px] font-medium text-[var(--text-primary)] cursor-pointer transition-colors"
-                      >
-                        {isZh ? "填入 3 条示例" : "Load 3 Samples"}
                       </button>
                     )}
                   </div>
@@ -439,26 +421,8 @@ export function StartHomeStage({
                   className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/55 focus:bg-[var(--bg-surface)] focus:border-[var(--border-strong)] px-3 py-2.5 text-xs sm:text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none resize-none min-h-[96px]"
                 />
 
-                {(batchFiles.length > 0 || batchSampleIds.length > 0) && (
+                {batchFiles.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {batchSampleIds.map((sid) => {
-                      const sMeta = presets.samples.find((s) => s.id === sid);
-                      return (
-                        <span
-                          key={`bs-${sid}`}
-                          className="inline-flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--text-primary)]"
-                        >
-                          <span>{cleanSampleTitle(isZh ? sMeta?.title_zh || sid : sMeta?.title_en || sid)}</span>
-                          <button
-                            type="button"
-                            onClick={() => setBatchSampleIds((prev) => prev.filter((x) => x !== sid))}
-                            className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
-                          >
-                            <X className="w-3 h-3" />
-                          </button>
-                        </span>
-                      );
-                    })}
                     {batchFiles.map((f, idx) => (
                       <span
                         key={`bf-${f.name}-${idx}`}
@@ -939,37 +903,6 @@ export function StartHomeStage({
             )}
           </PromptComposer>
           </div>
-
-          {/* Quiet single-line quick-try sample pills (replaces the removed 3-card gallery) */}
-          {presets.samples.length > 0 && (
-            <div className="flex flex-wrap items-center justify-center gap-2 pt-1 text-xs">
-              <span className="text-[var(--text-muted)]">{t.quickStartLabel}：</span>
-              {presets.samples.map((s) => {
-                const label = cleanSampleTitle(isZh ? s.title_zh : s.title_en);
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    data-testid="quick-sample-pill"
-                    onClick={() => onLaunchSample(s.id, isAutoTopic ? "topic" : "emotion")}
-                    className="pressable px-3 py-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)]/80 hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)] text-[var(--text-secondary)] backdrop-blur-xs cursor-pointer"
-                  >
-                    {label}
-                  </button>
-                );
-              })}
-              {onLaunchSampleCompare && presets.samples.length >= 2 && (
-                <button
-                  type="button"
-                  onClick={onLaunchSampleCompare}
-                  className="pressable inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--accent-primary)] hover:border-[var(--accent-primary)] hover:text-[var(--accent-ink)] text-[var(--text-primary)] font-medium backdrop-blur-xs cursor-pointer transition-colors"
-                >
-                  <Layers className="w-3 h-3 shrink-0" />
-                  <span>{isZh ? "多视频对比体验" : "Try Multi-Video Compare"}</span>
-                </button>
-              )}
-            </div>
-          )}
         </section>
       </div>
     </div>

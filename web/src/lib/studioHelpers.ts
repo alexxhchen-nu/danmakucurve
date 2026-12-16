@@ -149,7 +149,7 @@ export function evaluatePreflight(params: {
   let actionTab: "universal" | "service" | "custom" | null = null;
 
   if (effSource === "sample") {
-    sourceLabel = isZh ? "内置样例" : "Sample";
+    sourceLabel = isZh ? "演示样例" : "Demo";
   } else if (effSource === "upload") {
     if (!params.uploadedFile) {
       sourceOk = false;
