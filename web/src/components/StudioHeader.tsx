@@ -1,4 +1,4 @@
-import { Globe, Loader2, PlayCircle, PlugZap } from "lucide-react";
+import { Globe, History, Loader2, PlayCircle, PlugZap } from "lucide-react";
 import type { Lang } from "../types";
 import { getCopy } from "../i18n";
 import { backendHostShortName, providerShortName } from "../lib/studioHelpers";
@@ -15,6 +15,8 @@ export interface StudioHeaderProps {
   extApiBaseUrl: string;
   isUniversalAiActive: boolean;
   onReturnStartHome: () => void;
+  onOpenRecentModal?: () => void;
+  recentCount?: number;
   onOpenDemoModal?: () => void;
   onOpenBackendModal: () => void;
   onToggleLang: () => void;
@@ -31,6 +33,8 @@ export function StudioHeader({
   extApiBaseUrl,
   isUniversalAiActive,
   onReturnStartHome,
+  onOpenRecentModal,
+  recentCount = 0,
   onOpenDemoModal,
   onOpenBackendModal,
   onToggleLang,
@@ -83,6 +87,27 @@ export function StudioHeader({
         </button>
 
         <div className="flex items-center gap-2">
+          {/* Recent Workspaces Drawer Trigger */}
+          {onOpenRecentModal && (
+            <button
+              type="button"
+              data-testid="open-recent-modal-btn"
+              onClick={onOpenRecentModal}
+              title={lang === "zh" ? "查看最近保存的分析记录" : "View recent saved runs"}
+              className="pressable min-h-[48px] min-w-[48px] sm:min-h-[36px] sm:min-w-0 inline-flex items-center justify-center gap-1.5 text-[13px] px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer whitespace-nowrap"
+            >
+              <History className="w-3.5 h-3.5 shrink-0 text-[var(--accent-primary)]" />
+              <span className="sr-only sm:not-sr-only font-medium">
+                {lang === "zh" ? "最近记录" : "Recent"}
+              </span>
+              {recentCount > 0 && (
+                <span className="hidden sm:inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-hairline)] text-[10px] font-semibold tabular-nums text-[var(--text-primary)]">
+                  {recentCount}
+                </span>
+              )}
+            </button>
+          )}
+
           {/* Interactive Demo Modal Trigger */}
           {onOpenDemoModal && (
             <button

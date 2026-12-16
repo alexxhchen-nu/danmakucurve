@@ -10,7 +10,16 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { AnimatePresence, MotionConfig } from "motion/react";
-import { AlertCircle, ArrowLeft, Layers, Loader2 } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowLeft,
+  Download,
+  History,
+  Home,
+  Layers,
+  Loader2,
+  PlayCircle,
+} from "lucide-react";
 import type {
   AnalyzeResponse,
   BackendType,
@@ -52,6 +61,7 @@ import {
 import { BackendModal, type ConfigTab } from "./components/BackendModal";
 import { DemoModal } from "./components/DemoModal";
 import { DiscoveryReviewCard } from "./components/DiscoveryReviewCard";
+import { RecentWorkspacesModal } from "./components/RecentWorkspacesModal";
 import { StartHomeStage } from "./components/StartHomeStage";
 import { BrandIdentIntro } from "./components/BrandIdentIntro";
 import { StudioHeader } from "./components/StudioHeader";
@@ -75,6 +85,18 @@ import {
   parseMultiVideoUrls,
   pickNextSlotColor,
 } from "./lib/compareUtils";
+import {
+  deleteWorkspaceSnapshot,
+  exportWorkspaceSnapshotFile,
+  getWorkspaceSnapshotById,
+  listRecentWorkspaces,
+  loadActiveWorkspace,
+  parseWorkspaceSnapshotFile,
+  saveWorkspaceSnapshot,
+  setActiveWorkspaceId as persistActiveWorkspaceId,
+  type WorkspaceSnapshot,
+  type WorkspaceViewKind,
+} from "./lib/workspaceStore";
 import { useAnimatedNumber } from "./hooks/useAnimatedNumber";
 import { DEFAULT_PRESETS } from "./defaultPresets";
 
@@ -126,6 +148,14 @@ export default function App() {
   const [backendModalOpen, setBackendModalOpen] = useState(false);
   const [backendModalTab, setBackendModalTab] = useState<ConfigTab>("universal");
   const [demoModalOpen, setDemoModalOpen] = useState(false);
+  const [recentModalOpen, setRecentModalOpen] = useState(false);
+  const [recentWorkspaces, setRecentWorkspaces] = useState<WorkspaceSnapshot[]>([]);
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
+  const activeWorkspaceIdRef = useRef<string | null>(null);
+  const sigToIdRef = useRef<Map<string, string>>(new Map());
+  const suppressHistoryPushRef = useRef(false);
+  const lastPushedHashRef = useRef<string>("");
+  const restoredInitialRef = useRef(false);
   const [identRunKey, setIdentRunKey] = useState<number>(0);
   const [showBrandIdent, setShowBrandIdent] = useState<boolean>(() => {
     if (typeof window === "undefined") return false;
@@ -654,17 +684,7 @@ export default function App() {
       }
     };
     window.addEventListener("keydown", onKeyDown);
-    const activeCompareSlotId =
-    !compareMode && result
-      ? compareSlots.find(
-          (s) =>
-            s.result === result ||
-            (s.result.meta.source_ref === result.meta.source_ref &&
-              s.result.meta.title === result.meta.title)
-        )?.id ?? null
-      : null;
-
-  return () => window.removeEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
   }, [exportMenuOpen]);
 
   useEffect(() => {
@@ -675,17 +695,7 @@ export default function App() {
       }
     };
     document.addEventListener("mousedown", onPointerDown);
-    const activeCompareSlotId =
-    !compareMode && result
-      ? compareSlots.find(
-          (s) =>
-            s.result === result ||
-            (s.result.meta.source_ref === result.meta.source_ref &&
-              s.result.meta.title === result.meta.title)
-        )?.id ?? null
-      : null;
-
-  return () => document.removeEventListener("mousedown", onPointerDown);
+    return () => document.removeEventListener("mousedown", onPointerDown);
   }, [exportMenuOpen]);
 
   const loadBackendInfo = useCallback(async (base: string) => {
@@ -2084,27 +2094,58 @@ export default function App() {
     setShowBrandIdent(false);
   }, []);
 
+  const resetWorkspaceState = useCallback(() => {
+    setResult(null);
+    setBatchResult(null);
+    setBatchLoading(false);
+    setBatchProgress(null);
+    setBatchDrilldownActive(false);
+    batchUploadedFilesRef.current = [];
+    setCompareSlots([]);
+    setCompareMode(false);
+    setExtraCompareDrafts([]);
+    setLastAnalyzedKey(null);
+    setLastAnalyzedSourceKey(null);
+    setDiscoveryReviewOpen(false);
+    setError(null);
+    setSelectedBin(null);
+    setActiveWorkspaceId(null);
+    activeWorkspaceIdRef.current = null;
+    void persistActiveWorkspaceId(null);
+  }, []);
+
+  const syncBrowserHistory = useCallback(
+    (
+      view: "home" | WorkspaceViewKind,
+      workspaceId: string | null,
+      mode: "push" | "replace" | "none" = "push"
+    ) => {
+      if (mode === "none" || typeof window === "undefined") return;
+      const targetHash = view === "home" || !workspaceId ? "#home" : `#${view}/${workspaceId}`;
+      if (mode === "push" && lastPushedHashRef.current === targetHash) return;
+      lastPushedHashRef.current = targetHash;
+      try {
+        window.history[mode === "replace" ? "replaceState" : "pushState"](
+          { dcView: view, workspaceId },
+          "",
+          targetHash
+        );
+      } catch {
+        // Ignore History API errors in restricted environments
+      }
+    },
+    []
+  );
+
   const handleReturnStartHome = () => {
     if (isStartHome) {
       setIdentRunKey((k) => k + 1);
       setShowBrandIdent(true);
       return;
     }
+    syncBrowserHistory("home", null, "push");
     runWithViewTransition(() => {
-      setResult(null);
-      setBatchResult(null);
-      setBatchLoading(false);
-      setBatchProgress(null);
-      setBatchDrilldownActive(false);
-      batchUploadedFilesRef.current = [];
-      setCompareSlots([]);
-      setCompareMode(false);
-      setExtraCompareDrafts([]);
-      setLastAnalyzedKey(null);
-      setLastAnalyzedSourceKey(null);
-      setDiscoveryReviewOpen(false);
-      setError(null);
-      setSelectedBin(null);
+      resetWorkspaceState();
     });
   };
 
@@ -2146,6 +2187,293 @@ export default function App() {
         )?.id ?? null
       : null;
 
+  const buildCurrentSnapshot = useCallback(
+    (overrideId?: string): WorkspaceSnapshot | null => {
+      if (loading || batchLoading) return null;
+
+      let kind: WorkspaceViewKind | null = null;
+      let title = "";
+      let subtitle = "";
+      let sig = "";
+
+      if (batchResult && !batchDrilldownActive) {
+        kind = "batch";
+        const agg = batchResult.corpus_aggregate;
+        title =
+          lang === "zh"
+            ? `批量语料 (${agg.n_succeeded}/${agg.n_total} 条)`
+            : `Batch Corpus (${agg.n_succeeded}/${agg.n_total})`;
+        subtitle = `${agg.total_comments.toLocaleString()} · ${batchResult.meta.taxonomy.id}`;
+        sig = `batch:${agg.n_total}:${agg.total_comments}:${batchResult.videos
+          .slice(0, 8)
+          .map((v) => v.source_ref)
+          .join(",")}`;
+      } else if (compareSlots.length >= 2 && compareMode) {
+        kind = "compare";
+        const headTitles = compareSlots
+          .slice(0, 2)
+          .map((s) => s.result.meta.title)
+          .join(" vs ");
+        title =
+          compareSlots.length > 2
+            ? `${headTitles} (+${compareSlots.length - 2})`
+            : headTitles;
+        subtitle =
+          lang === "zh"
+            ? `${compareSlots.length} 条对比 · ${taxonomyId}`
+            : `${compareSlots.length} videos · ${taxonomyId}`;
+        sig = `compare:${compareSlots
+          .map((s) => `${s.result.meta.source_ref}:${s.result.meta.title}`)
+          .join(",")}`;
+      } else if (result) {
+        kind = "single";
+        title = result.meta.title || "DanmakuCurve";
+        subtitle = `${result.meta.total.toLocaleString()} · ${result.meta.duration_str}`;
+        sig = `single:${batchDrilldownActive ? "drill:" : ""}${result.meta.source_type}:${result.meta.source_ref}:${result.meta.title}`;
+      } else {
+        return null;
+      }
+
+      const resolvedId =
+        overrideId ||
+        sigToIdRef.current.get(sig) ||
+        `ws-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      sigToIdRef.current.set(sig, resolvedId);
+
+      return {
+        schema: "danmakucurve.workspace.v1",
+        id: resolvedId,
+        kind,
+        title,
+        subtitle,
+        updatedAt: Date.now(),
+        sourceType,
+        sampleId,
+        bilibiliUrl,
+        taxonomyId,
+        customRows,
+        result,
+        compareSlots,
+        compareMode,
+        activeCompareSlotId,
+        batchResult,
+        batchDrilldownActive,
+        discoveryResult,
+      };
+    },
+    [
+      activeCompareSlotId,
+      batchDrilldownActive,
+      batchLoading,
+      batchResult,
+      bilibiliUrl,
+      compareMode,
+      compareSlots,
+      customRows,
+      discoveryResult,
+      lang,
+      loading,
+      result,
+      sampleId,
+      sourceType,
+      taxonomyId,
+    ]
+  );
+
+  const restoreWorkspaceSnapshot = useCallback(
+    (
+      snap: WorkspaceSnapshot,
+      options?: { historyMode?: "push" | "replace" | "none" }
+    ) => {
+      const historyMode = options?.historyMode ?? "push";
+      if (historyMode === "none" || historyMode === "replace") {
+        suppressHistoryPushRef.current = true;
+      }
+      setShowBrandIdent(false);
+      setError(null);
+      setLoading(false);
+      setBatchLoading(false);
+      setBatchProgress(null);
+      setSelectedBin(null);
+      setDiscoveryReviewOpen(false);
+
+      setSourceType(snap.sourceType || "bilibili");
+      setSampleId(snap.sampleId || "sample_cat_house");
+      setBilibiliUrl(snap.bilibiliUrl || "");
+      setUploadedFile(null);
+      setExtraFiles([]);
+      setTaxonomyId(snap.taxonomyId || "zh_danmaku_5");
+      if (Array.isArray(snap.customRows) && snap.customRows.length > 0) {
+        setCustomRows(snap.customRows);
+      }
+      setDiscoveryResult(snap.discoveryResult || null);
+
+      const slots = Array.isArray(snap.compareSlots) ? snap.compareSlots : [];
+      setCompareSlots(slots);
+      setCompareMode(Boolean(snap.compareMode && slots.length >= 2));
+      if (slots.length >= 2) {
+        setExtraCompareDrafts(
+          slots.slice(1).map((s, idx) => ({
+            id: `draft-restored-${Date.now()}-${idx}`,
+            sourceType:
+              s.result.meta.source_type === "sample"
+                ? "sample"
+                : s.result.meta.source_type === "upload"
+                ? "upload"
+                : "url",
+            url:
+              s.result.meta.source_type === "bilibili" ||
+              s.result.meta.source_type === "youtube"
+                ? s.result.meta.source_ref
+                : "",
+            sampleId: s.result.meta.source_ref || "sample_cat_house",
+            file: null,
+          }))
+        );
+      } else {
+        setExtraCompareDrafts([]);
+      }
+
+      setBatchResult(snap.batchResult || null);
+      setBatchDrilldownActive(Boolean(snap.batchDrilldownActive && snap.batchResult));
+      setResult(snap.result || (slots.length > 0 ? slots[0].result : null));
+
+      setActiveWorkspaceId(snap.id);
+      activeWorkspaceIdRef.current = snap.id;
+      void persistActiveWorkspaceId(snap.id);
+      syncBrowserHistory(snap.kind, snap.id, historyMode);
+
+      if (historyMode === "none" || historyMode === "replace") {
+        window.setTimeout(() => {
+          suppressHistoryPushRef.current = false;
+        }, 80);
+      }
+    },
+    [syncBrowserHistory]
+  );
+
+  // Initial mount: load recent list + restore hash target or last active workspace from IndexedDB
+  useEffect(() => {
+    if (restoredInitialRef.current) return;
+    restoredInitialRef.current = true;
+    let cancelled = false;
+
+    const init = async () => {
+      const list = await listRecentWorkspaces();
+      if (cancelled) return;
+      setRecentWorkspaces(list);
+
+      const hash = window.location.hash || "";
+      if (hash === "#home") {
+        syncBrowserHistory("home", null, "replace");
+        return;
+      }
+
+      const match = hash.match(/^#(single|compare|batch)\/([^/?#]+)$/);
+      let targetSnap: WorkspaceSnapshot | null = null;
+      if (match && match[2]) {
+        targetSnap = await getWorkspaceSnapshotById(decodeURIComponent(match[2]));
+      }
+      if (!targetSnap) {
+        targetSnap = await loadActiveWorkspace();
+      }
+      if (!cancelled && targetSnap) {
+        restoreWorkspaceSnapshot(targetSnap, { historyMode: "replace" });
+      }
+    };
+
+    void init();
+    return () => {
+      cancelled = true;
+    };
+  }, [restoreWorkspaceSnapshot, syncBrowserHistory]);
+
+  // Browser Back / Forward history listener
+  useEffect(() => {
+    const onPopState = (e: PopStateEvent) => {
+      suppressHistoryPushRef.current = true;
+      const state = e.state as { dcView?: "home" | WorkspaceViewKind; workspaceId?: string | null } | null;
+      const hash = window.location.hash || "";
+      const hashMatch = hash.match(/^#(single|compare|batch)\/([^/?#]+)$/);
+
+      if ((!state || state.dcView === "home") && !hashMatch) {
+        lastPushedHashRef.current = "#home";
+        resetWorkspaceState();
+        window.setTimeout(() => {
+          suppressHistoryPushRef.current = false;
+        }, 80);
+        return;
+      }
+
+      const targetView = state?.dcView || (hashMatch?.[1] as WorkspaceViewKind | undefined);
+      const targetId = state?.workspaceId || (hashMatch ? decodeURIComponent(hashMatch[2]) : null);
+
+      if (targetView === "batch" && batchResult) {
+        lastPushedHashRef.current = targetId ? `#batch/${targetId}` : hash;
+        setBatchDrilldownActive(false);
+        setResult(null);
+        setError(null);
+        setSelectedBin(null);
+        if (targetId) {
+          setActiveWorkspaceId(targetId);
+          activeWorkspaceIdRef.current = targetId;
+          void persistActiveWorkspaceId(targetId);
+        }
+        window.setTimeout(() => {
+          suppressHistoryPushRef.current = false;
+        }, 80);
+        return;
+      }
+
+      if (targetId) {
+        void getWorkspaceSnapshotById(targetId).then((snap) => {
+          if (snap) {
+            restoreWorkspaceSnapshot(snap, { historyMode: "none" });
+          } else {
+            resetWorkspaceState();
+            window.setTimeout(() => {
+              suppressHistoryPushRef.current = false;
+            }, 80);
+          }
+        });
+        return;
+      }
+
+      window.setTimeout(() => {
+        suppressHistoryPushRef.current = false;
+      }, 80);
+    };
+
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [batchResult, resetWorkspaceState, restoreWorkspaceSnapshot]);
+
+  // Auto-save active workspace snapshot into IndexedDB and sync browser history
+  useEffect(() => {
+    if (loading || batchLoading) return;
+    const snap = buildCurrentSnapshot();
+    if (!snap) return;
+
+    let cancelled = false;
+    setActiveWorkspaceId(snap.id);
+    activeWorkspaceIdRef.current = snap.id;
+    if (!suppressHistoryPushRef.current) {
+      syncBrowserHistory(snap.kind, snap.id, "push");
+    }
+
+    const persist = async () => {
+      await saveWorkspaceSnapshot(snap);
+      const list = await listRecentWorkspaces();
+      if (!cancelled) {
+        setRecentWorkspaces(list);
+      }
+    };
+    void persist();
+    return () => {
+      cancelled = true;
+    };
+  }, [batchLoading, buildCurrentSnapshot, loading, syncBrowserHistory]);
+
   return (
     <MotionConfig reducedMotion="user">
     <div className="min-h-screen flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
@@ -2171,6 +2499,8 @@ export default function App() {
           extApiBaseUrl={extApiBaseUrl}
           isUniversalAiActive={isUniversalAiActive}
           onReturnStartHome={handleReturnStartHome}
+          onOpenRecentModal={() => setRecentModalOpen(true)}
+          recentCount={recentWorkspaces.length}
           onOpenDemoModal={() => setDemoModalOpen(true)}
           onOpenBackendModal={() => openConfigModal("universal")}
           onToggleLang={() => setLang((l) => (l === "zh" ? "en" : "zh"))}
@@ -2370,24 +2700,97 @@ export default function App() {
 
         {/* Main Analytical Stage */}
         <main className={`flex flex-col gap-3 min-w-0 ${result ? "lg:h-[calc(100vh-28px)]" : ""}`}>
-          {batchDrilldownActive && batchResult && (
-            <div className="shrink-0 flex items-center justify-between gap-3 px-3 py-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
-              <button
-                type="button"
-                onClick={handleBackToBatch}
-                className="pressable inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-surface)] text-[var(--text-primary)] cursor-pointer"
-              >
-                <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
-                <span>
-                  {lang === "zh"
-                    ? `返回批量语料（${batchResult.corpus_aggregate.n_succeeded} / ${batchResult.corpus_aggregate.n_total} 条）`
-                    : `Back to Batch Corpus (${batchResult.corpus_aggregate.n_succeeded} / ${batchResult.corpus_aggregate.n_total})`}
-                </span>
-              </button>
-              <span className="text-[11px] text-[var(--text-muted)]">
-                {lang === "zh" ? "单视频精看模式" : "Single-video drill-down"}
-              </span>
-            </div>
+          {(result || compareSlots.length >= 2) && (
+            <nav
+              aria-label={lang === "zh" ? "工作区导航" : "Workspace navigation"}
+              className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                {batchDrilldownActive && batchResult ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleBackToBatch}
+                      className="pressable inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-surface)] text-[var(--text-primary)] cursor-pointer"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        {lang === "zh"
+                          ? `返回批量语料（${batchResult.corpus_aggregate.n_succeeded} / ${batchResult.corpus_aggregate.n_total} 条）`
+                          : `Back to Batch (${batchResult.corpus_aggregate.n_succeeded} / ${batchResult.corpus_aggregate.n_total})`}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleReturnStartHome}
+                      className="pressable inline-flex items-center gap-1 text-xs font-medium px-2 py-1.5 rounded-lg border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+                    >
+                      <Home className="w-3.5 h-3.5 shrink-0" />
+                      <span>{lang === "zh" ? "首页" : "Home"}</span>
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleReturnStartHome}
+                      className="pressable inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-surface)] text-[var(--text-primary)] cursor-pointer"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+                      <span>{lang === "zh" ? "返回首页" : "Home"}</span>
+                    </button>
+                    <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] text-[var(--text-muted)] truncate">
+                      <span>/</span>
+                      <span>
+                        {compareSlots.length >= 2 && compareMode
+                          ? lang === "zh"
+                            ? `多视频对比 (${compareSlots.length} 条)`
+                            : `Compare (${compareSlots.length})`
+                          : lang === "zh"
+                          ? "单视频精看"
+                          : "Single Video"}
+                      </span>
+                    </span>
+                  </>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setRecentModalOpen(true)}
+                  className="pressable inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  <History className="w-3.5 h-3.5 shrink-0 text-[var(--accent-primary)]" />
+                  <span>{lang === "zh" ? "最近记录" : "Recent"}</span>
+                  {recentWorkspaces.length > 0 && (
+                    <span className="inline-flex items-center justify-center min-w-[16px] h-[16px] px-1 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-hairline)] text-[10px] font-semibold tabular-nums text-[var(--text-primary)]">
+                      {recentWorkspaces.length}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const snap = buildCurrentSnapshot();
+                    if (snap) exportWorkspaceSnapshotFile(snap);
+                  }}
+                  title={lang === "zh" ? "导出 .dcurve.json 快照" : "Export .dcurve.json snapshot"}
+                  className="pressable inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">{lang === "zh" ? "保存快照" : "Save"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDemoModalOpen(true)}
+                  className="pressable inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  <PlayCircle className="w-3.5 h-3.5 shrink-0 text-[var(--accent-primary)]" />
+                  <span className="hidden sm:inline">{lang === "zh" ? "演示" : "Demo"}</span>
+                </button>
+              </div>
+            </nav>
           )}
 
           {/* Inline Loading Status Bar (when updating an active chart) */}
@@ -2658,6 +3061,36 @@ export default function App() {
         }}
         onLaunchSampleBatch={(sampleIds) => {
           void executeBatchAnalyze({ urlsText: "", files: [], sampleIds });
+        }}
+      />
+
+      {/* Recent Saved Workspaces & Snapshot Import Modal */}
+      <RecentWorkspacesModal
+        open={recentModalOpen}
+        lang={lang}
+        items={recentWorkspaces}
+        activeId={activeWorkspaceId}
+        onClose={() => setRecentModalOpen(false)}
+        onRestore={(snap) => restoreWorkspaceSnapshot(snap, { historyMode: "push" })}
+        onDelete={(id) => {
+          void (async () => {
+            await deleteWorkspaceSnapshot(id);
+            const list = await listRecentWorkspaces();
+            setRecentWorkspaces(list);
+            if (activeWorkspaceIdRef.current === id) {
+              setActiveWorkspaceId(null);
+              activeWorkspaceIdRef.current = null;
+            }
+          })();
+        }}
+        onExport={(snap) => exportWorkspaceSnapshotFile(snap)}
+        onImportFile={async (file) => {
+          const imported = await parseWorkspaceSnapshotFile(file);
+          await saveWorkspaceSnapshot(imported);
+          const list = await listRecentWorkspaces();
+          setRecentWorkspaces(list);
+          setRecentModalOpen(false);
+          restoreWorkspaceSnapshot(imported, { historyMode: "push" });
         }}
       />
 
