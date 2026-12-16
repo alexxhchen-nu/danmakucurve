@@ -19,6 +19,7 @@ import {
   Layers,
   Loader2,
   PlayCircle,
+  Share2,
 } from "lucide-react";
 import type {
   AnalyzeResponse,
@@ -62,6 +63,7 @@ import { BackendModal, type ConfigTab } from "./components/BackendModal";
 import { DemoModal } from "./components/DemoModal";
 import { DiscoveryReviewCard } from "./components/DiscoveryReviewCard";
 import { RecentWorkspacesModal } from "./components/RecentWorkspacesModal";
+import { ShareSnapshotModal } from "./components/ShareSnapshotModal";
 import { StartHomeStage } from "./components/StartHomeStage";
 import { BrandIdentIntro } from "./components/BrandIdentIntro";
 import { StudioHeader } from "./components/StudioHeader";
@@ -100,6 +102,7 @@ import {
   type WorkspaceSnapshot,
   type WorkspaceViewKind,
 } from "./lib/workspaceStore";
+import { loadEncryptedShareSnapshot, parseShareHash } from "./lib/shareLink";
 import { useAnimatedNumber } from "./hooks/useAnimatedNumber";
 import { DEFAULT_PRESETS } from "./defaultPresets";
 
@@ -152,6 +155,7 @@ export default function App() {
   const [backendModalTab, setBackendModalTab] = useState<ConfigTab>("universal");
   const [demoModalOpen, setDemoModalOpen] = useState(false);
   const [recentModalOpen, setRecentModalOpen] = useState(false);
+  const [shareModalSnapshot, setShareModalSnapshot] = useState<WorkspaceSnapshot | null>(null);
   const [recentWorkspaces, setRecentWorkspaces] = useState<WorkspaceSnapshot[]>([]);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
   const activeWorkspaceIdRef = useRef<string | null>(null);
@@ -2357,11 +2361,35 @@ export default function App() {
     let cancelled = false;
 
     const init = async () => {
+      const hash = window.location.hash || "";
+      const shareParams = parseShareHash(hash);
+      if (shareParams) {
+        setShowBrandIdent(false);
+        setLoading(true);
+        setError(null);
+        try {
+          const sharedSnap = await loadEncryptedShareSnapshot(
+            shareParams.id,
+            shareParams.key
+          );
+          if (cancelled) return;
+          await saveWorkspaceSnapshot(sharedSnap);
+          const updatedList = await listRecentWorkspaces();
+          if (!cancelled) setRecentWorkspaces(updatedList);
+          restoreWorkspaceSnapshot(sharedSnap, { historyMode: "replace" });
+        } catch (err) {
+          if (!cancelled) {
+            setLoading(false);
+            setError(err instanceof Error ? err.message : String(err));
+          }
+        }
+        return;
+      }
+
       const list = await listRecentWorkspaces();
       if (cancelled) return;
       setRecentWorkspaces(list);
 
-      const hash = window.location.hash || "";
       if (hash === "#home") {
         syncBrowserHistory("home", null, "replace");
         return;
@@ -2616,6 +2644,10 @@ export default function App() {
                 onRetryFailed={handleRetryFailedBatch}
                 retryingFailed={retryingFailed}
                 onInspectVideo={handleInspectBatchVideo}
+                onShareSnapshot={() => {
+                  const snap = buildCurrentSnapshot();
+                  if (snap) setShareModalSnapshot(snap);
+                }}
               />
             </Suspense>
           )}
@@ -2775,6 +2807,18 @@ export default function App() {
                       {recentWorkspaces.length}
                     </span>
                   )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const snap = buildCurrentSnapshot();
+                    if (snap) setShareModalSnapshot(snap);
+                  }}
+                  title={lang === "zh" ? "生成免登录加密分享链接" : "Create encrypted share link"}
+                  className="pressable inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  <Share2 className="w-3.5 h-3.5 shrink-0 text-[var(--accent-primary)]" />
+                  <span className="hidden sm:inline">{lang === "zh" ? "分享" : "Share"}</span>
                 </button>
                 <button
                   type="button"
@@ -3098,6 +3142,10 @@ export default function App() {
             activeWorkspaceIdRef.current = null;
           })();
         }}
+        onShare={(snap) => {
+          setRecentModalOpen(false);
+          setShareModalSnapshot(snap);
+        }}
         onExport={(snap) => exportWorkspaceSnapshotFile(snap)}
         onImportFile={async (file) => {
           const imported = await parseWorkspaceSnapshotFile(file);
@@ -3107,6 +3155,15 @@ export default function App() {
           setRecentModalOpen(false);
           restoreWorkspaceSnapshot(imported, { historyMode: "push" });
         }}
+      />
+
+      {/* Accountless Zero-Knowledge Encrypted Share Modal */}
+      <ShareSnapshotModal
+        open={Boolean(shareModalSnapshot)}
+        lang={lang}
+        snapshot={shareModalSnapshot}
+        onClose={() => setShareModalSnapshot(null)}
+        onFallbackExportFile={(snap) => exportWorkspaceSnapshotFile(snap)}
       />
 
       {/* Universal Model / GPU / Server Config Modal */}

@@ -19,6 +19,16 @@ DanmakuCurve Studio 采用清晰的前后端分离设计：
 3. （可选）如果你已有固定后端域名，在 Environment Variables 中添加 `VITE_API_BASE=https://your-api-domain.com`。留空也可，用户随时可在网页右上角「后端连接」弹窗中填写或切换。
 4. 点击 **Save and Deploy**，约 1 分钟获得全球 HTTPS 链接（例如 `https://danmakucurve-studio.pages.dev`）。
 
+### 可选：开启免登录零知识加密短链（`#share=<id>,<key>`）
+
+`web/functions/api/shares/[[id]].ts` 已内置端到端加密分享接口（客户端本地使用 `AES-GCM 256-bit` 加密 + `gzip` 压缩，密钥仅留在 URL `#` 之后）。在 Cloudflare Pages 启用短链只需 1 步绑定：
+
+1. 在 Cloudflare Dashboard 创建任意一个 **R2 Bucket**（推荐，如 `danmakucurve-shares`）或 **KV Namespace**。
+2. 进入你的 Pages 项目 **Settings → Functions → Bindings → Add binding**：
+   - 若用 R2：添加 Variable name 为 `SHARES_R2` 指向该 Bucket（建议在 R2 Lifecycle 里配置 30 天过期规则）；
+   - 若用 KV：添加 Variable name 为 `SHARES_KV` 指向该 Namespace（接口会自动写入 `expirationTtl: 30 天`）。
+3. 重新部署后即可在 Studio 点击「分享」一键生成短链；未绑定存储时界面会自动降级提示导出 `.dcurve.json` 快照文件。
+
 ### 方式 B：命令行一键部署（Cloudflare Workers Static Assets）
 
 `web/wrangler.jsonc` 已预置静态资源配置，本地构建后直接发布：

@@ -330,16 +330,10 @@ export function exportWorkspaceSnapshotFile(snap: WorkspaceSnapshot): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export async function parseWorkspaceSnapshotFile(
-  file: File
-): Promise<WorkspaceSnapshot> {
-  const rawText = await file.text();
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(rawText);
-  } catch {
-    throw new Error("Invalid JSON file");
-  }
+export function validateWorkspaceSnapshotObject(
+  parsed: unknown,
+  fallbackTitle = "Shared Workspace"
+): WorkspaceSnapshot {
   if (!parsed || typeof parsed !== "object") {
     throw new Error("Invalid workspace snapshot format");
   }
@@ -359,7 +353,8 @@ export async function parseWorkspaceSnapshotFile(
     schema: "danmakucurve.workspace.v1",
     id: typeof obj.id === "string" && obj.id.trim() ? obj.id.trim() : `ws-${Date.now()}`,
     kind: obj.kind,
-    title: typeof obj.title === "string" && obj.title.trim() ? obj.title : file.name,
+    title:
+      typeof obj.title === "string" && obj.title.trim() ? obj.title : fallbackTitle,
     subtitle: typeof obj.subtitle === "string" ? obj.subtitle : "",
     updatedAt: typeof obj.updatedAt === "number" ? obj.updatedAt : Date.now(),
     sourceType: obj.sourceType || "bilibili",
@@ -375,4 +370,17 @@ export async function parseWorkspaceSnapshotFile(
     batchDrilldownActive: Boolean(obj.batchDrilldownActive),
     discoveryResult: obj.discoveryResult || null,
   };
+}
+
+export async function parseWorkspaceSnapshotFile(
+  file: File
+): Promise<WorkspaceSnapshot> {
+  const rawText = await file.text();
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    throw new Error("Invalid JSON file");
+  }
+  return validateWorkspaceSnapshotObject(parsed, file.name);
 }

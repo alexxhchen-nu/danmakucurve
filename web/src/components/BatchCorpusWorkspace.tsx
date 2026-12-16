@@ -27,6 +27,7 @@ import {
   Loader2,
   RotateCcw,
   Search,
+  Share2,
 } from "lucide-react";
 import type { BatchAnalyzeResponse, BatchVideoItem, Lang } from "../types";
 import { localizeLabel } from "../i18n";
@@ -49,6 +50,7 @@ export interface BatchCorpusWorkspaceProps {
   onRetryFailed?: () => void;
   retryingFailed?: boolean;
   onInspectVideo?: (video: BatchVideoItem) => void;
+  onShareSnapshot?: () => void;
 }
 
 type StatusFilter = "all" | "ok" | "error";
@@ -69,6 +71,7 @@ export function BatchCorpusWorkspace({
   onRetryFailed,
   retryingFailed = false,
   onInspectVideo,
+  onShareSnapshot,
 }: BatchCorpusWorkspaceProps) {
   const isZh = lang === "zh";
   const agg = batch.corpus_aggregate;
@@ -465,6 +468,18 @@ export function BatchCorpusWorkspace({
             <Download className="w-3.5 h-3.5 shrink-0" />
             <span>{isZh ? "导出均值图 (PNG)" : "Export Chart PNG"}</span>
           </button>
+
+          {onShareSnapshot && (
+            <button
+              type="button"
+              onClick={onShareSnapshot}
+              title={isZh ? "生成免登录加密分享链接" : "Create encrypted share link"}
+              className="pressable inline-flex items-center gap-1.5 text-xs font-medium px-3 py-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] text-[var(--text-primary)] cursor-pointer"
+            >
+              <Share2 className="w-3.5 h-3.5 shrink-0 text-[var(--accent-primary)]" />
+              <span>{isZh ? "分享链接" : "Share Link"}</span>
+            </button>
+          )}
 
           <button
             type="button"

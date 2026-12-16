@@ -6,6 +6,7 @@ import {
   History,
   Layers,
   Play,
+  Share2,
   Trash2,
   Upload,
   X,
@@ -22,6 +23,7 @@ export interface RecentWorkspacesModalProps {
   onRestore: (snap: WorkspaceSnapshot) => void;
   onDelete: (id: string) => void;
   onClearAll?: () => void;
+  onShare?: (snap: WorkspaceSnapshot) => void;
   onExport: (snap: WorkspaceSnapshot) => void;
   onImportFile: (file: File) => Promise<void>;
 }
@@ -60,6 +62,7 @@ export function RecentWorkspacesModal({
   onRestore,
   onDelete,
   onClearAll,
+  onShare,
   onExport,
   onImportFile,
 }: RecentWorkspacesModalProps) {
@@ -275,6 +278,17 @@ export function RecentWorkspacesModal({
                       className="flex items-center gap-1 shrink-0"
                       onClick={(e) => e.stopPropagation()}
                     >
+                      {onShare && (
+                        <button
+                          type="button"
+                          onClick={() => onShare(snap)}
+                          title={isZh ? "生成免登录加密分享链接" : "Create encrypted share link"}
+                          aria-label={isZh ? "分享链接" : "Share link"}
+                          className="pressable p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--accent-primary)] hover:bg-[var(--bg-surface)] cursor-pointer"
+                        >
+                          <Share2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => onExport(snap)}
