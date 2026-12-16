@@ -56,3 +56,35 @@ def test_local_launchers_and_github_workflows_valid():
     pub_raw = open(pub_path, encoding="utf-8").read()
     assert "pypi-" not in pub_raw.lower() or "pypa/gh-action-pypi-publish" in pub_raw
     assert "api_token" not in pub_raw.lower()
+
+
+def test_v2_package_layout_and_shim_identity():
+    import danmakucurve
+
+    assert danmakucurve.__version__ == TOOL_VERSION
+
+    subpkg_map = {
+        "danmaku": "sources",
+        "importers": "sources",
+        "adapters": "sources",
+        "youtube_tracks": "sources",
+        "taxonomy": "nlp",
+        "discover": "nlp",
+        "label": "nlp",
+        "llm_label": "nlp",
+        "vllm_label": "nlp",
+        "distill": "nlp",
+        "curve": "analytics",
+        "calibrate": "analytics",
+        "validate": "analytics",
+        "cache": "runtime",
+        "manifest": "runtime",
+        "batch": "runtime",
+        "run": "runtime",
+        "api": "interfaces",
+        "app": "interfaces",
+    }
+    for mod_name, subpkg in subpkg_map.items():
+        canonical = importlib.import_module(f"danmakucurve.{subpkg}.{mod_name}")
+        shim = importlib.import_module(mod_name)
+        assert shim is canonical, f"{mod_name} shim should alias danmakucurve.{subpkg}.{mod_name}"

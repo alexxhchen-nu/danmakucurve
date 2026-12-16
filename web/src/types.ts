@@ -8,7 +8,18 @@ export interface HealthCapabilities {
   youtube_server_key?: boolean;
   youtube_api?: boolean;
   batch?: boolean;
+  batch_stream?: boolean;
   corpus_discover?: boolean;
+}
+
+export interface BatchProgressEvent {
+  phase: "init" | "fetch" | "discover" | "score" | "aggregate";
+  done: number;
+  total: number;
+  ok: number;
+  failed: number;
+  current_title?: string;
+  status?: "ok" | "error" | "running";
 }
 
 export interface HealthResponse {

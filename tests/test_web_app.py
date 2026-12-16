@@ -24,15 +24,15 @@ class TestWebAppAndPackaging(unittest.TestCase):
             # Python < 3.11 fallback: basic structural check
             text = open(path, encoding="utf-8").read()
             self.assertIn('name = "danmakucurve"', text)
-            self.assertIn('danmakucurve-web = "app:main"', text)
+            self.assertIn('danmakucurve-web = "danmakucurve.interfaces.app:main"', text)
             return
         with open(path, "rb") as f:
             data = tomllib.load(f)
         self.assertEqual(data["project"]["name"], "danmakucurve")
         scripts = data["project"]["scripts"]
-        self.assertEqual(scripts["danmakucurve"], "run:main")
-        self.assertEqual(scripts["danmakucurve-validate"], "validate:main")
-        self.assertEqual(scripts["danmakucurve-web"], "app:main")
+        self.assertEqual(scripts["danmakucurve"], "danmakucurve.runtime.run:main")
+        self.assertEqual(scripts["danmakucurve-validate"], "danmakucurve.analytics.validate:main")
+        self.assertEqual(scripts["danmakucurve-web"], "danmakucurve.interfaces.app:main")
         self.assertIn("web", data["project"]["optional-dependencies"])
         self.assertIn("llm", data["project"]["optional-dependencies"])
         self.assertIn("app", data["tool"]["setuptools"]["py-modules"])

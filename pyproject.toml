@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "danmakucurve"
-version = "1.7.0"
+version = "2.0.0"
 description = "Time-aligned emotion curves, soft-probability labeling, cross-platform adapters, proportion calibration, and CSS validation tooling."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -80,13 +80,14 @@ dev = [
 ]
 
 [project.scripts]
-danmakucurve = "run:main"
-danmakucurve-validate = "validate:main"
-danmakucurve-web = "app:main"
-danmakucurve-api = "api:main"
-danmakucurve-distill = "distill:main"
+danmakucurve = "danmakucurve.runtime.run:main"
+danmakucurve-validate = "danmakucurve.analytics.validate:main"
+danmakucurve-web = "danmakucurve.interfaces.app:main"
+danmakucurve-api = "danmakucurve.interfaces.api:main"
+danmakucurve-distill = "danmakucurve.nlp.distill:main"
 
 [tool.setuptools]
+package-dir = {"danmakucurve" = "src/danmakucurve"}
 py-modules = [
     "danmaku",
     "importers",
@@ -108,14 +109,23 @@ py-modules = [
     "api",
     "youtube_tracks",
 ]
-packages = ["taxonomies", "data"]
+packages = [
+    "danmakucurve",
+    "danmakucurve.sources",
+    "danmakucurve.nlp",
+    "danmakucurve.analytics",
+    "danmakucurve.runtime",
+    "danmakucurve.interfaces",
+    "taxonomies",
+    "data",
+]
 
 [tool.setuptools.package-data]
 taxonomies = ["*.yaml"]
 data = ["*.xml"]
 
 [tool.pytest.ini_options]
-pythonpath = ["."]
+pythonpath = [".", "src"]
 
 [tool.fastapi]
-entrypoint = "api:app"
+entrypoint = "danmakucurve.interfaces.api:app"

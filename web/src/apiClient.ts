@@ -1,6 +1,7 @@
 import type {
   AnalyzeResponse,
   BatchAnalyzeResponse,
+  BatchProgressEvent,
   DiscoverResponse,
   HealthResponse,
   PresetsResponse,
@@ -256,6 +257,101 @@ export async function runBatchAnalyze(
     throw new Error(detail);
   }
   return (await res.json()) as BatchAnalyzeResponse;
+}
+
+export async function runBatchAnalyzeStream(
+  base: string,
+  formData: FormData,
+  onProgress?: (ev: BatchProgressEvent) => void
+): Promise<BatchAnalyzeResponse> {
+  const signal =
+    typeof AbortSignal !== "undefined" && "timeout" in AbortSignal
+      ? AbortSignal.timeout(270000)
+      : undefined;
+  const res = await fetch(buildUrl(base, "/api/batch/stream"), {
+    method: "POST",
+    headers: buildServiceAuthHeaders(),
+    body: formData,
+    signal,
+  });
+  if (!res.ok) {
+    let detail =
+      res.status === 500
+        ? "HTTP 500（云端处理超时或负载过高，建议减少单批条数或稍后重试）"
+        : `HTTP ${res.status}`;
+    try {
+      const errJson = await res.json();
+      if (errJson?.detail) detail = String(errJson.detail);
+    } catch {
+      // ignore json parse failure
+    }
+    const err = new Error(detail) as Error & { status?: number };
+    err.status = res.status;
+    throw err;
+  }
+
+  const ctype = res.headers.get("content-type") || "";
+  if (!ctype.includes("text/event-stream") || !res.body) {
+    return (await res.json()) as BatchAnalyzeResponse;
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder("utf-8");
+  let buffer = "";
+  let finalResult: BatchAnalyzeResponse | null = null;
+  let streamError: string | null = null;
+
+  const processBlock = (rawBlock: string) => {
+    const normalized = rawBlock.replace(/\r\n/g, "\n").trim();
+    if (!normalized) return;
+    let eventName = "message";
+    const dataLines: string[] = [];
+    for (const line of normalized.split("\n")) {
+      if (line.startsWith("event:")) {
+        eventName = line.slice("event:".length).trim();
+      } else if (line.startsWith("data:")) {
+        dataLines.push(line.slice("data:".length).trim());
+      }
+    }
+    if (dataLines.length === 0) return;
+    const payload = JSON.parse(dataLines.join("\n"));
+    if (eventName === "progress" && onProgress) {
+      onProgress(payload as BatchProgressEvent);
+    } else if (eventName === "complete") {
+      finalResult = payload as BatchAnalyzeResponse;
+    } else if (eventName === "error") {
+      streamError = String(payload?.detail || "Batch stream error");
+    }
+  };
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (value) {
+      buffer += decoder.decode(value, { stream: !done });
+    } else if (done) {
+      buffer += decoder.decode();
+    }
+    const normalizedBuf = buffer.replace(/\r\n/g, "\n");
+    const parts = normalizedBuf.split("\n\n");
+    buffer = parts.pop() || "";
+    for (const part of parts) {
+      processBlock(part);
+    }
+    if (done) {
+      if (buffer.trim()) {
+        processBlock(buffer);
+      }
+      break;
+    }
+  }
+
+  if (streamError) {
+    throw new Error(streamError);
+  }
+  if (!finalResult) {
+    throw new Error("Batch stream ended without complete payload");
+  }
+  return finalResult;
 }
 
 export async function fetchExternalModels(

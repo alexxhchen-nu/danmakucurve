@@ -4,6 +4,22 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-16T04:00:00-06:00` — Release `v2.0.0` (Modular `src/danmakucurve/` Architecture, Batch SSE Streaming, Failed Retry & Single-Video Drill-Down)
+
+- **Changes & Release Sync (`v2.0.0`)**:
+  - **Batch SSE Streaming & Failed Retry**: Added `capabilities.batch_stream = True` and `POST /api/batch/stream` (`src/danmakucurve/interfaces/api.py`), reading `UploadFile` targets prior to returning `StreamingResponse`, emitting `init`/`fetch`/`discover`/`score`/`aggregate` -> `complete`/`error` SSE events; added `runBatchAnalyzeStream` with automatic `404`/`405` fallback (`web/src/apiClient.ts`), live `已完成 done / total 条` progress UI (`AnalysisProgressStage.tsx`), `mergeBatchResults` (`web/src/lib/batchUtils.ts`), and 1-click `重试失败项` actions (`BatchCorpusWorkspace.tsx`, `App.tsx`).
+  - **Batch-to-Single Editing Desk Drill-Down**: Added clickable succeeded rows (`onInspectVideo` -> `handleInspectBatchVideo`) in `BatchCorpusWorkspace.tsx` + `App.tsx` with `executeAnalyze({ url })` override, automatic corpus taxonomy preservation, and a top **Back to Batch Corpus** return bar (`handleBackToBatch`) while preserving batch state in memory.
+  - **v2.0 `src/danmakucurve/` Layout & Zero-Breaking Shims**: Migrated all 19 core Python modules into `src/danmakucurve/{sources,nlp,analytics,runtime,interfaces}/` with shared `_paths.py` (`get_project_root()`), left thin `sys.modules[__name__] = _impl` compatibility shims at repo root, and updated `pyproject.toml`, `make_notebook.py`, `DanmakuCurve.ipynb`, `Dockerfile`, `modal_app.py`, `docs/specs/0002-youtube-text-alignment-rfc.md` (`Implemented`), and `AGENTS.md`.
+  - **Release `v2.0.0`**: Bumped 3-way Python version (`pyproject.toml`, `CITATION.cff`, `manifest.py`) + `web/package.json` + `web/package-lock.json` + `AGENTS.md` to `2.0.0`, rebuilt `DanmakuCurve.ipynb`, and authored bilingual `docs/releases/v2.0.0.md`.
+- **Verification**:
+  - `.venv\Scripts\python.exe make_notebook.py` -> exit `0`.
+  - `web/` `mise x -- npm run build` (`tsc -b && vite build`) -> `0` errors.
+  - `.venv\Scripts\python.exe -m pytest tests -q --tb=short --no-header` -> **186 passed**.
+  - `mise x -- openspec validate --all --strict` -> **13 passed, 0 failed**.
+  - `uv build --wheel` -> verified `danmakucurve-2.0.0-py3-none-any.whl` containing `danmakucurve/{sources,nlp,analytics,runtime,interfaces}/`, root shims, `taxonomies/*.yaml`, and `data/*.xml`.
+
+---
+
 ## `2026-12-14T11:00:00-06:00` — Release `v1.7.0` (Corpus Auto-Discovery, 300s Batch Resilience & Provider-Agnostic Studio)
 
 - **Base Pushed Commits & Release**:

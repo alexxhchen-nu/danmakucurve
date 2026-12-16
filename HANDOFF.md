@@ -1,21 +1,29 @@
 # HANDOFF.md — Live Session Handoff
 
-- **Last Updated**: `2026-12-14T11:00:00-06:00`
-- **Branch / Sync**: `main` (`v1.7.0`: Corpus Auto-Discovery, 300s Batch Timeout Resilience & Provider-Agnostic Studio)
-- **Latest Live Release**: `v1.7.0` (tag `v1.7.0`; Modal cloud backend synced on `1.7.0` with `POST /api/discover/corpus`, `POST /api/batch` `__auto__`, and `300s` timeout)
+- **Last Updated**: `2026-12-16T04:00:00-06:00`
+- **Branch / Sync**: `main` (`v2.0.0`: Modular `src/danmakucurve/` Architecture, Live Batch SSE Streaming, Failed Retry & Single-Video Drill-Down)
+- **Latest Live Release**: `v2.0.0` (tag `v2.0.0`; Modal cloud backend synced on `2.0.0` with `capabilities.batch_stream`, `POST /api/batch/stream`, `POST /api/discover/corpus`, and `300s` timeout)
   - Online Studio: https://danmakucurve-studio.pages.dev
-  - Default Live Cloud Backend (Modal): https://alexxhchen-nu--danmakucurve-api-danmakuapiservice-serve.us-east.modal.run (`version: "1.7.0"`, deployed with `$env:MODAL_SECRET_NAME="danmakucurve-youtube"`, `capabilities: {multitrack: true, youtube_keyless: true, youtube_server_key: true, youtube_api: true, batch: true, corpus_discover: true}`)
-  - PyPI: https://pypi.org/project/danmakucurve/1.7.0/
-  - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v1.7.0
-  - User Tutorial & Specs: `docs/tutorial.md`, `docs/web-deploy.md`, `docs/README.md`, `DESIGN.md`, `docs/releases/v1.7.0.md`, `docs/specs/0001-dynamic-category-discovery.md`, `docs/specs/0002-youtube-text-alignment-rfc.md`, `docs/dynamic-discovery-flow.html`
+  - Default Live Cloud Backend (Modal): https://alexxhchen-nu--danmakucurve-api-danmakuapiservice-serve.us-east.modal.run (`version: "2.0.0"`, deployed with `$env:MODAL_SECRET_NAME="danmakucurve-youtube"`, `capabilities: {multitrack: true, youtube_keyless: true, youtube_server_key: true, youtube_api: true, batch: true, batch_stream: true, corpus_discover: true}`)
+  - PyPI: https://pypi.org/project/danmakucurve/2.0.0/
+  - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v2.0.0
+  - User Tutorial & Specs: `docs/tutorial.md`, `docs/web-deploy.md`, `docs/README.md`, `DESIGN.md`, `docs/releases/v2.0.0.md`, `docs/specs/0001-dynamic-category-discovery.md`, `docs/specs/0002-youtube-text-alignment-rfc.md`, `docs/dynamic-discovery-flow.html`
 - **Verification Baseline**:
-  - Offline tests: **183 / 183 passed** (`.venv\Scripts\python.exe -m pytest tests -q --tb=short --no-header`, including `test_health_reports_corpus_discover_capability`, `test_api_discover_corpus`, and `test_api_batch_auto_discover`)
+  - Offline tests: **186 / 186 passed** (`.venv\Scripts\python.exe -m pytest tests -q --tb=short --no-header`, including `test_health_reports_batch_stream_capability`, `test_api_batch_stream_sse_events`, and `test_v2_package_layout_and_shim_identity`)
   - Design Spec Lint: `npx @google/design.md lint DESIGN.md` **passed (exit 0)**
-  - Frontend build & audit: `web/` (`tsc -b && vite build` on Vite `8.4.2` / TS `7.0.2`) zero errors (`index.js` `149.04 kB` gzip + async `echarts.js` `199.03 kB` gzip + `EmotionChart.js` `8.21 kB` gzip); `npm audit --omit=dev` **0 vulnerabilities** (`echarts` `6.1.0`); Lighthouse **Accessibility 100 / Best Practices 100 / SEO 100 / Agentic Browsing 100** on both Desktop (`1440x900`) and Mobile (`390x844`, `0` undersized `<48x48` controls)
-  - OpenSpec: **13 / 13 main specs passed** (`openspec validate --all --strict`, with `2026-12-13-youtube-multitrack-text` archived and `youtube-multitrack-overlay` merged)
-  - GitHub Actions CI: Python 3.10, 3.11, 3.12 passing (`49075479120`); PyPI OIDC Trusted Publisher (`pypi` environment) verified live across `v1.1.0`..`v1.4.3` (`49075583852`)
+  - Frontend build & audit: `web/` (`tsc -b && vite build` on Vite `8.4.2` / TS `7.0.2`) zero errors (`3281` modules; `index.js` `150.85 kB` gzip + async `echarts.js` `199.03 kB` gzip + `BatchCorpusWorkspace.js` `7.71 kB` gzip); `npm audit --omit=dev` **0 vulnerabilities** (`echarts` `6.1.0`)
+  - Wheel Check: `uv build --wheel` verified containing `danmakucurve/{sources,nlp,analytics,runtime,interfaces}/`, root shims, `taxonomies/*.yaml`, and `data/*.xml`
+  - OpenSpec: **13 / 13 main specs passed** (`openspec validate --all --strict`)
+  - GitHub Actions CI: Python 3.10, 3.11, 3.12 passing on `v1.7.0` (`49341774254`); PyPI OIDC Trusted Publisher (`pypi` environment) verified on `v1.7.0` (`49342042930`)
 
 ## 1. What Is Complete & Shipped
+
+- **v2.0.0 Release — Modular `src/danmakucurve/` Architecture, Batch SSE Streaming, Failed Retry & Drill-Down (`v1.7.0..v2.0.0`)**:
+  - **Live Batch SSE Streaming & 1-Click Failed Retry**: Added `capabilities.batch_stream = True` and `POST /api/batch/stream` (`src/danmakucurve/interfaces/api.py`, reading `UploadFile` targets before returning `StreamingResponse` across `init`/`fetch`/`discover`/`score`/`aggregate` -> `complete`/`error` SSE events) plus `runBatchAnalyzeStream` with automatic `404`/`405` fallback (`web/src/apiClient.ts`), live `已完成 done / total 条` progress bar in `AnalysisProgressStage.tsx`, `mergeBatchResults` (`web/src/lib/batchUtils.ts`), and `重试失败项` button in `BatchCorpusWorkspace.tsx` + `handleRetryFailedBatch` (`App.tsx`).
+  - **Batch-to-Single Editing Desk Drill-Down**: Clicking any succeeded row in `BatchCorpusWorkspace` invokes `handleInspectBatchVideo`, opening that video in the single-video Editing Desk (`executeAnalyze({ url })` + preserved corpus taxonomy) with a top **Back to Batch Corpus** banner (`handleBackToBatch`) keeping batch state intact.
+  - **v2.0 `src/danmakucurve/` Modular Package + Zero-Breaking Root Shims**: Migrated all 19 core Python modules into `src/danmakucurve/{sources,nlp,analytics,runtime,interfaces}/` with shared `_paths.py` (`get_project_root()`), left thin `sys.modules[__name__] = _impl` compatibility shims at repo root, updated `pyproject.toml` (`package-dir`, canonical console scripts), `make_notebook.py` (`_list_package_files()`, rebuilt `DanmakuCurve.ipynb`), `Dockerfile`, `modal_app.py`, `docs/specs/0002-youtube-text-alignment-rfc.md` (`Implemented`), and `AGENTS.md`.
+  - **Release Sync**: Bumped 3-way Python version + `web/package.json` + `web/package-lock.json` + `AGENTS.md` to `2.0.0`, rebuilt `DanmakuCurve.ipynb`, authored bilingual `docs/releases/v2.0.0.md`, tagged `v2.0.0` -> PyPI `2.0.0` + GitHub Release `2.0.0` + Modal `2.0.0`.
+  - **Verification**: Offline `186 / 186` pytest (`test_health_reports_batch_stream_capability`, `test_api_batch_stream_sse_events`, `test_v2_package_layout_and_shim_identity`), `13 / 13` strict OpenSpec, `web/` `tsc -b && vite build` (`0` errors), and `uv build --wheel` content verification.
 
 - **v1.7.0 Release — Corpus Auto-Discovery, 300s Batch Resilience & Provider-Agnostic Studio (`5f73546..v1.7.0`)**:
   - **Corpus-Level Unified Auto-Discovery (`5f73546`)**: Added `POST /api/discover/corpus`, `capabilities.corpus_discover`, balanced 1,200-item pooling, `POST /api/batch` `taxonomy_id="__auto__"`, Compare & Batch frontend auto-discovery, and refreshed `README.md` / `docs/scaling-roadmap.md` + 3 Studio preview screenshots.
@@ -112,7 +120,7 @@
 
 ## 2. Next Up (Active Backlog)
 
-1. **Optional Single-Video Drill-Down from Batch Queue**: If desired in a future release, add click-to-inspect on any row in `BatchCorpusWorkspace` to jump directly into the single-video Editing Desk.
+1. **Workspace Snapshot Save / Share (`.dcurve.json` + `IndexedDB`)**: Optional client-side history persistence and exportable session snapshots so researchers can reload or share full Studio workspaces offline.
 2. **Optional Cloud GPU Allocation**: Only if keyless server-side Qwen2.5 inference is needed for external visitors, run `MODAL_GPU=T4 uvx --from modal modal deploy modal_app.py` (with local proxy env vars unset).
 
 ## 3. Known Environment & Operational Quirks

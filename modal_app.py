@@ -97,6 +97,7 @@ _img = _img.env(
         "MODAL_SECRET_NAME": MODAL_SECRET_NAME,
         "MODAL_GPU": MODAL_GPU or "",
         "MODAL_REQUIRE_PROXY_AUTH": "1" if MODAL_REQUIRE_PROXY_AUTH else "0",
+        "PYTHONPATH": f"{REMOTE_APP_DIR}:{REMOTE_APP_DIR}/src",
     }
 )
 
@@ -139,6 +140,9 @@ if MODAL_SECRET_NAME:
 class DanmakuApiService:
     @modal.enter(snap=True)
     def warm_memory_snapshot(self) -> None:
+        src_dir = f"{REMOTE_APP_DIR}/src"
+        if src_dir not in sys.path:
+            sys.path.insert(0, src_dir)
         if REMOTE_APP_DIR not in sys.path:
             sys.path.insert(0, REMOTE_APP_DIR)
         import jieba
@@ -152,6 +156,9 @@ class DanmakuApiService:
     @modal.asgi_app(requires_proxy_auth=MODAL_REQUIRE_PROXY_AUTH)
     def serve(self):
         if not hasattr(self, "_asgi_app"):
+            src_dir = f"{REMOTE_APP_DIR}/src"
+            if src_dir not in sys.path:
+                sys.path.insert(0, src_dir)
             if REMOTE_APP_DIR not in sys.path:
                 sys.path.insert(0, REMOTE_APP_DIR)
             import api

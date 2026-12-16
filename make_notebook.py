@@ -30,6 +30,19 @@ MODULES = [
 ]
 
 
+def _list_package_files():
+    pkg_dir = os.path.join(HERE, "src", "danmakucurve")
+    if not os.path.isdir(pkg_dir):
+        return []
+    out = []
+    for root, _dirs, files in os.walk(pkg_dir):
+        for fn in files:
+            if fn.endswith(".py"):
+                rel = os.path.relpath(os.path.join(root, fn), HERE).replace("\\", "/")
+                out.append(rel)
+    return sorted(out)
+
+
 def _list_taxonomy_files():
     tax_dir = os.path.join(HERE, "taxonomies")
     if not os.path.isdir(tax_dir):
@@ -102,6 +115,7 @@ import collections
 import os
 import sys
 
+sys.path.insert(0, os.path.join(WORKDIR, "src"))
 sys.path.insert(0, WORKDIR)
 from IPython.display import Image, display
 
@@ -364,6 +378,9 @@ if 启动网页界面:
     subprocess.check_call([sys.executable, "-m", "pip", "-q", "install", "gradio>=4.0"])
     if WORKDIR not in sys.path:
         sys.path.insert(0, WORKDIR)
+    src_dir = os.path.join(WORKDIR, "src")
+    if src_dir not in sys.path:
+        sys.path.insert(0, src_dir)
     import app
     app.build_app().launch(share=True)
 """
@@ -382,9 +399,14 @@ if 启动Studio云端引擎:
             cf_bin,
         )
         os.chmod(cf_bin, 0o755)
+    env = os.environ.copy()
+    src_dir = os.path.join(WORKDIR, "src")
+    prev_pp = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = os.pathsep.join(p for p in (src_dir, WORKDIR, prev_pp) if p)
     subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "api:app", "--host", "127.0.0.1", "--port", "8000"],
+        [sys.executable, "-m", "uvicorn", "danmakucurve.interfaces.api:app", "--host", "127.0.0.1", "--port", "8000"],
         cwd=WORKDIR,
+        env=env,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
@@ -437,7 +459,7 @@ def setup_cell():
         "        f.write(base64.b64decode(b64_data))",
         "",
     ]
-    for rel_path in list(MODULES) + _list_taxonomy_files() + _list_sample_data_files():
+    for rel_path in list(MODULES) + _list_package_files() + _list_taxonomy_files() + _list_sample_data_files():
         raw = open(os.path.join(HERE, rel_path), "rb").read().replace(b"\r\n", b"\n")
         b64 = base64.b64encode(raw).decode("ascii")
         lines.append(f"_write_bundled({rel_path!r}, {b64!r})")

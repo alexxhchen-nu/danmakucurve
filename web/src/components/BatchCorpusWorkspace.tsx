@@ -18,14 +18,17 @@ import {
   Archive,
   ArrowLeft,
   ArrowUpDown,
+  ArrowUpRight,
   CheckCircle2,
   Download,
   Eye,
   EyeOff,
   Layers,
+  Loader2,
+  RotateCcw,
   Search,
 } from "lucide-react";
-import type { BatchAnalyzeResponse, Lang } from "../types";
+import type { BatchAnalyzeResponse, BatchVideoItem, Lang } from "../types";
 import { localizeLabel } from "../i18n";
 import { TOTAL_METRIC_KEY } from "../lib/compareUtils";
 import { resolveBadgeTextColor, resolveSeriesColor } from "../lib/palette";
@@ -43,6 +46,9 @@ export interface BatchCorpusWorkspaceProps {
   batch: BatchAnalyzeResponse;
   lang: Lang;
   onBackHome: () => void;
+  onRetryFailed?: () => void;
+  retryingFailed?: boolean;
+  onInspectVideo?: (video: BatchVideoItem) => void;
 }
 
 type StatusFilter = "all" | "ok" | "error";
@@ -60,10 +66,22 @@ export function BatchCorpusWorkspace({
   batch,
   lang,
   onBackHome,
+  onRetryFailed,
+  retryingFailed = false,
+  onInspectVideo,
 }: BatchCorpusWorkspaceProps) {
   const isZh = lang === "zh";
   const agg = batch.corpus_aggregate;
   const taxonomy = batch.meta.taxonomy;
+  const retryableFailedCount = useMemo(
+    () =>
+      batch.videos.filter(
+        (v) =>
+          v.status !== "ok" &&
+          (v.platform === "bilibili" || v.platform === "youtube" || v.platform === "sample")
+      ).length,
+    [batch.videos]
+  );
 
   const metrics = useMemo(
     () => [TOTAL_METRIC_KEY, ...taxonomy.labels],
@@ -406,6 +424,30 @@ export function BatchCorpusWorkspace({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {retryableFailedCount > 0 && onRetryFailed && (
+            <button
+              type="button"
+              onClick={onRetryFailed}
+              disabled={retryingFailed}
+              className="pressable inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl border border-[#F17B1E]/50 bg-[#F17B1E]/10 hover:bg-[#F17B1E]/16 text-[#9C4403] cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
+            >
+              {retryingFailed ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              ) : (
+                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span>
+                {retryingFailed
+                  ? isZh
+                    ? "重试中..."
+                    : "Retrying..."
+                  : isZh
+                  ? `重试失败项 (${retryableFailedCount})`
+                  : `Retry Failed (${retryableFailedCount})`}
+              </span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => downloadBatchCorpusZip(batch)}
@@ -608,6 +650,29 @@ export function BatchCorpusWorkspace({
                   ? "请查看下方队列状态列的具体报错（如云端遇到 B 站 412 风控限流，可稍后重试，或改用本地部署 / 直接上传 .xml 文件）。"
                   : "Check the error reasons in the queue table below. If Bilibili returned HTTP 412 rate limits from the cloud IP, retry shortly or upload local .xml files."}
               </p>
+              {retryableFailedCount > 0 && onRetryFailed && (
+                <button
+                  type="button"
+                  onClick={onRetryFailed}
+                  disabled={retryingFailed}
+                  className="pressable mt-1 inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-xl border border-[var(--accent-primary)] bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
+                >
+                  {retryingFailed ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  ) : (
+                    <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span>
+                    {retryingFailed
+                      ? isZh
+                        ? "重试中..."
+                        : "Retrying..."
+                      : isZh
+                      ? `重试失败项 (${retryableFailedCount})`
+                      : `Retry Failed (${retryableFailedCount})`}
+                  </span>
+                </button>
+              )}
             </div>
           ) : (
             <div ref={chartElRef} className="w-full h-full" />
@@ -728,13 +793,34 @@ export function BatchCorpusWorkspace({
               {filteredVideos.map((v) => {
                 const badgeColor = taxonomy.colors[v.dominant_label] || "#71717A";
                 const badgeInk = resolveBadgeTextColor(badgeColor, false, false);
+                const canInspect = v.status === "ok" && Boolean(onInspectVideo);
                 return (
-                  <tr key={`${v.index}-${v.source_ref}`} className="hover:bg-[var(--bg-subtle)]/35">
+                  <tr
+                    key={`${v.index}-${v.source_ref}`}
+                    onClick={canInspect ? () => onInspectVideo?.(v) : undefined}
+                    title={
+                      canInspect
+                        ? isZh
+                          ? "点击进入单视频编辑台精看弹幕明细"
+                          : "Click to inspect in single-video editing desk"
+                        : undefined
+                    }
+                    className={`transition-colors ${
+                      canInspect
+                        ? "hover:bg-[var(--bg-subtle)]/55 cursor-pointer group"
+                        : "hover:bg-[var(--bg-subtle)]/35"
+                    }`}
+                  >
                     <td className="py-2.5 px-3 tabular-nums text-[var(--text-muted)]">
                       {v.index + 1}
                     </td>
                     <td className="py-2.5 px-3 max-w-[340px]">
-                      <div className="font-medium text-[var(--text-primary)] truncate" title={v.title}>
+                      <div
+                        className={`font-medium text-[var(--text-primary)] truncate ${
+                          canInspect ? "group-hover:underline" : ""
+                        }`}
+                        title={v.title}
+                      >
                         {v.title}
                       </div>
                       {v.peak_quote && (
@@ -773,10 +859,18 @@ export function BatchCorpusWorkspace({
                     </td>
                     <td className="py-2.5 px-3">
                       {v.status === "ok" ? (
-                        <span className="inline-flex items-center gap-1 text-emerald-700 font-medium">
-                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                          <span>{isZh ? "完成" : "OK"}</span>
-                        </span>
+                        <div className="inline-flex items-center gap-2">
+                          <span className="inline-flex items-center gap-1 text-emerald-700 font-medium">
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>{isZh ? "完成" : "OK"}</span>
+                          </span>
+                          {canInspect && (
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[10.5px] font-medium text-[var(--text-secondary)] group-hover:border-[var(--accent-primary)] group-hover:bg-[var(--accent-primary)] group-hover:text-[var(--accent-ink)] transition-colors">
+                              <span>{isZh ? "精看" : "Inspect"}</span>
+                              <ArrowUpRight className="w-3 h-3 shrink-0" />
+                            </span>
+                          )}
+                        </div>
                       ) : (
                         <span className="inline-flex items-center gap-1 text-rose-700 font-medium">
                           <AlertTriangle className="w-3.5 h-3.5 shrink-0" />

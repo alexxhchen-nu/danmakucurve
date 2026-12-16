@@ -10,11 +10,13 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { AnimatePresence, MotionConfig } from "motion/react";
-import { AlertCircle, Layers, Loader2 } from "lucide-react";
+import { AlertCircle, ArrowLeft, Layers, Loader2 } from "lucide-react";
 import type {
   AnalyzeResponse,
   BackendType,
   BatchAnalyzeResponse,
+  BatchProgressEvent,
+  BatchVideoItem,
   CompareInputDraft,
   CompareVideoSlot,
   CustomTaxonomyRow,
@@ -31,10 +33,12 @@ import {
   getStoredApiBase,
   runAnalyze,
   runBatchAnalyze,
+  runBatchAnalyzeStream,
   runDiscover,
   runDiscoverCorpus,
   setStoredApiBase,
 } from "./apiClient";
+import { mergeBatchResults } from "./lib/batchUtils";
 import { rescoreDemoSnapshot } from "./utils/clientCustomScore";
 import {
   buildBaseAnalyzeShell,
@@ -167,6 +171,10 @@ export default function App() {
   const [result, setResult] = useState<AnalyzeResponse | null>(null);
   const [batchResult, setBatchResult] = useState<BatchAnalyzeResponse | null>(null);
   const [batchLoading, setBatchLoading] = useState<boolean>(false);
+  const [batchProgress, setBatchProgress] = useState<BatchProgressEvent | null>(null);
+  const [retryingFailed, setRetryingFailed] = useState<boolean>(false);
+  const [batchDrilldownActive, setBatchDrilldownActive] = useState<boolean>(false);
+  const batchUploadedFilesRef = useRef<File[]>([]);
   const [compareSlots, setCompareSlots] = useState<CompareVideoSlot[]>([]);
   const [compareMode, setCompareMode] = useState<boolean>(false);
   const [extraCompareDrafts, setExtraCompareDrafts] = useState<CompareInputDraft[]>([]);
@@ -719,11 +727,13 @@ export default function App() {
     async (override?: {
       sourceType?: SourceType;
       sampleId?: string;
+      url?: string;
       file?: File | null;
       taxonomyId?: string;
       customRows?: CustomTaxonomyRow[];
     }) => {
-      const activeSource = resolveUrlSource(override?.sourceType ?? sourceType, bilibiliUrl);
+      const activeUrl = override?.url ?? bilibiliUrl;
+      const activeSource = resolveUrlSource(override?.sourceType ?? sourceType, activeUrl);
       const activeSample = override?.sampleId ?? sampleId;
       const activeFile = override?.file !== undefined ? override.file : uploadedFile;
       const activeExtraFiles = override?.file !== undefined ? extraFiles : extraFiles;
@@ -749,7 +759,7 @@ export default function App() {
               label: lang === "zh" ? "视频 A" : "Video A",
               sourceType: activeSource,
               sampleId: activeSample,
-              url: bilibiliUrl,
+              url: activeUrl,
               file: activeFile,
               extraFiles: activeExtraFiles,
             },
@@ -819,7 +829,7 @@ export default function App() {
       const activeSourceKey = buildSourceKey(
         activeSource,
         activeSample,
-        bilibiliUrl,
+        activeUrl,
         activeFile,
         activeExtraFiles
       );
@@ -850,7 +860,7 @@ export default function App() {
         lang,
         sourceType: activeSource,
         sampleId: activeSample,
-        urlInput: bilibiliUrl,
+        urlInput: activeUrl,
         uploadedFile: activeFile,
         extraFiles: activeExtraFiles,
         taxonomyId: activeTaxonomy,
@@ -995,7 +1005,7 @@ export default function App() {
           discFd.append("source_type", activeSource);
           if (activeSource === "sample") discFd.append("sample_id", activeSample);
           else if (activeSource === "bilibili" || activeSource === "youtube") {
-            discFd.append("url", bilibiliUrl.trim());
+            discFd.append("url", activeUrl.trim());
             if (activeSource === "youtube") {
               const ytKey = getSessionYoutubeApiKey();
               if (ytKey) discFd.append("youtube_api_key", ytKey);
@@ -1035,7 +1045,7 @@ export default function App() {
           anaFd.append("source_type", activeSource);
           if (activeSource === "sample") anaFd.append("sample_id", activeSample);
           else if (activeSource === "bilibili" || activeSource === "youtube") {
-            anaFd.append("url", bilibiliUrl.trim());
+            anaFd.append("url", activeUrl.trim());
             if (activeSource === "youtube") {
               const ytKey = getSessionYoutubeApiKey();
               if (ytKey) anaFd.append("youtube_api_key", ytKey);
@@ -1153,7 +1163,7 @@ export default function App() {
       if (activeSource === "sample") {
         fd.append("sample_id", activeSample);
       } else if (activeSource === "bilibili" || activeSource === "youtube") {
-        fd.append("url", bilibiliUrl.trim());
+        fd.append("url", activeUrl.trim());
         if (activeSource === "youtube") {
           const ytKey = getSessionYoutubeApiKey();
           if (ytKey) {
@@ -1655,7 +1665,10 @@ export default function App() {
 
   const executeBatchAnalyze = useCallback(
     async (payload: { urlsText: string; files: File[]; sampleIds: string[] }) => {
+      batchUploadedFilesRef.current = payload.files || [];
+      setBatchDrilldownActive(false);
       setBatchLoading(true);
+      setBatchProgress(null);
       setError(null);
       setResult(null);
       setCompareSlots([]);
@@ -1724,7 +1737,21 @@ export default function App() {
       }
 
       try {
-        const res = await runBatchAnalyze(apiBase, fd);
+        let res: BatchAnalyzeResponse;
+        if (health?.capabilities?.batch_stream !== false) {
+          try {
+            res = await runBatchAnalyzeStream(apiBase, fd, setBatchProgress);
+          } catch (streamErr) {
+            const status = (streamErr as Error & { status?: number })?.status;
+            if (status === 404 || status === 405) {
+              res = await runBatchAnalyze(apiBase, fd);
+            } else {
+              throw streamErr;
+            }
+          }
+        } else {
+          res = await runBatchAnalyze(apiBase, fd);
+        }
         setBatchResult(res);
         if (res.discovered_taxonomy) {
           setDiscoveryResult(res.discovered_taxonomy);
@@ -1733,6 +1760,7 @@ export default function App() {
         setError(err instanceof Error ? err.message : String(err));
       } finally {
         setBatchLoading(false);
+        setBatchProgress(null);
       }
     },
     [
@@ -1754,7 +1782,253 @@ export default function App() {
     ]
   );
 
+  const handleRetryFailedBatch = useCallback(async () => {
+    if (!batchResult || retryingFailed) return;
+    const retryable = batchResult.videos.filter(
+      (v) =>
+        v.status !== "ok" &&
+        (v.platform === "bilibili" || v.platform === "youtube" || v.platform === "sample")
+    );
+    if (retryable.length === 0) return;
+
+    setRetryingFailed(true);
+    setError(null);
+
+    const urlsList = retryable
+      .filter((v) => v.platform === "bilibili" || v.platform === "youtube")
+      .map((v) => v.source_ref)
+      .filter(Boolean);
+    const sampleIdsList = retryable
+      .filter((v) => v.platform === "sample")
+      .map((v) => v.source_ref)
+      .filter(Boolean);
+
+    const fd = new FormData();
+    fd.append("urls_text", urlsList.join("\n"));
+    fd.append("sample_ids", sampleIdsList.join(","));
+    fd.append("n_progress_bins", String(batchResult.corpus_aggregate.n_bins || 20));
+
+    const curTax = batchResult.meta.taxonomy;
+    const discTax = batchResult.discovered_taxonomy || discoveryResult;
+    if (curTax.id === "auto_discovered_corpus" && discTax && Array.isArray(discTax.categories)) {
+      fd.append("taxonomy_id", "__custom__");
+      fd.append(
+        "custom_taxonomy_json",
+        JSON.stringify(
+          discTax.categories.map((c) => ({
+            label: c.label,
+            description: c.description,
+            examples: c.examples || [],
+            color: c.color,
+            is_default: Boolean(c.is_default),
+          }))
+        )
+      );
+    } else if (curTax.id === "__custom__" || curTax.id === "custom_web_taxonomy" || curTax.id === "auto_discovered_corpus") {
+      fd.append("taxonomy_id", "__custom__");
+      fd.append(
+        "custom_taxonomy_json",
+        JSON.stringify(
+          customRows
+            .filter((r) => r.label.trim().length > 0)
+            .map((r) => ({
+              label: r.label.trim(),
+              description: r.description.trim(),
+              examples: r.examples
+                .split(/[,，、;；]+/)
+                .map((s) => s.trim())
+                .filter(Boolean),
+              color: r.color,
+              is_default: Boolean(r.is_default),
+            }))
+        )
+      );
+    } else {
+      fd.append("taxonomy_id", curTax.id);
+    }
+
+    const effBackend = batchResult.meta.backend || "rule";
+    fd.append("backend", effBackend);
+    if (effBackend === "hf" || effBackend === "vllm") {
+      fd.append("model_name", modelName);
+    } else if (effBackend === "openai") {
+      fd.append("api_base_url", extApiBaseUrl.trim());
+      fd.append("api_key", extApiKey.trim());
+      fd.append("model_name", extModelName.trim());
+      fd.append("api_protocol", extProtocol);
+      fd.append("auth_header", extAuthHeader);
+      if (extCustomHeaders.trim()) {
+        fd.append("custom_headers_json", extCustomHeaders.trim());
+      }
+    }
+    const ytKey = getSessionYoutubeApiKey();
+    if (ytKey) {
+      fd.append("youtube_api_key", ytKey);
+    }
+
+    try {
+      let retried: BatchAnalyzeResponse;
+      if (health?.capabilities?.batch_stream !== false) {
+        try {
+          retried = await runBatchAnalyzeStream(apiBase, fd);
+        } catch (streamErr) {
+          const status = (streamErr as Error & { status?: number })?.status;
+          if (status === 404 || status === 405) {
+            retried = await runBatchAnalyze(apiBase, fd);
+          } else {
+            throw streamErr;
+          }
+        }
+      } else {
+        retried = await runBatchAnalyze(apiBase, fd);
+      }
+      setBatchResult((prev) => (prev ? mergeBatchResults(prev, retried) : retried));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setRetryingFailed(false);
+    }
+  }, [
+    apiBase,
+    batchResult,
+    customRows,
+    discoveryResult,
+    extApiBaseUrl,
+    extApiKey,
+    extAuthHeader,
+    extCustomHeaders,
+    extModelName,
+    extProtocol,
+    health,
+    modelName,
+    retryingFailed,
+  ]);
+
+  const handleBackToBatch = useCallback(() => {
+    runWithViewTransition(() => {
+      setBatchDrilldownActive(false);
+      setResult(null);
+      setError(null);
+      setSelectedBin(null);
+    });
+  }, []);
+
+  const handleInspectBatchVideo = useCallback(
+    (video: BatchVideoItem) => {
+      if (video.status !== "ok") return;
+
+      let taxOverride: string = batchResult?.meta.taxonomy.id || taxonomyId;
+      let rowsOverride: CustomTaxonomyRow[] | undefined;
+      const discTax = batchResult?.discovered_taxonomy || discoveryResult;
+      if (
+        batchResult?.meta.taxonomy.id === "auto_discovered_corpus" &&
+        discTax &&
+        Array.isArray(discTax.categories)
+      ) {
+        const mappedRows: CustomTaxonomyRow[] = discTax.categories.map((c) => ({
+          label: c.label,
+          description: c.description,
+          examples: (c.examples || []).join(", "),
+          color: c.color,
+          is_default: Boolean(c.is_default),
+          estimated_hits: c.estimated_hits,
+          estimated_ratio: c.estimated_ratio,
+          sample_quotes: c.sample_quotes,
+        }));
+        setCustomRows(mappedRows);
+        setTaxonomyId("__custom__");
+        taxOverride = "__custom__";
+        rowsOverride = mappedRows;
+      } else if (taxOverride === "custom_web_taxonomy" || taxOverride === "auto_discovered_corpus") {
+        taxOverride = "__custom__";
+        setTaxonomyId("__custom__");
+        rowsOverride = customRows;
+      } else {
+        setTaxonomyId(taxOverride);
+      }
+
+      if (video.platform === "sample") {
+        const matchedSample = presets.samples.find(
+          (s) => s.id === video.source_ref || s.bvid === video.source_ref
+        );
+        const sid = matchedSample?.id || video.source_ref;
+        setSourceType("sample");
+        setSampleId(sid);
+        setUploadedFile(null);
+        setBatchDrilldownActive(true);
+        setResult(null);
+        setError(null);
+        setCompareSlots([]);
+        setCompareMode(false);
+        setSelectedBin(null);
+        void executeAnalyze({
+          sourceType: "sample",
+          sampleId: sid,
+          file: null,
+          taxonomyId: taxOverride,
+          customRows: rowsOverride,
+        });
+        return;
+      }
+
+      if (video.platform === "bilibili" || video.platform === "youtube") {
+        const fullUrl = video.source_ref.startsWith("http")
+          ? video.source_ref
+          : video.platform === "youtube"
+          ? `https://www.youtube.com/watch?v=${video.source_ref}`
+          : `https://www.bilibili.com/video/${video.source_ref}`;
+        setSourceType(video.platform);
+        setBilibiliUrl(fullUrl);
+        setUploadedFile(null);
+        setBatchDrilldownActive(true);
+        setResult(null);
+        setError(null);
+        setCompareSlots([]);
+        setCompareMode(false);
+        setSelectedBin(null);
+        void executeAnalyze({
+          sourceType: video.platform,
+          url: fullUrl,
+          file: null,
+          taxonomyId: taxOverride,
+          customRows: rowsOverride,
+        });
+        return;
+      }
+
+      if (video.platform === "upload") {
+        const matchedFile = batchUploadedFilesRef.current.find(
+          (f) => f.name === video.source_ref
+        );
+        if (!matchedFile) {
+          setError(
+            lang === "zh"
+              ? `未在当前会话缓存中找到文件 ${video.source_ref}，请通过左侧上传重新打开。`
+              : `File ${video.source_ref} is no longer in memory; upload it from the left sidebar to inspect.`
+          );
+          return;
+        }
+        setSourceType("upload");
+        setUploadedFile(matchedFile);
+        setBatchDrilldownActive(true);
+        setResult(null);
+        setError(null);
+        setCompareSlots([]);
+        setCompareMode(false);
+        setSelectedBin(null);
+        void executeAnalyze({
+          sourceType: "upload",
+          file: matchedFile,
+          taxonomyId: taxOverride,
+          customRows: rowsOverride,
+        });
+      }
+    },
+    [batchResult, customRows, discoveryResult, executeAnalyze, lang, presets.samples, taxonomyId]
+  );
+
   const isStartHome = !result && !batchResult && !loading && !batchLoading && !error;
+  const showBatchWorkspace = (batchLoading || Boolean(batchResult)) && !batchDrilldownActive;
   const firstStartUrl = uploadedFile ? "" : parseMultiVideoUrls(bilibiliUrl)[0] || bilibiliUrl;
   const effectiveStartSource: SourceType = uploadedFile
     ? "upload"
@@ -1798,6 +2072,9 @@ export default function App() {
       setResult(null);
       setBatchResult(null);
       setBatchLoading(false);
+      setBatchProgress(null);
+      setBatchDrilldownActive(false);
+      batchUploadedFilesRef.current = [];
       setCompareSlots([]);
       setCompareMode(false);
       setExtraCompareDrafts([]);
@@ -1860,7 +2137,7 @@ export default function App() {
         )}
       </AnimatePresence>
       {/* Top Studio Header (Start Home & Batch Corpus Workspace) */}
-      {(isStartHome || Boolean(batchResult) || batchLoading) && (
+      {(isStartHome || showBatchWorkspace) && (
         <StudioHeader
           lang={lang}
           loading={loading || batchLoading}
@@ -1943,7 +2220,7 @@ export default function App() {
             }}
           />
         </main>
-      ) : batchLoading || batchResult ? (
+      ) : showBatchWorkspace ? (
         <main className="flex-1 w-full flex flex-col">
           {batchLoading && (
             <div className="w-full max-w-[960px] mx-auto px-4 sm:px-6 py-8">
@@ -1954,6 +2231,7 @@ export default function App() {
                 isYoutube={false}
                 backend={backend}
                 discoverMaxCategories={discoverMaxCategories}
+                batchProgress={batchProgress}
               />
             </div>
           )}
@@ -1980,6 +2258,9 @@ export default function App() {
                 batch={batchResult}
                 lang={lang}
                 onBackHome={handleReturnStartHome}
+                onRetryFailed={handleRetryFailedBatch}
+                retryingFailed={retryingFailed}
+                onInspectVideo={handleInspectBatchVideo}
               />
             </Suspense>
           )}
@@ -2071,6 +2352,26 @@ export default function App() {
 
         {/* Main Analytical Stage */}
         <main className={`flex flex-col gap-3 min-w-0 ${result ? "lg:h-[calc(100vh-28px)]" : ""}`}>
+          {batchDrilldownActive && batchResult && (
+            <div className="shrink-0 flex items-center justify-between gap-3 px-3 py-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
+              <button
+                type="button"
+                onClick={handleBackToBatch}
+                className="pressable inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-surface)] text-[var(--text-primary)] cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {lang === "zh"
+                    ? `返回批量语料（${batchResult.corpus_aggregate.n_succeeded} / ${batchResult.corpus_aggregate.n_total} 条）`
+                    : `Back to Batch Corpus (${batchResult.corpus_aggregate.n_succeeded} / ${batchResult.corpus_aggregate.n_total})`}
+                </span>
+              </button>
+              <span className="text-[11px] text-[var(--text-muted)]">
+                {lang === "zh" ? "单视频精看模式" : "Single-video drill-down"}
+              </span>
+            </div>
+          )}
+
           {/* Inline Loading Status Bar (when updating an active chart) */}
           {(loading || discoverLoading) && result && (
             <div className="animate-stage-enter rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3 space-y-2">

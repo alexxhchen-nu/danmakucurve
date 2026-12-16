@@ -992,6 +992,51 @@ def test_api_batch_auto_discover():
             assert lab in vid["series"]
 
 
+def test_health_reports_batch_stream_capability():
+    r = client.get("/api/health")
+    assert r.status_code == 200
+    caps = r.json().get("capabilities", {})
+    assert caps.get("batch_stream") is True
+
+
+def test_api_batch_stream_sse_events():
+    events = []
+    with client.stream(
+        "POST",
+        "/api/batch/stream",
+        data={
+            "sample_ids": "BV1JjZsYHEHE,BV1YNZvYzELw",
+            "taxonomy_id": "zh_danmaku_5",
+            "backend": "rule",
+        },
+    ) as r:
+        assert r.status_code == 200
+        assert "text/event-stream" in r.headers.get("content-type", "")
+        raw_text = "".join(r.iter_text())
+
+    for chunk in raw_text.strip().split("\n\n"):
+        ev_name = "message"
+        data_lines = []
+        for line in chunk.splitlines():
+            if line.startswith("event:"):
+                ev_name = line[len("event:") :].strip()
+            elif line.startswith("data:"):
+                data_lines.append(line[len("data:") :].strip())
+        if data_lines:
+            events.append((ev_name, json.loads("\n".join(data_lines))))
+
+    phases = [d.get("phase") for name, d in events if name == "progress"]
+    assert "init" in phases
+    assert "fetch" in phases
+    assert "score" in phases
+    complete_events = [d for name, d in events if name == "complete"]
+    assert len(complete_events) == 1
+    body = complete_events[0]
+    assert body["corpus_aggregate"]["n_total"] == 2
+    assert body["corpus_aggregate"]["n_succeeded"] == 2
+    assert body["corpus_aggregate"]["n_failed"] == 0
+
+
 
 
 

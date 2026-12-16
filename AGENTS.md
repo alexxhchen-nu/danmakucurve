@@ -1,8 +1,8 @@
 # AGENTS.md — Repository Discipline & Continuity Guide
 
 - **Repository**: `alexxhchen-nu/danmakucurve` (PyPI: `danmakucurve`)
-- **Last Updated**: `2026-12-14T11:00:00-06:00`
-- **Active Release**: `v1.7.0` (tag `v1.7.0`)
+- **Last Updated**: `2026-12-16T04:00:00-06:00`
+- **Active Release**: `v2.0.0` (tag `v2.0.0`: `src/danmakucurve/` v2.0 layout refactor, Batch SSE streaming, failed retry & single-video drill-down)
 
 This file defines the non-negotiable engineering invariants, verification commands, and handoff rules for any AI agent or human contributor working in this repository.
 
@@ -10,11 +10,10 @@ This file defines the non-negotiable engineering invariants, verification comman
 
 | Layer | Files | Responsibility |
 |---|---|---|
-| Ingestion & Platform Adapters | `danmaku.py`, `importers.py`, `adapters.py`, `data/*.xml` | Bilibili/Niconico XML, YouTube/Twitch JSON, generic CSV/JSON/JSONL into `(video_sec, text)` |
-| Taxonomy & Labeling | `taxonomy.py`, `discover.py`, `taxonomies/*.yaml`, `label.py`, `llm_label.py`, `vllm_label.py`, `distill.py` | External YAML taxonomies, two-stage dynamic category auto-discovery, rule/lexicon baseline, Qwen HF/vLLM soft probabilities, optional CPU distilled student |
-| Analysis & Calibration | `curve.py`, `calibrate.py`, `validate.py` | Adaptive/relative binning, Top-3 peak summaries, simplex/temperature calibration with CIs, IAA & cross-genre evaluation |
-| Pipeline, Cache & UI | `run.py`, `batch.py`, `cache.py`, `manifest.py`, `app.py`, `make_notebook.py`, `DanmakuCurve.ipynb` | Single/batch CLI, Python API `run.analyze_corpus`, SQLite WAL cache, `run_manifest.json`, bilingual Gradio Web UI, Colab notebook |
-| Specs, Docs & Continuity | `openspec/specs/`, `docs/tutorial.md`, `docs/scaling-roadmap.md`, `docs/WORKLOG.md`, `HANDOFF.md` | 12 OpenSpec capability specs, bilingual user tutorial, roadmap/backlog, timestamped worklog & session handoff |
+| Package Core (`src/danmakucurve/`) | `sources/`, `nlp/`, `analytics/`, `runtime/`, `interfaces/`, `_paths.py` | Canonical v2.0 package layout (ingestion, taxonomy/discovery/labeling, calibration/curves, cache/batch/manifest, FastAPI/Gradio interfaces) |
+| Root Compatibility Shims | `danmaku.py`, `importers.py`, `adapters.py`, `youtube_tracks.py`, `taxonomy.py`, `discover.py`, `label.py`, `llm_label.py`, `vllm_label.py`, `distill.py`, `curve.py`, `calibrate.py`, `validate.py`, `cache.py`, `manifest.py`, `batch.py`, `run.py`, `app.py`, `api.py` | Thin module-alias shims (`sys.modules[__name__] = _impl`) preserving zero-breaking `from danmaku import ...` & Colab/CLI compatibility |
+| Assets, UI & Notebooks | `taxonomies/*.yaml`, `data/*.xml`, `web/`, `make_notebook.py`, `DanmakuCurve.ipynb`, `modal_app.py`, `Dockerfile` | Built-in taxonomies & non-political samples, React + ECharts Studio UI, Colab generator & cloud runners |
+| Specs, Docs & Continuity | `openspec/specs/`, `docs/tutorial.md`, `docs/scaling-roadmap.md`, `docs/WORKLOG.md`, `HANDOFF.md` | 13 OpenSpec capability specs, bilingual user tutorial, roadmap/backlog, timestamped worklog & session handoff |
 | Knowledge Store | `.compound-engineering/artifacts/solutions/` | Documented solutions to past problems (bugs, best practices, workflow patterns), organized by category with YAML frontmatter (`module`, `tags`, `problem_type`); useful when implementing or debugging in a documented area |
 
 ## 2. Hard Invariants (Do Not Break)

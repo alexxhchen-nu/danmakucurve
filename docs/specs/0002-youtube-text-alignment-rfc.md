@@ -1,7 +1,7 @@
 # 0002. YouTube 非弹幕多维文本对齐、抓取约束与 v2.0 架构演进 RFC
 
-**Date**: 2026-12-13
-**Status**: Draft / RFC
+**Date**: 2026-12-13 (Updated: 2026-12-16)
+**Status**: Implemented (v2.0 Architecture)
 
 ## Summary
 
@@ -117,3 +117,13 @@ yt-dlp --write-subs --write-auto-sub --sub-langs "live_chat,en.*,zh.*" --write-c
 1. **产品边界优先项**：下一个主要版本优先支持 **「双轨对齐视频播放时间轴（字幕 + 时间戳/语义对齐评论 + 热力图）」**，还是转向 **「评论区舆论发布时间轴（按 `publishedAt` 与点赞加权）」**？
 2. **YouTube 数据抓取默认入口**：在线版 Studio 默认只接受 **本地导出的 `.srt` / `.vtt` / `.info.json` 上传 + 用户自带 YouTube Data API Key**，还是需要配套独立住宅代理服务？
 3. **版本策略**：重构 `src/danmakucurve/` 目录时，是否保留根目录薄兼容垫片（维持 `from danmaku import ...`）并同步更新 `make_notebook.py` 与 `tests/test_packaging.py`？
+
+---
+
+## 7. 实施决议与落地状态（2026-12-16）
+
+上述三项开放问题已全部拍板并完成代码落地：
+
+1. **视频时间轴多轨 + 壁钟兜底全覆盖**：已在 [youtube_tracks.py](../../src/danmakucurve/sources/youtube_tracks.py) 与 [api.py](../../src/danmakucurve/interfaces/api.py) 同时实现 Track 0（`.live_chat.json`）、Layer 1（字幕）、Layer 2（时间戳评论）、Layer 3a（`publishedAt` 壁钟时间轴 0%–100% 兜底）、Layer 3b（语义对齐）与 Layer 4（`heatmap` 与 `chapters` 叠加）。
+2. **双轨抓取入口**：默认免 Key 抓取（`yt-dlp` + `youtube-transcript-api`）+ 本地 `.srt` / `.vtt` / `.info.json` / `.live_chat.json` 上传 + 可选内存透传或服务端托管 YouTube Data API v3 Key。
+3. **`src/danmakucurve/` 模块重构与零破坏兼容**：全部 19 个核心模块已迁入 `src/danmakucurve/{sources,nlp,analytics,runtime,interfaces}/`，统一由 [\_paths.py](../../src/danmakucurve/_paths.py) 解析包内资产目录；根目录保留薄模块别名垫片（`sys.modules[__name__] = _impl`），并同步更新 `pyproject.toml`、`make_notebook.py`、`DanmakuCurve.ipynb`、`Dockerfile`、`modal_app.py` 与 `tests/test_packaging.py`。

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Hourglass, Loader2 } from "lucide-react";
-import type { BackendType, Lang, SourceType } from "../types";
+import type { BackendType, BatchProgressEvent, Lang, SourceType } from "../types";
 
 export interface AnalysisProgressStageProps {
   lang: Lang;
@@ -9,6 +9,7 @@ export interface AnalysisProgressStageProps {
   isYoutube: boolean;
   backend: BackendType;
   discoverMaxCategories: number;
+  batchProgress?: BatchProgressEvent | null;
 }
 
 interface PipelineStep {
@@ -282,6 +283,38 @@ function InteractiveDotGridBackdrop() {
   );
 }
 
+function batchPhaseLabel(phase: BatchProgressEvent["phase"], lang: Lang): string {
+  const isZh = lang === "zh";
+  switch (phase) {
+    case "init":
+      return isZh ? "准备批量任务" : "Preparing batch queue";
+    case "fetch":
+      return isZh ? "抓取视频语料" : "Fetching video corpus";
+    case "discover":
+      return isZh ? "统一归纳情绪类别" : "Discovering corpus categories";
+    case "score":
+      return isZh ? "执行情绪打分" : "Scoring emotions";
+    case "aggregate":
+      return isZh ? "聚合语料曲线" : "Aggregating corpus curves";
+  }
+}
+
+function batchProgressPercent(ev: BatchProgressEvent): number {
+  const ratio = ev.total > 0 ? Math.min(1, Math.max(0, ev.done / ev.total)) : 0;
+  switch (ev.phase) {
+    case "init":
+      return 4;
+    case "fetch":
+      return Math.round(6 + ratio * 46);
+    case "discover":
+      return ev.done >= ev.total ? 60 : 54;
+    case "score":
+      return Math.round(60 + ratio * 34);
+    case "aggregate":
+      return 96;
+  }
+}
+
 export function AnalysisProgressStage({
   lang,
   isDiscovering,
@@ -289,6 +322,7 @@ export function AnalysisProgressStage({
   isYoutube,
   backend,
   discoverMaxCategories,
+  batchProgress,
 }: AnalysisProgressStageProps) {
   const [elapsedSec, setElapsedSec] = useState(0);
 
@@ -300,8 +334,20 @@ export function AnalysisProgressStage({
     return () => window.clearInterval(id);
   }, [isDiscovering, sourceType, isYoutube, backend]);
 
-  const activeStep = elapsedSec < 2 ? 0 : elapsedSec < 6 ? 1 : elapsedSec < 11 ? 2 : 3;
-  const pct = PROGRESS_BY_STEP[activeStep];
+  const activeStep = batchProgress
+    ? batchProgress.phase === "init" || batchProgress.phase === "fetch"
+      ? 0
+      : batchProgress.phase === "discover" || batchProgress.phase === "score"
+      ? 1
+      : 3
+    : elapsedSec < 2
+    ? 0
+    : elapsedSec < 6
+    ? 1
+    : elapsedSec < 11
+    ? 2
+    : 3;
+  const pct = batchProgress ? batchProgressPercent(batchProgress) : PROGRESS_BY_STEP[activeStep];
 
   const { title, steps } = getSteps({
     lang,
@@ -320,18 +366,46 @@ export function AnalysisProgressStage({
         <div className="flex items-center justify-between gap-3 text-xs">
           <div className="flex items-center gap-2 font-medium text-[var(--text-primary)] min-w-0">
             <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent-primary)] shrink-0" />
-            <span className="truncate">{currentStepObj.name}...</span>
+            <span className="truncate">
+              {batchProgress
+                ? `${batchPhaseLabel(batchProgress.phase, lang)}...`
+                : `${currentStepObj.name}...`}
+            </span>
           </div>
-          <span className="text-[11px] text-[var(--text-muted)] shrink-0 tabular-nums">
-            {lang === "zh" ? `步骤 ${activeStep + 1} / 4` : `Step ${activeStep + 1} / 4`}
-          </span>
+          {batchProgress ? (
+            <div className="flex items-center gap-1.5 shrink-0 tabular-nums text-[11px]">
+              <span className="font-semibold text-[var(--text-primary)]">
+                {lang === "zh"
+                  ? `已完成 ${batchProgress.done} / ${batchProgress.total} 条`
+                  : `${batchProgress.done} / ${batchProgress.total} items`}
+              </span>
+              <span className="px-1.5 py-0.5 rounded-full bg-[#32B39B]/14 text-[#0E7563] font-medium">
+                {lang === "zh" ? `成功 ${batchProgress.ok}` : `OK ${batchProgress.ok}`}
+              </span>
+              {batchProgress.failed > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-[#F1280A]/12 text-[#B81D06] font-medium">
+                  {lang === "zh" ? `失败 ${batchProgress.failed}` : `Fail ${batchProgress.failed}`}
+                </span>
+              )}
+            </div>
+          ) : (
+            <span className="text-[11px] text-[var(--text-muted)] shrink-0 tabular-nums">
+              {lang === "zh" ? `步骤 ${activeStep + 1} / 4` : `Step ${activeStep + 1} / 4`}
+            </span>
+          )}
         </div>
         <div className="h-1.5 w-full rounded-full bg-[var(--bg-subtle)] overflow-hidden">
           <div
-            className="h-full rounded-full bg-[var(--accent-primary)] transition-[width] duration-500 ease-out"
+            className="h-full rounded-full bg-[var(--accent-primary)] transition-[width] duration-300 ease-out"
             style={{ width: `${pct}%` }}
           />
         </div>
+        {batchProgress?.current_title && (
+          <div className="text-[11px] text-[var(--text-muted)] truncate">
+            {lang === "zh" ? "最近完成：" : "Latest: "}
+            <span className="text-[var(--text-secondary)]">{batchProgress.current_title}</span>
+          </div>
+        )}
       </div>
 
       {/* Centered 4-Step Monochrome Pipeline Card over Interactive DotGrid Backdrop */}
