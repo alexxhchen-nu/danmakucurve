@@ -4,6 +4,21 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-16T05:31:00-06:00` — Studio Demo Center, Browser History Navigation & `IndexedDB` Persistence (`a5c7ce1`, `1b1b565`)
+
+- **Pushed Commits (`main`)**:
+  - `a5c7ce1` (`feat(web): consolidate demos into Demo modal with offline batch support`):
+    - Added `web/src/components/DemoModal.tsx` and header `演示` / `Demo` button (`web/src/components/StudioHeader.tsx`) consolidating Single, 2-Video Compare, and 3-Video Batch demos into one clean modal.
+    - Added `buildOfflineBatchFromSnapshots` (`web/src/lib/batchUtils.ts`) + offline fallback in `executeBatchAnalyze` (`web/src/App.tsx`) loading `/demo/<sampleId>.json` when backend is disconnected or unreachable.
+    - Removed inline sample pickers/pills from `StartHomeStage.tsx`, `LeftConfigSidebar.tsx`, and `EmotionChart.tsx`; set default `sourceType` to `"bilibili"`, fixed Compare Demo count to 2 videos, and standardized `演示` / `Demo` badges in `BatchCorpusWorkspace.tsx` and `studioHelpers.ts`.
+  - `1b1b565` (`feat(web): add browser history navigation, IndexedDB persistence, and .dcurve.json snapshots`):
+    - Created `web/src/lib/workspaceStore.ts` (`danmakucurve_studio_v1` IndexedDB persisting up to 12 workspaces + `.dcurve.json` export/import) and `web/src/components/RecentWorkspacesModal.tsx`.
+    - Added `最近记录` / `Recent` trigger to `StudioHeader.tsx`, synced browser `history.pushState` / `popstate` hash routing (`#home`, `#single/<id>`, `#compare/<id>`, `#batch/<id>`), restored active or hash-targeted sessions on reload, and added a Unified Workspace Navigation Bar (`返回首页` / `返回批量语料` + breadcrumb + `最近记录` + `保存快照` + `演示`) in `web/src/App.tsx`.
+- **Verification**:
+  - `Set-Location web; mise x -- npm run build` (`tsc -b && vite build`) -> `0` errors (`3284` modules; `index.js` `157.81 kB` gzip).
+
+---
+
 ## `2026-12-16T04:00:00-06:00` — Release `v2.0.0` (Modular `src/danmakucurve/` Architecture, Batch SSE Streaming, Failed Retry & Single-Video Drill-Down)
 
 - **Changes & Release Sync (`v2.0.0`)**:
