@@ -37,6 +37,60 @@ const STORE_WORKSPACES = "workspaces";
 const STORE_META = "meta";
 const META_ACTIVE_KEY = "activeWorkspaceId";
 const MAX_STORED_WORKSPACES = 12;
+const CHANNEL_NAME = "danmakucurve_workspaces_sync_v1";
+
+function fnv1a32(input: string, seed = 0x811c9dc5): number {
+  let h = seed >>> 0;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return h >>> 0;
+}
+
+export function buildDeterministicWorkspaceId(
+  kind: WorkspaceViewKind,
+  signature: string
+): string {
+  const h1 = fnv1a32(signature, 0x811c9dc5).toString(16).padStart(8, "0");
+  const h2 = fnv1a32(`${kind}:${signature}`, 0x9e3779b9)
+    .toString(16)
+    .padStart(8, "0")
+    .slice(0, 4);
+  return `ws-${kind}-${h1}${h2}`;
+}
+
+function notifyWorkspaceChange(): void {
+  if (typeof window === "undefined" || typeof BroadcastChannel === "undefined") return;
+  try {
+    const ch = new BroadcastChannel(CHANNEL_NAME);
+    ch.postMessage({ type: "changed" });
+    ch.close();
+  } catch {
+    // Ignore BroadcastChannel errors
+  }
+}
+
+export function subscribeWorkspaceStoreChanges(onChange: () => void): () => void {
+  if (typeof window === "undefined" || typeof BroadcastChannel === "undefined") {
+    return () => {};
+  }
+  try {
+    const ch = new BroadcastChannel(CHANNEL_NAME);
+    ch.onmessage = () => {
+      onChange();
+    };
+    return () => {
+      try {
+        ch.close();
+      } catch {
+        // Ignore
+      }
+    };
+  } catch {
+    return () => {};
+  }
+}
 
 let _dbPromise: Promise<IDBDatabase | null> | null = null;
 
@@ -138,27 +192,66 @@ export async function setActiveWorkspaceId(id: string | null): Promise<void> {
   }
 }
 
+function isQuotaExceededError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const e = err as { name?: string; message?: string };
+  return (
+    e.name === "QuotaExceededError" ||
+    Boolean(e.message && e.message.toLowerCase().includes("quota"))
+  );
+}
+
+async function writeWorkspaceToDb(
+  db: IDBDatabase,
+  snap: WorkspaceSnapshot
+): Promise<void> {
+  const tx = db.transaction([STORE_WORKSPACES, STORE_META], "readwrite");
+  const wsStore = tx.objectStore(STORE_WORKSPACES);
+  const metaStore = tx.objectStore(STORE_META);
+
+  wsStore.put(snap);
+  metaStore.put({ key: META_ACTIVE_KEY, value: snap.id });
+
+  const all = (await requestPromise(wsStore.getAll())) as WorkspaceSnapshot[];
+  if (Array.isArray(all) && all.length > MAX_STORED_WORKSPACES) {
+    const sorted = [...all].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    for (const stale of sorted.slice(MAX_STORED_WORKSPACES)) {
+      if (stale?.id && stale.id !== snap.id) {
+        wsStore.delete(stale.id);
+      }
+    }
+  }
+  await txDone(tx);
+}
+
+async function evictOldestHalf(db: IDBDatabase, keepId: string): Promise<void> {
+  const tx = db.transaction(STORE_WORKSPACES, "readwrite");
+  const wsStore = tx.objectStore(STORE_WORKSPACES);
+  const all = (await requestPromise(wsStore.getAll())) as WorkspaceSnapshot[];
+  const candidates = (all || [])
+    .filter((item) => item?.id && item.id !== keepId)
+    .sort((a, b) => (a.updatedAt || 0) - (b.updatedAt || 0));
+  if (candidates.length > 0) {
+    const evictCount = Math.max(1, Math.ceil(candidates.length / 2));
+    for (const item of candidates.slice(0, evictCount)) {
+      wsStore.delete(item.id);
+    }
+  }
+  await txDone(tx);
+}
+
 export async function saveWorkspaceSnapshot(snap: WorkspaceSnapshot): Promise<void> {
   try {
     const db = await openWorkspaceDb();
     if (!db) return;
-    const tx = db.transaction([STORE_WORKSPACES, STORE_META], "readwrite");
-    const wsStore = tx.objectStore(STORE_WORKSPACES);
-    const metaStore = tx.objectStore(STORE_META);
-
-    wsStore.put(snap);
-    metaStore.put({ key: META_ACTIVE_KEY, value: snap.id });
-
-    const all = (await requestPromise(wsStore.getAll())) as WorkspaceSnapshot[];
-    if (Array.isArray(all) && all.length > MAX_STORED_WORKSPACES) {
-      const sorted = [...all].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-      for (const stale of sorted.slice(MAX_STORED_WORKSPACES)) {
-        if (stale?.id && stale.id !== snap.id) {
-          wsStore.delete(stale.id);
-        }
-      }
+    try {
+      await writeWorkspaceToDb(db, snap);
+    } catch (writeErr) {
+      if (!isQuotaExceededError(writeErr)) throw writeErr;
+      await evictOldestHalf(db, snap.id);
+      await writeWorkspaceToDb(db, snap);
     }
-    await txDone(tx);
+    notifyWorkspaceChange();
   } catch {
     // Ignore IndexedDB quota/availability errors
   }
@@ -203,6 +296,7 @@ export async function deleteWorkspaceSnapshot(id: string): Promise<void> {
       metaStore.delete(META_ACTIVE_KEY);
     }
     await txDone(tx);
+    notifyWorkspaceChange();
   } catch {
     // Ignore
   }
@@ -216,6 +310,7 @@ export async function clearAllWorkspaces(): Promise<void> {
     tx.objectStore(STORE_WORKSPACES).clear();
     tx.objectStore(STORE_META).delete(META_ACTIVE_KEY);
     await txDone(tx);
+    notifyWorkspaceChange();
   } catch {
     // Ignore
   }

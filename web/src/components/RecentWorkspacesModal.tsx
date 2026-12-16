@@ -21,6 +21,7 @@ export interface RecentWorkspacesModalProps {
   onClose: () => void;
   onRestore: (snap: WorkspaceSnapshot) => void;
   onDelete: (id: string) => void;
+  onClearAll?: () => void;
   onExport: (snap: WorkspaceSnapshot) => void;
   onImportFile: (file: File) => Promise<void>;
 }
@@ -58,6 +59,7 @@ export function RecentWorkspacesModal({
   onClose,
   onRestore,
   onDelete,
+  onClearAll,
   onExport,
   onImportFile,
 }: RecentWorkspacesModalProps) {
@@ -67,10 +69,12 @@ export function RecentWorkspacesModal({
   const [phase, setPhase] = useState<"opening" | "open" | "closing">("opening");
   const [importError, setImportError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
 
   useEffect(() => {
     if (open) {
       setImportError(null);
+      setConfirmClear(false);
       setRendered(true);
       setPhase("opening");
       const id = requestAnimationFrame(() => {
@@ -296,6 +300,50 @@ export function RecentWorkspacesModal({
             </div>
           )}
         </div>
+
+        {/* Footer with capacity & Clear All */}
+        {items.length > 0 && onClearAll && (
+          <div className="px-5 py-2.5 border-t border-[var(--border-hairline)] bg-[var(--bg-subtle)]/55 flex items-center justify-between gap-2 shrink-0 text-xs">
+            <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
+              {isZh ? `本机已保存 ${items.length} / 12 条` : `${items.length} / 12 saved locally`}
+            </span>
+            <div className="flex items-center gap-1.5">
+              {confirmClear ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClear(false)}
+                    className="pressable px-2.5 py-1 rounded-lg text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] cursor-pointer"
+                  >
+                    {isZh ? "取消" : "Cancel"}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="recent-confirm-clear-btn"
+                    onClick={() => {
+                      setConfirmClear(false);
+                      onClearAll();
+                    }}
+                    className="pressable inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold cursor-pointer"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>{isZh ? "确认清空？" : "Confirm Clear?"}</span>
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="recent-clear-all-btn"
+                  onClick={() => setConfirmClear(true)}
+                  className="pressable inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:border-rose-500/40 hover:text-rose-600 text-[11px] font-medium text-[var(--text-secondary)] cursor-pointer transition-colors"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  <span>{isZh ? "清空全部" : "Clear All"}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

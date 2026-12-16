@@ -86,6 +86,8 @@ import {
   pickNextSlotColor,
 } from "./lib/compareUtils";
 import {
+  buildDeterministicWorkspaceId,
+  clearAllWorkspaces,
   deleteWorkspaceSnapshot,
   exportWorkspaceSnapshotFile,
   getWorkspaceSnapshotById,
@@ -94,6 +96,7 @@ import {
   parseWorkspaceSnapshotFile,
   saveWorkspaceSnapshot,
   setActiveWorkspaceId as persistActiveWorkspaceId,
+  subscribeWorkspaceStoreChanges,
   type WorkspaceSnapshot,
   type WorkspaceViewKind,
 } from "./lib/workspaceStore";
@@ -152,7 +155,6 @@ export default function App() {
   const [recentWorkspaces, setRecentWorkspaces] = useState<WorkspaceSnapshot[]>([]);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
   const activeWorkspaceIdRef = useRef<string | null>(null);
-  const sigToIdRef = useRef<Map<string, string>>(new Map());
   const suppressHistoryPushRef = useRef(false);
   const lastPushedHashRef = useRef<string>("");
   const restoredInitialRef = useRef(false);
@@ -2234,11 +2236,7 @@ export default function App() {
         return null;
       }
 
-      const resolvedId =
-        overrideId ||
-        sigToIdRef.current.get(sig) ||
-        `ws-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      sigToIdRef.current.set(sig, resolvedId);
+      const resolvedId = overrideId || buildDeterministicWorkspaceId(kind, sig);
 
       return {
         schema: "danmakucurve.workspace.v1",
@@ -2448,7 +2446,14 @@ export default function App() {
     return () => window.removeEventListener("popstate", onPopState);
   }, [batchResult, resetWorkspaceState, restoreWorkspaceSnapshot]);
 
-  // Auto-save active workspace snapshot into IndexedDB and sync browser history
+  // Cross-tab BroadcastChannel sync for recent workspaces list
+  useEffect(() => {
+    return subscribeWorkspaceStoreChanges(() => {
+      void listRecentWorkspaces().then(setRecentWorkspaces);
+    });
+  }, []);
+
+  // Auto-save active workspace snapshot into IndexedDB (300ms debounced) and sync browser history
   useEffect(() => {
     if (loading || batchLoading) return;
     const snap = buildCurrentSnapshot();
@@ -2461,16 +2466,18 @@ export default function App() {
       syncBrowserHistory(snap.kind, snap.id, "push");
     }
 
-    const persist = async () => {
-      await saveWorkspaceSnapshot(snap);
-      const list = await listRecentWorkspaces();
-      if (!cancelled) {
-        setRecentWorkspaces(list);
-      }
-    };
-    void persist();
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        await saveWorkspaceSnapshot(snap);
+        const list = await listRecentWorkspaces();
+        if (!cancelled) {
+          setRecentWorkspaces(list);
+        }
+      })();
+    }, 300);
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
   }, [batchLoading, buildCurrentSnapshot, loading, syncBrowserHistory]);
 
@@ -3081,6 +3088,14 @@ export default function App() {
               setActiveWorkspaceId(null);
               activeWorkspaceIdRef.current = null;
             }
+          })();
+        }}
+        onClearAll={() => {
+          void (async () => {
+            await clearAllWorkspaces();
+            setRecentWorkspaces([]);
+            setActiveWorkspaceId(null);
+            activeWorkspaceIdRef.current = null;
           })();
         }}
         onExport={(snap) => exportWorkspaceSnapshotFile(snap)}

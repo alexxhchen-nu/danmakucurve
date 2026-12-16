@@ -4,6 +4,20 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-16T06:55:00-06:00` — Patch Release `v2.0.2` (Focus-Only Compare Hints & Hardened `IndexedDB` Persistence)
+
+- **Base Pushed Commits & Tier-1 Hardening (`v2.0.2`)**:
+  - `801928d` & `dc9d858`: Simplified Multi-Video Compare row inputs in `StartHomeStage.tsx` (blank at rest, focus-only placeholder fade-in, hidden empty pills, tinted `B站` / `YouTube` badges upon input).
+  - Hardened `IndexedDB` workspace persistence: added deterministic cross-session IDs (`buildDeterministicWorkspaceId`), `QuotaExceededError` oldest-half eviction + retry, and `BroadcastChannel` multi-tab sync in `workspaceStore.ts`; added 2-step **Clear All** footer in `RecentWorkspacesModal.tsx`; wired `300ms` debounced auto-save and cross-tab refresh in `App.tsx`.
+  - `release: v2.0.2`: Bumped 3-way Python version (`pyproject.toml`, `CITATION.cff`, `src/danmakucurve/runtime/manifest.py`), `web/package.json`, `web/package-lock.json`, and `AGENTS.md` to `2.0.2`; authored bilingual `docs/releases/v2.0.2.md`; rebuilt `DanmakuCurve.ipynb`.
+- **Verification**:
+  - `.venv\Scripts\python.exe make_notebook.py` -> exit `0`.
+  - `.venv\Scripts\python.exe -m pytest tests -q --tb=short --no-header` -> **186 passed**.
+  - `mise x -- openspec validate --all --strict` -> **13 passed, 0 failed**.
+  - `Set-Location web; mise x -- npm run build` (`tsc -b && vite build`) -> `0` errors.
+
+---
+
 ## `2026-12-16T05:35:00-06:00` — Patch Release `v2.0.1` (Studio Demo Center, Browser History Navigation & `IndexedDB` Persistence)
 
 - **Base Pushed Commits & Release Sync (`v2.0.1`)**:
