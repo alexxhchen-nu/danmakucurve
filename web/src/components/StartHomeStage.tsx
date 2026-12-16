@@ -480,11 +480,7 @@ export function StartHomeStage({
                           next[idx] = e.target.value;
                           syncMultiRows(next);
                         }}
-                        placeholder={
-                          isZh
-                            ? `粘贴第 ${idx + 1} 条 B 站 / YouTube 链接`
-                            : `Paste Bilibili / YouTube URL #${idx + 1}`
-                        }
+                        placeholder={isZh ? "视频链接" : "Video URL"}
                         className="flex-1 min-w-0 bg-transparent text-xs sm:text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
                       />
                       <span className="shrink-0 text-[10.5px] font-medium px-2 py-0.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)]">
