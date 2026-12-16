@@ -8,7 +8,7 @@ import json
 import os
 import tempfile
 
-TOOL_VERSION = "2.0.0"
+TOOL_VERSION = "2.0.1"
 
 _SENSITIVE_KEY_TOKENS = (
     "salt",

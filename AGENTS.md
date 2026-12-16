@@ -1,8 +1,8 @@
 # AGENTS.md — Repository Discipline & Continuity Guide
 
 - **Repository**: `alexxhchen-nu/danmakucurve` (PyPI: `danmakucurve`)
-- **Last Updated**: `2026-12-16T04:00:00-06:00`
-- **Active Release**: `v2.0.0` (tag `v2.0.0`: `src/danmakucurve/` v2.0 layout refactor, Batch SSE streaming, failed retry & single-video drill-down)
+- **Last Updated**: `2026-12-16T05:35:00-06:00`
+- **Active Release**: `v2.0.1` (tag `v2.0.1`: Demo Center modal, offline batch demo, browser history navigation, `IndexedDB` persistence & `.dcurve.json` snapshots)
 
 This file defines the non-negotiable engineering invariants, verification commands, and handoff rules for any AI agent or human contributor working in this repository.
 

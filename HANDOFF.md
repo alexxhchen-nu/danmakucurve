@@ -1,13 +1,13 @@
 # HANDOFF.md — Live Session Handoff
 
-- **Last Updated**: `2026-12-16T05:31:00-06:00`
-- **Branch / Sync**: `main` (`HEAD = 1b1b565`, ahead of `v2.0.0` with Demo Center, browser history navigation, `IndexedDB` auto-save & `.dcurve.json` snapshots)
-- **Latest Live Release**: `v2.0.0` (tag `v2.0.0`; Modal cloud backend synced on `2.0.0` with `capabilities.batch_stream`, `POST /api/batch/stream`, `POST /api/discover/corpus`, and `300s` timeout)
+- **Last Updated**: `2026-12-16T05:35:00-06:00`
+- **Branch / Sync**: `main` (`v2.0.1`: Studio Demo Center, browser history navigation, `IndexedDB` persistence & `.dcurve.json` snapshots)
+- **Latest Live Release**: `v2.0.1` (tag `v2.0.1`; Modal cloud backend synced on `2.0.1` with `capabilities.batch_stream`, `POST /api/batch/stream`, `POST /api/discover/corpus`, and `300s` timeout)
   - Online Studio: https://danmakucurve-studio.pages.dev
-  - Default Live Cloud Backend (Modal): https://alexxhchen-nu--danmakucurve-api-danmakuapiservice-serve.us-east.modal.run (`version: "2.0.0"`, deployed with `$env:MODAL_SECRET_NAME="danmakucurve-youtube"`, `capabilities: {multitrack: true, youtube_keyless: true, youtube_server_key: true, youtube_api: true, batch: true, batch_stream: true, corpus_discover: true}`)
-  - PyPI: https://pypi.org/project/danmakucurve/2.0.0/
-  - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v2.0.0
-  - User Tutorial & Specs: `docs/tutorial.md`, `docs/web-deploy.md`, `docs/README.md`, `DESIGN.md`, `docs/releases/v2.0.0.md`, `docs/specs/0001-dynamic-category-discovery.md`, `docs/specs/0002-youtube-text-alignment-rfc.md`, `docs/dynamic-discovery-flow.html`
+  - Default Live Cloud Backend (Modal): https://alexxhchen-nu--danmakucurve-api-danmakuapiservice-serve.us-east.modal.run (`version: "2.0.1"`, deployed with `$env:MODAL_SECRET_NAME="danmakucurve-youtube"`, `capabilities: {multitrack: true, youtube_keyless: true, youtube_server_key: true, youtube_api: true, batch: true, batch_stream: true, corpus_discover: true}`)
+  - PyPI: https://pypi.org/project/danmakucurve/2.0.1/
+  - GitHub Release: https://github.com/alexxhchen-nu/danmakucurve/releases/tag/v2.0.1
+  - User Tutorial & Specs: `docs/tutorial.md`, `docs/web-deploy.md`, `docs/README.md`, `DESIGN.md`, `docs/releases/v2.0.1.md`, `docs/releases/v2.0.0.md`, `docs/specs/0001-dynamic-category-discovery.md`, `docs/specs/0002-youtube-text-alignment-rfc.md`, `docs/dynamic-discovery-flow.html`
 - **Verification Baseline**:
   - Offline tests: **186 / 186 passed** (`.venv\Scripts\python.exe -m pytest tests -q --tb=short --no-header`, including `test_health_reports_batch_stream_capability`, `test_api_batch_stream_sse_events`, and `test_v2_package_layout_and_shim_identity`)
   - Design Spec Lint: `npx @google/design.md lint DESIGN.md` **passed (exit 0)**
@@ -18,10 +18,10 @@
 
 ## 1. What Is Complete & Shipped
 
-- **Studio Demo Center, Browser History Navigation & `IndexedDB` Persistence (`a5c7ce1`, `1b1b565`)**:
+- **v2.0.1 Patch Release — Studio Demo Center, Browser History Navigation & `IndexedDB` Persistence (`a5c7ce1`, `1b1b565`, `v2.0.1`)**:
   - **Dedicated Demo Center & Cross-Page Cleanup (`a5c7ce1`)**: Consolidated built-in sample videos into `DemoModal.tsx` behind a header `演示` / `Demo` button (`StudioHeader.tsx`), added offline client-side batch snapshot aggregation (`buildOfflineBatchFromSnapshots` in `web/src/lib/batchUtils.ts` reading `/demo/<sampleId>.json`), removed inline sample pickers from `StartHomeStage.tsx`, `LeftConfigSidebar.tsx`, and `EmotionChart.tsx`, aligned Compare Demo to 2 videos, defaulted initial `sourceType` to `"bilibili"`, and unified `演示` / `Demo` badges in `BatchCorpusWorkspace.tsx` and `studioHelpers.ts`.
   - **Browser History Navigation, `IndexedDB` Persistence & `.dcurve.json` Snapshots (`1b1b565`)**: Added `web/src/lib/workspaceStore.ts` (`danmakucurve_studio_v1` IndexedDB storing up to 12 recent runs + `.dcurve.json` export/import), `RecentWorkspacesModal.tsx`, header `最近记录` / `Recent` trigger, `history.pushState`/`popstate` hash routing (`#home`, `#single/<id>`, `#compare/<id>`, `#batch/<id>`), automatic workspace restore on refresh, and a Unified Workspace Navigation Bar (`返回首页` / `返回批量语料` + breadcrumb + `最近记录` + `保存快照` + `演示`) in `App.tsx`.
-  - **Verification**: `web/` `tsc -b && vite build` (`3284` modules, `0` errors); no Python modules modified.
+  - **Release Sync (`v2.0.1`)**: Bumped 3-way Python version (`pyproject.toml`, `CITATION.cff`, `manifest.py`), `web/package.json`, `web/package-lock.json`, and `AGENTS.md` to `2.0.1`; authored bilingual `docs/releases/v2.0.1.md`; rebuilt `DanmakuCurve.ipynb`; verified `186 / 186` pytest, `13 / 13` strict OpenSpec, and `web/` `tsc -b && vite build` (`3284` modules, `0` errors).
 
 - **v2.0.0 Release — Modular `src/danmakucurve/` Architecture, Batch SSE Streaming, Failed Retry & Drill-Down (`v1.7.0..v2.0.0`)**:
   - **Live Batch SSE Streaming & 1-Click Failed Retry**: Added `capabilities.batch_stream = True` and `POST /api/batch/stream` (`src/danmakucurve/interfaces/api.py`, reading `UploadFile` targets before returning `StreamingResponse` across `init`/`fetch`/`discover`/`score`/`aggregate` -> `complete`/`error` SSE events) plus `runBatchAnalyzeStream` with automatic `404`/`405` fallback (`web/src/apiClient.ts`), live `已完成 done / total 条` progress bar in `AnalysisProgressStage.tsx`, `mergeBatchResults` (`web/src/lib/batchUtils.ts`), and `重试失败项` button in `BatchCorpusWorkspace.tsx` + `handleRetryFailedBatch` (`App.tsx`).
@@ -125,8 +125,7 @@
 
 ## 2. Next Up (Active Backlog)
 
-1. **Optional Next Release Bump (`v2.0.1` / `v2.1.0`)**: When ready to bundle the Studio Demo Center, browser history navigation, and `IndexedDB` persistence changes into a tagged release.
-2. **Optional Cloud GPU Allocation**: Only if keyless server-side Qwen2.5 inference is needed for external visitors, run `MODAL_GPU=T4 uvx --from modal modal deploy modal_app.py` (with local proxy env vars unset).
+1. **Optional Cloud GPU Allocation**: Only if keyless server-side Qwen2.5 inference is needed for external visitors, run `MODAL_GPU=T4 uvx --from modal modal deploy modal_app.py` (with local proxy env vars unset).
 
 ## 3. Known Environment & Operational Quirks
 

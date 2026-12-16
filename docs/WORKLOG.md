@@ -4,6 +4,20 @@ All timestamps are recorded in ISO-8601 (`YYYY-MM-DDTHH:MM:SS-06:00`) directly f
 
 ---
 
+## `2026-12-16T05:35:00-06:00` — Patch Release `v2.0.1` (Studio Demo Center, Browser History Navigation & `IndexedDB` Persistence)
+
+- **Base Pushed Commits & Release Sync (`v2.0.1`)**:
+  - `a5c7ce1`: Consolidated demos into `DemoModal.tsx` behind header `演示` / `Demo` button, added client-side offline batch demo aggregation (`buildOfflineBatchFromSnapshots`), and removed inline sample pickers across `StartHomeStage.tsx`, `LeftConfigSidebar.tsx`, and `EmotionChart.tsx`.
+  - `1b1b565`: Added `workspaceStore.ts` (`danmakucurve_studio_v1` IndexedDB + `.dcurve.json` import/export), `RecentWorkspacesModal.tsx`, header `最近记录` button, browser `history.pushState`/`popstate` routing, refresh auto-restore, and the Unified Workspace Navigation Bar in `App.tsx`.
+  - `release: v2.0.1`: Bumped 3-way Python version (`pyproject.toml`, `CITATION.cff`, `src/danmakucurve/runtime/manifest.py`), `web/package.json`, `web/package-lock.json`, and `AGENTS.md` to `2.0.1`; authored bilingual `docs/releases/v2.0.1.md`; rebuilt `DanmakuCurve.ipynb`.
+- **Verification**:
+  - `.venv\Scripts\python.exe make_notebook.py` -> exit `0`.
+  - `.venv\Scripts\python.exe -m pytest tests -q --tb=short --no-header` -> **186 passed**.
+  - `mise x -- openspec validate --all --strict` -> **13 passed, 0 failed**.
+  - `Set-Location web; mise x -- npm run build` (`tsc -b && vite build`) -> `0` errors (`3284` modules).
+
+---
+
 ## `2026-12-16T05:31:00-06:00` — Studio Demo Center, Browser History Navigation & `IndexedDB` Persistence (`a5c7ce1`, `1b1b565`)
 
 - **Pushed Commits (`main`)**:
