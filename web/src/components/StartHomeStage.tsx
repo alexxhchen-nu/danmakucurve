@@ -447,11 +447,10 @@ export function StartHomeStage({
                   const color = COMPARE_SLOT_COLORS[idx % COMPARE_SLOT_COLORS.length];
                   const letter = String.fromCharCode(65 + idx);
                   const trimmed = val.trim();
+                  const isYt = Boolean(trimmed && isYoutubeUrl(trimmed));
                   const platLabel = !trimmed
-                    ? isZh
-                      ? "待填写"
-                      : "Empty"
-                    : isYoutubeUrl(trimmed)
+                    ? null
+                    : isYt
                     ? "YouTube"
                     : isZh
                     ? "B站"
@@ -475,17 +474,26 @@ export function StartHomeStage({
                       <input
                         type="text"
                         value={val}
+                        aria-label={isZh ? `视频 ${letter}` : `Video ${letter}`}
                         onChange={(e) => {
                           const next = multiRows.slice();
                           next[idx] = e.target.value;
                           syncMultiRows(next);
                         }}
-                        placeholder={isZh ? "视频链接" : "Video URL"}
-                        className="flex-1 min-w-0 bg-transparent text-xs sm:text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+                        placeholder={isZh ? "粘贴 B 站或 YouTube 链接" : "Paste Bilibili or YouTube URL"}
+                        className="flex-1 min-w-0 bg-transparent text-xs sm:text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] placeholder:opacity-0 focus:placeholder:opacity-100 placeholder:transition-opacity focus:outline-none"
                       />
-                      <span className="shrink-0 text-[10.5px] font-medium px-2 py-0.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)]">
-                        {platLabel}
-                      </span>
+                      {platLabel && (
+                        <span
+                          className={`shrink-0 text-[10.5px] font-medium px-2 py-0.5 rounded-full border ${
+                            isYt
+                              ? "border-sky-500/35 bg-sky-500/10 text-sky-700"
+                              : "border-orange-500/35 bg-orange-500/10 text-orange-700"
+                          }`}
+                        >
+                          {platLabel}
+                        </span>
+                      )}
                       {multiRows.length > 2 && (
                         <button
                           type="button"
